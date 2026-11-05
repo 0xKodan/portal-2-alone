@@ -1,0 +1,122 @@
+// Native co-op ping / radial menu -> bot commands.
+// The solo_radial server plugin forwards two client commands here (see plugin/solo_radial.cpp):
+//   CoopPingTool ( a,b )                       - every ping; b = 2 portalable surface / 1 not. Ignored.
+//   signify <cmd> <entindex> <f> <x y z> <nx ny nz>
+//       cmd = the radial choice, same names as scripts/radialmenu.txt:
+//       look, move_here, portal_place_floor, portal_place_wall, portal_enter, portal_exit, countdown,
+//       box_pickup, box_putdown, button_press, button_tall_press ...
+
+::SoloRadialLog <- []
+
+::SoloOnRadial <- function(client, raw) {
+	local now = Time()
+	// a held ping key repeats the command every frame; drop identical commands within 0.3 s
+	foreach (r in SoloRadialLog) if (r.raw == raw && now - r.t < 0.3) { r.t = now; return }
+	SoloRadialLog.append({ client = client, raw = raw, t = now })
+	if (SoloRadialLog.len() > 32) SoloRadialLog.remove(0)
+	printl("[SOLO-RADIAL] client=" + client + " raw=" + raw + " t=" + now)
+
+	local tok = split(raw, " ")
+	if (tok.len() < 1 || tok[0] != "signify") return
+	if (tok.len() < 10) { SoloLog("signify: unexpected format: " + raw); return }
+	local sig = {
+		cmd = tok[1], ent = tok[2].tointeger(), value = tok[3].tofloat(),
+		pos = Vector(tok[4].tofloat(), tok[5].tofloat(), tok[6].tofloat()),
+		normal = Vector(tok[7].tofloat(), tok[8].tofloat(), tok[9].tofloat())
+	}
+	if (!SoloRequireReady()) return
+	SoloRadialDispatch(sig)
+}
+
+// Ping record in the same shape SoloPingResolve() returns
+::SoloSigPing <- function(sig) {
+	local n = sig.normal.Length() > 0.5 ? SoloNorm(sig.normal) : Vector(0, 0, 1)
+	local dir = SoloNorm(sig.pos - Solo.human.EyePosition())
+	return { pos = sig.pos, normal = n, dir = dir, isFloor = n.z > 0.7, isWall = fabs(n.z) <= 0.7 }
+}
+
+// Entity by index. Portal 2 VScript has no EntIndexToHScript, so scan the class and compare the index
+// (entindex() where available, else the "[N]" in the handle's string form).
+::SoloEntIndex <- function(e) {
+	try { return e.entindex() } catch (x) {}
+	local s = e.tostring(), a = s.find("["), b = s.find("]")
+	return (a != null && b != null && b > a) ? s.slice(a + 1, b).tointeger() : -1
+}
+::SoloEntByIndex <- function(idx, cls) {
+	if (idx < 0) return null
+	local e = null
+	while ((e = Entities.FindByClassname(e, cls)) != null) if (SoloEntIndex(e) == idx) return e
+	return null
+}
+
+// Open portal closest to the human's line of sight (fallback when the ping carried no entity)
+::SoloPortalAlongAim <- function() {
+	local eye = Solo.human.EyePosition(), dir = SoloEyeDir("human")
+	local best = null, bestD = 48.0
+	foreach (p, k in SoloPortal.info) {
+		if (!k.open || !p.IsValid()) continue
+		local v = p.GetOrigin() - eye, along = SoloDot(v, dir)
+		if (along <= 0) continue
+		local off = (v - dir * along).Length()
+		if (off < bestD) { bestD = off; best = p }
+	}
+	return best
+}
+
+// Which bot portal should a generic "place a portal here" ping use?
+// An unused slot first; otherwise move the one placed longest ago.
+::SoloLastSlotFired <- -1
+::SoloPickPortalSlot <- function() {
+	local p0 = SoloPortalOf(Solo.bot, 0), p1 = SoloPortalOf(Solo.bot, 1)
+	local o0 = p0 != null && SoloPortal.info[p0].open, o1 = p1 != null && SoloPortal.info[p1].open
+	// nothing known at all: alternate, so a tracking miss can never pin us to one slot
+	if (!o0 && !o1 && ::SoloLastSlotFired >= 0) return 1 - ::SoloLastSlotFired
+	if (!o0) return 0
+	if (!o1) return 1
+	return SoloPortal.info[p0].placedAt <= SoloPortal.info[p1].placedAt ? 0 : 1
+}
+
+::SoloRadialDispatch <- function(sig) {
+	local ping = SoloSigPing(sig)
+	if (sig.cmd != "look") SoloUseCancel()
+	if (sig.cmd.find("button") == 0) {   // button_press, button_tall_press ...
+		local btn = SoloSigEntity(sig, SOLO_PEDESTAL_CLASSES, 96)
+		if (btn == null) btn = SoloSigEntity(sig, SOLO_FLOOR_BUTTON_CLASSES, 96)
+		if (btn == null) { SoloHud("가리킨 버튼을 찾지 못함", 1.2); return }
+		SoloBotPressButton(btn)
+		return
+	}
+	switch (sig.cmd) {
+	case "move_here":
+		local dest = SoloPingFloorPoint(ping)
+		SoloBotCommandMove(dest, sig.pos)
+		break
+	case "portal_place_floor":
+	case "portal_place_wall":
+		SoloBotFire(SoloPickPortalSlot(), ping)
+		break
+	case "portal_enter":
+	case "portal_exit":
+		// The ping ray passes THROUGH the portal, so sig.pos lies beyond its partner; the pinged portal is
+		// identified by the entity index in the signify command instead.
+		local portal = SoloEntByIndex(sig.ent, "prop_portal")
+		if (portal == null) portal = SoloPortalAlongAim()
+		if (portal == null) { SoloHud("가리킨 포탈을 찾지 못함", 1.2); break }
+		SoloLog("portal_enter -> " + portal + " (signify ent " + sig.ent + ")")
+		SoloBotEnterPortal(portal)
+		break
+	case "box_pickup":
+		local cube = SoloSigEntity(sig, SOLO_CUBE_CLASSES, 96)
+		if (cube == null) { SoloHud("가리킨 큐브를 찾지 못함", 1.2); break }
+		SoloBotPickup(cube)
+		break
+	case "box_putdown":
+		SoloBotPutDownHere()   // the ping is made while looking at the cube the bot carries
+		break
+	case "look":
+		SoloBotFace(sig.pos)
+		break
+	default:
+		SoloHud("아직 지원 안 하는 핑: " + sig.cmd, 1.2)
+	}
+}

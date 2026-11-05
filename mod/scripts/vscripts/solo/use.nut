@@ -1,0 +1,366 @@
+// Interaction pings: buttons, cubes, "through this door".
+//  - pedestal / under buttons (prop_button, prop_under_button): walk up, face it, Press input with the bot as activator
+//    (so OnPressedBlue/Orange see the right colour)
+//  - floor buttons: walk onto the button
+//  - cubes: pick up = cube "Use" input with the bot as activator; drop = "cmd2 +use" (verified in tests/spike_use.nut;
+//    a second Use input or ForceDropPhysObjects does NOT drop)
+//  - a move ping that hits a door/panel means "the floor behind it": walk up, wait until it can pass, go
+
+::SoloUse <- {
+	held = null        // cube the bot is holding
+	lostSince = 0.0    // held cube away from the hold point since (it lags behind turns)
+	later = []         // [{ t, fn }]
+	wait = null        // door pass: { dest, front, until, nextTry, door }
+}
+
+::SoloLater <- function(delay, fn) { SoloUse.later.append({ t = Time() + delay, fn = fn }) }
+
+::SOLO_PEDESTAL_CLASSES <- ["prop_button", "prop_under_button"]
+::SOLO_FLOOR_BUTTON_CLASSES <- ["prop_floor_button", "prop_floor_cube_button", "prop_floor_ball_button", "prop_under_floor_button"]
+::SOLO_CUBE_CLASSES <- ["prop_weighted_cube", "prop_monster_box"]
+
+::SoloIsClass <- function(e, list) {
+	local c = e.GetClassname()
+	foreach (x in list) if (c == x) return true
+	return false
+}
+
+// Entity from the signify index, else the nearest entity of the given classes to `pos`
+::SoloSigEntity <- function(sig, classes, radius) {
+	if (sig.ent >= 0) foreach (cls in classes) {
+		local e = SoloEntByIndex(sig.ent, cls)
+		if (e != null) return e
+	}
+	local best = null, bestD = radius
+	foreach (cls in classes) {
+		local e = null
+		while ((e = Entities.FindByClassnameWithin(e, cls, sig.pos, radius)) != null) {
+			local d = (e.GetOrigin() - sig.pos).Length()
+			if (d < bestD) { bestD = d; best = e }
+		}
+	}
+	return best
+}
+
+// Floor spot `dist` from p (any direction) with a clear chest-high line to p, closest to the bot
+::SoloSpotNear <- function(p, dists) {
+	local from = Solo.bot.GetOrigin(), best = null, bestD = 999999.0
+	foreach (dist in dists) {
+		for (local i = 0; i < 16; i++) {
+			local a = i * 3.14159265 / 8.0, c = p + Vector(cos(a), sin(a), 0) * dist
+			local f = SoloFindFloor(c.x, c.y, p.z + 48, p.z - 120)
+			if (f == null || SoloInHazard(f)) continue
+			if (SoloTrace(f + Vector(0, 0, 30), Vector(p.x, p.y, f.z + 30), SoloIgnore()).hit) continue
+			local d = (f - from).Length()
+			if (d < bestD) { bestD = d; best = f }
+		}
+		if (best != null) return best
+	}
+	return null
+}
+
+// Walk to `spot` (path search), then onArrive(). Fails with a HUD message.
+::SoloBotGoThenDo <- function(spot, failMsg, onArrive) {
+	SoloBotGoToThen(spot, [], function(ok) : (failMsg, onArrive) {
+		if (!ok) { SoloHud(failMsg, 1.5); return }
+		onArrive()
+	})
+}
+
+// ---------------------------------------------------------------- buttons
+
+::SoloBotPressButton <- function(btn) {
+	if (SoloIsClass(btn, SOLO_FLOOR_BUTTON_CLASSES)) {
+		local o = btn.GetOrigin()
+		local f = SoloFindFloor(o.x, o.y, o.z + 40, o.z - 40)
+		SoloLog("floor button " + btn + " -> stand on " + SoloVecStr(f ? f : o))
+		SoloBotCommandGoTo(f ? f : o)
+		SoloHud("봇: 바닥 버튼으로 이동", 1.0)
+		return
+	}
+	local o = btn.GetOrigin(), target = btn.GetCenter()
+	local spot = SoloSpotNear(o, [36.0, 48.0, 64.0])
+	if (spot == null) { SoloHud("봇이 버튼 앞에 설 곳이 없음", 1.5); return }
+	SoloLog("pedestal button " + btn + " at " + SoloVecStr(o) + " -> spot " + SoloVecStr(spot))
+	SoloHud("봇: 버튼 누르러 감", 1.0)
+	SoloBotGoThenDo(spot, "봇이 버튼까지 못 감", function() : (btn, target) {
+		if (!btn.IsValid()) return
+		if ((Solo.bot.GetOrigin() - btn.GetOrigin()).Length() > 110) { SoloHud("봇이 버튼까지 못 감", 1.5); return }
+		SoloBotFace(target)
+		SoloLater(0.2, function() : (btn) {
+			if (!btn.IsValid()) return
+			EntFireByHandle(btn, "Press", "", 0, Solo.bot, Solo.bot)
+			SoloLog("bot pressed " + btn)
+			SoloHud("봇: 버튼 누름", 1.0)
+		})
+	})
+}
+
+// ---------------------------------------------------------------- cubes
+
+// A held object floats about 70u in front of the eyes, along the view. "Close to the eyes" is not enough:
+// a cube just put down at the bot's feet is close too.
+::SOLO_HOLD_DIST <- 72.0
+::SoloHoldErrorOf <- function(p, cube) {
+	local hold = p.EyePosition() + SoloEyeDir(p == Solo.human ? "human" : "bot") * SOLO_HOLD_DIST
+	return (cube.GetCenter() - hold).Length()
+}
+::SoloHoldError <- function(cube) { return SoloHoldErrorOf(Solo.bot, cube) }
+// The cube a player is carrying, or null
+::SoloCubeHeldBy <- function(p) {
+	foreach (cls in SOLO_CUBE_CLASSES) {
+		local e = null
+		while ((e = Entities.FindByClassnameWithin(e, cls, p.EyePosition(), 140)) != null)
+			if (SoloHoldErrorOf(p, e) < 44) return e
+	}
+	return null
+}
+::SoloHolding <- function(cube) {
+	return cube != null && cube.IsValid() && SoloHoldError(cube) < 44
+}
+
+// Who holds what is re-checked every tick: the human can take the cube, it can fizzle, etc.
+::SoloUseTrackHeld <- function(t) {
+	local c = SoloUse.held
+	if (c == null) return
+	if (!c.IsValid()) { SoloUse.held = null; return }
+	if (SoloHolding(c)) { SoloUse.lostSince = 0.0; return }
+	if (SoloUse.lostSince == 0.0) { SoloUse.lostSince = t; return }
+	if (t - SoloUse.lostSince > 1.0) { SoloLog("bot no longer holds " + c + " (hold err " + SoloHoldError(c) + ")"); SoloUse.held = null }
+}
+
+// placeAt (or null): set the cube down exactly there right after letting go. Dropped where it overlaps a
+// floor button, the physics pops it up into the bot's face - which also looked like "still held".
+::SoloBotDrop <- function(onDone, placeAt) {
+	local cube = SoloUse.held
+	SoloBotCmd("+use")
+	SoloServerCmdDelayed("cmd2 -use", 0.1)
+	if (placeAt != null) SoloLater(0.08, function() : (cube, placeAt) {
+		if (cube == null || !cube.IsValid() || (cube.GetOrigin() - placeAt).Length() > 140) return
+		cube.SetOrigin(placeAt + Vector(0, 0, 30))
+		cube.SetVelocity(Vector(0, 0, 0))
+		SoloLog("cube set down at " + SoloVecStr(placeAt))
+	})
+	// Then look level: a held cube follows the view up, a dropped one stays where it fell. (Checking right away
+	// fails when the bot looks down at its feet: the hold point is then where the dropped cube lies.)
+	SoloLater(0.15, function() {
+		local a = SoloEyeAngles("bot")
+		SoloBotCmd(format("setang -10 %.2f 0", a.y))
+	})
+	SoloLater(0.6, function() : (cube, onDone) {
+		local ok = !SoloHolding(cube)
+		if (ok) SoloUse.held = null
+		SoloLog("bot drop " + cube + " ok=" + ok + (cube != null && cube.IsValid() ? " hold err " + SoloHoldError(cube) : ""))
+		if (onDone != null) onDone(ok)
+	})
+}
+
+::SoloBotPickup <- function(cube) {
+	if (SoloUse.held == cube && SoloHolding(cube)) { SoloHud("봇이 이미 들고 있음", 1.0); return }
+	local go = function() : (cube) {
+		local spot = SoloSpotNear(cube.GetOrigin(), [44.0, 56.0, 72.0])
+		if (spot == null) { SoloHud("봇이 큐브 옆에 설 곳이 없음", 1.5); return }
+		SoloLog("pickup " + cube + " at " + SoloVecStr(cube.GetOrigin()) + " from spot " + SoloVecStr(spot))
+		SoloHud("봇: 큐브 집으러 감", 1.0)
+		SoloBotGoThenDo(spot, "봇이 큐브까지 못 감", function() : (cube) {
+			if (!cube.IsValid()) return
+			if ((cube.GetOrigin() - Solo.bot.EyePosition()).Length() > 130) { SoloHud("큐브가 너무 멀리 있음", 1.5); return }
+			SoloBotFace(cube.GetCenter())
+			SoloLater(0.2, function() : (cube) {
+				EntFireByHandle(cube, "Use", "", 0, Solo.bot, Solo.bot)
+				SoloLater(0.5, function() : (cube) {
+					SoloLog("pickup check: hold err " + SoloHoldError(cube))
+					if (SoloHolding(cube)) { SoloUse.held = cube; SoloHud("봇: 큐브 집음", 1.0); SoloLog("bot holds " + cube) }
+					else SoloHud("봇이 큐브를 못 집음", 1.5)
+				})
+			})
+		})
+	}
+	if (SoloUse.held != null) SoloBotDrop(function(ok) : (go) { go() }, null)
+	else go()
+}
+
+// "Put down" ping: the human looks at the cube the bot carries -> drop it right there.
+// Over (or right next to) a cube button it is set down on the button's centre.
+::SoloBotPutDownHere <- function() {
+	local cube = SoloUse.held
+	if (cube == null || !cube.IsValid()) { cube = SoloCubeHeldBy(Solo.bot); SoloUse.held = cube }
+	if (cube == null) { SoloHud("봇이 들고 있는 큐브가 없음", 1.2); return }
+	local c = cube.GetOrigin(), placeAt = null
+	foreach (cls in ["prop_floor_cube_button", "prop_floor_ball_button", "prop_floor_button"]) {
+		local btn = null
+		while ((btn = Entities.FindByClassnameWithin(btn, cls, c, 160)) != null) {
+			local o = btn.GetOrigin()
+			if (SoloFlat(o - c).Length() > 56 || o.z > c.z) continue
+			local f = SoloFindFloor(o.x, o.y, o.z + 40, o.z - 40)
+			placeAt = f ? f : o
+			break
+		}
+		if (placeAt != null) break
+	}
+	SoloLog("put down here: cube at " + SoloVecStr(c) + (placeAt ? " -> button centre " + SoloVecStr(placeAt) : ""))
+	SoloBotDrop(function(ok) : (placeAt) {
+		if (!ok) { SoloHud("봇이 큐브를 못 놓음", 1.5); return }
+		SoloHud(placeAt ? "봇: 큐브를 버튼에 놓음" : "봇: 큐브 놓음", 1.0)
+	}, placeAt)
+}
+
+// Put the held cube down at floor point `dest` (on a cube button: its centre)
+::SoloBotPutDown <- function(dest) {
+	if (SoloUse.held == null) { SoloHud("봇이 들고 있는 큐브가 없음", 1.2); return }
+	local cubeBtn = null
+	foreach (cls in ["prop_floor_cube_button", "prop_floor_ball_button", "prop_floor_button"]) {
+		local e = Entities.FindByClassnameNearest(cls, dest, 64)
+		if (e != null) { cubeBtn = e; break }
+	}
+	if (cubeBtn != null) {
+		local o = cubeBtn.GetOrigin(), f = SoloFindFloor(o.x, o.y, o.z + 40, o.z - 40)
+		dest = f ? f : o
+	}
+	local spot = SoloSpotNear(dest, [56.0, 72.0, 40.0])
+	if (spot == null) { SoloHud("큐브를 놓을 자리 옆에 설 곳이 없음", 1.5); return }
+	SoloLog("put down at " + SoloVecStr(dest) + " from " + SoloVecStr(spot) + (cubeBtn ? " (button " + cubeBtn + ")" : ""))
+	SoloHud("봇: 큐브 놓으러 감", 1.0)
+	SoloBotGoThenDo(spot, "봇이 그곳까지 못 감", function() : (dest, cubeBtn) {
+		SoloBotFace(dest + Vector(0, 0, 16))
+		SoloLater(0.5, function() : (dest, cubeBtn) {
+			local cube = SoloUse.held
+			SoloBotDrop(function(ok) : (cube, dest, cubeBtn) {
+				if (!ok) { SoloHud("봇이 큐브를 못 놓음", 1.5); return }
+				SoloHud(cubeBtn ? "봇: 큐브를 버튼에 놓음" : "봇: 큐브 놓음", 1.0)
+			}, dest)
+		})
+	})
+}
+
+// ---------------------------------------------------------------- swap
+// A carried cube belongs to the CHARACTER: after a swap the same character (now driven by the other entity)
+// must still carry it. Both entities let go, then each cube is handed to the entity that now plays its carrier.
+// Call before the bodies are swapped (records who carries what), then SoloSwapCubesAfter(rec) after it.
+::SoloSwapCubesBefore <- function() {
+	local h = SoloCubeHeldBy(Solo.human)
+	local b = (SoloUse.held != null && SoloHolding(SoloUse.held)) ? SoloUse.held : SoloCubeHeldBy(Solo.bot)
+	return { human = h, bot = b }
+}
+::SoloSwapCubesAfter <- function(rec) {
+	if (rec.human == null && rec.bot == null) return
+	SoloLog("swap: cube of human " + rec.human + ", cube of bot " + rec.bot)
+	SoloUse.held = null
+	if (rec.human != null) { SoloServerCmd("cmd1 +use"); SoloServerCmdDelayed("cmd1 -use", 0.1) }
+	if (rec.bot != null) { SoloServerCmd("cmd2 +use"); SoloServerCmdDelayed("cmd2 -use", 0.1) }
+	SoloLater(0.3, function() : (rec) {
+		// the bot's old cube goes to the human entity (it now plays that character), and vice versa
+		foreach (pair in [[rec.bot, Solo.human, "human"], [rec.human, Solo.bot, "bot"]]) {
+			local cube = pair[0], to = pair[1]
+			if (cube == null || !cube.IsValid()) continue
+			local off = cube.GetCenter() - cube.GetOrigin()
+			cube.SetOrigin(to.EyePosition() + SoloEyeDir(pair[2]) * SOLO_HOLD_DIST - off)
+			cube.SetVelocity(Vector(0, 0, 0))
+			EntFireByHandle(cube, "Use", "", 0, to, to)
+		}
+		SoloLater(0.5, function() : (rec) {
+			if (rec.human != null && SoloHolding(rec.human)) SoloUse.held = rec.human
+			SoloLog("swap: cubes handed over; bot holds " + SoloUse.held +
+				(rec.bot != null ? ", human holds old bot cube: " + (SoloHoldErrorOf(Solo.human, rec.bot) < 44) : ""))
+		})
+	})
+}
+
+// ---------------------------------------------------------------- "through this door"
+
+// A move ping that landed on an entity surface (door, panel ...) instead of the world: the world-only trace
+// along the same line goes further. Returns the floor point just behind it, or null for a normal ping.
+::SoloBehindDoor <- function(sig) {
+	local eye = Solo.human.EyePosition(), v = sig.pos - eye, dist = v.Length()
+	if (dist < 1) return null
+	local dir = v * (1.0 / dist)
+	local tr = SoloTrace(eye, eye + dir * (dist + 600), Solo.human)
+	local worldDist = (tr.pos - eye).Length()
+	if (worldDist < dist + 6) {   // the ping hit the world: normal move
+		if (worldDist < dist - 6) SoloLog("door check: world trace stops " + (dist - worldDist) + "u before the ping at " + SoloVecStr(tr.pos))
+		return null
+	}
+	SoloDoorsScan()
+	if (SoloDoorAt(sig.pos) == null) { SoloLog("ping hit an entity (world " + (worldDist - dist) + "u further) but no tracked door"); return null }
+	local flat = SoloNorm(SoloFlat(dir))
+	if (flat.Length() < 0.5) return null
+	local zTop = sig.pos.z + 48
+	// first floor 40..160u behind the hit point, at about the height of the floor in front of it
+	// waiting spot: far enough to be outside the closed door's obstacle box
+	local front = SoloFindFloor(sig.pos.x - flat.x * 64, sig.pos.y - flat.y * 64, zTop, sig.pos.z - 200)
+	local refZ = front ? front.z : sig.pos.z - 64
+	for (local d = 40.0; d <= 160.0; d += 24.0) {
+		local p = sig.pos + flat * d
+		local f = SoloFindFloor(p.x, p.y, refZ + 64, refZ - 96)
+		if (f != null && !SoloInHazard(f)) return { dest = f, front = front, hit = sig.pos }
+	}
+	SoloLog("door ping: no floor behind " + SoloVecStr(sig.pos))
+	return null
+}
+
+::SoloDoorAt <- function(p) {
+	local best = null, bestD = 128.0
+	foreach (door, open in SoloDoors) {
+		if (!door.IsValid()) continue
+		local d = (door.GetCenter() - p).Length()
+		if (d < bestD) { bestD = d; best = door }
+	}
+	return best
+}
+
+// Walk up to the door, then keep trying to pass until it opens (or 25 s)
+::SoloBotThroughDoor <- function(b) {
+	SoloDoorsScan()
+	local door = SoloDoorAt(b.hit)
+	SoloLog("through door: hit " + SoloVecStr(b.hit) + " -> behind " + SoloVecStr(b.dest) + " door " + door)
+	local arm = function() : (b, door) {
+		SoloUse.wait = { dest = b.dest, hit = b.hit, until = Time() + 25.0, nextTry = Time(), door = door, tries = 0 }
+		SoloHud("봇: 문 앞에서 대기 - 열리면 통과", 1.5)
+	}
+	if (b.front != null && (Solo.bot.GetOrigin() - b.front).Length() > 48) {
+		SoloBotGoToThen(b.front, [], function(ok) : (arm, b) {
+			if (!ok && (Solo.bot.GetOrigin() - b.front).Length() > 120) { SoloHud("봇이 문 앞까지 못 감", 1.5); return }
+			arm()
+		})
+	} else arm()
+}
+
+::SoloUseTickWait <- function(t) {
+	local w = SoloUse.wait
+	if (SoloBot.move != null || SoloPath.search != null || t < w.nextTry) return
+	if (t > w.until) { SoloUse.wait = null; SoloHud("문이 안 열림 - 대기 취소", 1.5); return }
+	if ((Solo.bot.GetOrigin() - w.dest).Length() < 40) { SoloUse.wait = null; SoloHud("봇: 문 통과", 1.0); return }
+	w.nextTry = t + 0.25
+	if (w.door != null && w.door.IsValid() && (w.door in SoloDoors) && !SoloDoors[w.door]) return   // still shut
+	local from = SoloBotFloor()
+	w.tries++
+	SoloLog("door open -> pass (try " + w.tries + ")")
+	SoloBotFollow([{ pos = from, type = "walk", portal = null }, { pos = w.dest, type = "walk", portal = null }], w.dest, function(ok) {
+		if (SoloUse.wait == null) return
+		if (ok) { SoloUse.wait = null; SoloHud("봇: 문 통과", 1.0) }
+		else {   // still blocked: forget the "stuck here" marks at the door and keep waiting
+			local hit = SoloUse.wait.hit
+			for (local i = SoloPath.blocked.len() - 1; i >= 0; i--)
+				if ((SoloPath.blocked[i].pos - hit).Length() < 96) SoloPath.blocked.remove(i)
+			SoloUse.wait.nextTry = Time() + 0.5
+		}
+	})
+}
+
+// ---------------------------------------------------------------- tick
+
+::SoloUseTick <- function(t) {
+	if (!Solo.ready) return
+	if (SoloUse.later.len() > 0) {
+		local due = []
+		for (local i = SoloUse.later.len() - 1; i >= 0; i--)
+			if (t >= SoloUse.later[i].t) { due.insert(0, SoloUse.later[i]); SoloUse.later.remove(i) }
+		foreach (j in due) j.fn()
+	}
+	SoloUseTrackHeld(t)
+	if (SoloUse.wait != null) SoloUseTickWait(t)
+}
+Solo.tickFns.append(SoloUseTick)
+
+// A new user command cancels waiting at a door and scheduled steps of an older command
+::SoloUseCancel <- function() { SoloUse.wait = null; SoloUse.later = [] }

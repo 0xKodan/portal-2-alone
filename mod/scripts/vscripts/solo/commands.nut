@@ -1,0 +1,65 @@
+// Public commands (bound to keys in cfg/solo_binds.cfg via `script SoloCmd_X()`).
+
+::SoloRequireReady <- function() {
+	if (!Solo.ready) { SoloHud("아직 준비 안 됨 (스폰 대기 중)", 1.2); return false }
+	return true
+}
+
+::SoloPingOrComplain <- function() {
+	local p = SoloPingResolve()
+	if (p == null) SoloHud("조준점이 너무 멀다", 1.2)
+	return p
+}
+
+::SoloCmd_Move <- function() {
+	if (!SoloRequireReady()) return
+	local p = SoloPingOrComplain(); if (p == null) return
+	SoloBotCommandMove(SoloPingFloorPoint(p), p.pos)
+}
+
+::SoloCmd_Portal1 <- function() {
+	if (!SoloRequireReady()) return
+	local p = SoloPingOrComplain(); if (p == null) return
+	try { SoloMarker(p.pos) } catch (e) {}
+	SoloBotFire(0, p)
+}
+
+::SoloCmd_Portal2 <- function() {
+	if (!SoloRequireReady()) return
+	local p = SoloPingOrComplain(); if (p == null) return
+	try { SoloMarker(p.pos) } catch (e) {}
+	SoloBotFire(1, p)
+}
+
+::SoloCmd_Stop <- function() {
+	if (!SoloRequireReady()) return
+	SoloBotStop()
+	SoloHud("봇: 정지", 0.8)
+}
+
+::SoloCmd_Swap <- function() {
+	if (!SoloRequireReady()) return
+	if (!SoloSettled()) { SoloHud("스위치는 둘 다 착지한 뒤에 가능", 1.2); return }
+	SoloSwap()
+}
+
+::SoloCmd_Assist <- function() {
+	Solo.assist = !Solo.assist
+	SoloHud(Solo.assist ? "보조 모드 ON (포탈 어디든 배치)" : "보조 모드 OFF (정석)", 1.5)
+}
+
+
+// Dump state for bug reports (shows up in console.log with -condebug)
+::SoloCmd_Report <- function() {
+	printl("[SOLO-REPORT] map=" + GetMapName() + " t=" + Time() + " ready=" + Solo.ready + " swapped=" + SoloSwapped + " assist=" + Solo.assist)
+	if (!Solo.ready) return
+	foreach (role in ["human", "bot"]) {
+		local p = Solo[role]
+		printl(format("[SOLO-REPORT] %s %s name=%s team=%d model=%s org=%s eye=%s vel=%s", role, p.tostring(), p.GetName(), p.GetTeam(), p.GetModelName(),
+			SoloVecStr(p.GetOrigin()), SoloVecStr(SoloEyeAngles(role)), SoloVecStr(p.GetVelocity())))
+	}
+	printl("[SOLO-REPORT] bot move=" + (SoloBot.move ? SoloVecStr(SoloBot.move.target) : "none") + " act=" + (SoloBot.act ? SoloBot.act.phase : "none"))
+	foreach (portal, k in SoloPortal.info)
+		printl("[SOLO-REPORT] portal " + portal + " group=" + k.group + " #" + k.idx + " firer=" + k.firer + " open=" + k.open + " at " + SoloVecStr(portal.GetOrigin()))
+	SoloHud("상태 덤프를 console.log에 기록함", 1.2)
+}

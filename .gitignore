@@ -1,0 +1,7 @@
+tests/out/
+
+__pycache__/
+*.obj
+*.exp
+*.lib
+*.pdb

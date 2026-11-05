@@ -1,0 +1,171 @@
+// Portal tracking. Facts established in-game (tests/dbg_link.nut, dbg_color.nut):
+//  - Every prop_portal entity belongs to a FIXED linkage group (1 = Atlas set, 2 = P-body set) and slot
+//    (0 = primary, 1 = secondary). Its partner is the other slot of the same group.
+//  - A portal gun controls the group given by its linkage id (change_portalgun_linkage_id changes which
+//    group a gun moves; it never moves or regroups existing portal entities).
+//  - A portal's colour comes from m_hFiredByPlayer: the CURRENT team of the player who last fired it.
+//
+// So we track:  portal -> { group, idx, open, placedAt, firer }
+// and a player's portals are "group = SoloLinkageOf(player)".
+//
+// Attribution:
+//  - our own shots (bot FirePortal input, assist): SoloPortalExpect(player, idx) BEFORE firing -> pending.
+//  - human shots: weapon_portalgun OnFiredPortal1/2 (real input only) arrive AFTER the portal moved; they
+//    are matched to moves that already happened. A shot with no preceding move hit an invalid surface.
+//    [AddOutput params must not contain commas - hence SoloOnGunFired0/1(self)]
+//  - prop_portal OnFizzle -> open = false
+// Portals are polled every tick; new entities are picked up within 0.1 s.
+// NOTE: the game applies placement correction, so never verify a shot by crosshair distance alone.
+
+::SoloPortal <- {
+	info = {}       // portal -> { group, idx, open, placedAt, firer }
+	pending = []    // { player, group, idx, t }  our own expected shots
+	unmatched = []  // { portal, t }               moves waiting for a human shot event
+	shots = []      // { shooter, group, idx, t }  human shot events waiting for a move (event order is not guaranteed)
+	hooked = {}
+	last = {}       // portal -> transform snapshot string
+	lastScan = -100.0
+}
+
+::SoloLinkageOf <- function(player) { return player.GetTeam() == 3 ? 1 : 2 }   // blue = 1, orange = 2
+::SoloPlayerOfGroup <- function(group) {
+	if (SoloLinkageOf(Solo.human) == group) return Solo.human
+	return Solo.bot
+}
+
+::SoloPortalsInit <- function() { SoloPortalsScan() }
+
+::SoloPortalsScan <- function() {
+	local e = null
+	while ((e = Entities.FindByClassname(e, "weapon_portalgun")) != null) {
+		if (e in SoloPortal.hooked) continue
+		SoloPortal.hooked[e] <- true
+		EntFireByHandle(e, "AddOutput", "OnFiredPortal1 !self:RunScriptCode:SoloOnGunFired0(self):0:-1", 0, null, null)
+		EntFireByHandle(e, "AddOutput", "OnFiredPortal2 !self:RunScriptCode:SoloOnGunFired1(self):0:-1", 0, null, null)
+	}
+	e = null
+	while ((e = Entities.FindByClassname(e, "prop_portal")) != null) {
+		if (e in SoloPortal.hooked) continue
+		SoloPortal.hooked[e] <- true
+		SoloPortal.last[e] <- SoloPortalKey(e)
+		EntFireByHandle(e, "AddOutput", "OnFizzle !self:RunScriptCode:SoloOnPortalFizzled(self):0:-1", 0, null, null)
+		if (e.GetOrigin().Length() > 1) SoloOnPortalPlaced(e)   // brand-new entity, already placed
+	}
+}
+
+::SoloPortalKey <- function(p) {
+	local o = p.GetOrigin(), a = p.GetAngles()
+	return format("%.1f %.1f %.1f %.1f %.1f %.1f", o.x, o.y, o.z, a.x, a.y, a.z)
+}
+
+::SoloOwnerOfGun <- function(gun) {
+	local o = gun.GetOwner()
+	return o != null ? o : gun.GetMoveParent()
+}
+
+// Human shot event (real input only; arrives after the portal moved)
+::SoloOnGunFired <- function(gun, idx) {
+	local now = Time(), shooter = SoloOwnerOfGun(gun)
+	if (shooter == null) return
+	local group = SoloLinkageOf(shooter)
+	// the known portal of this slot moved just now?
+	local known = SoloPortalOf(shooter, idx)
+	if (known != null && now - SoloPortal.info[known].placedAt < 0.6) { SoloPortal.info[known].firer = shooter; return }
+	for (local i = SoloPortal.unmatched.len() - 1; i >= 0; i--) {
+		local u = SoloPortal.unmatched[i]
+		if (now - u.t > 0.6) continue
+		SoloPortal.unmatched.remove(i)
+		SoloPortal.info[u.portal] <- { group = group, idx = idx, open = true, placedAt = u.t, firer = shooter }
+		SoloLog("portal " + u.portal + " = group " + group + " #" + idx + " (shot by " + shooter + ") at " + SoloVecStr(u.portal.GetOrigin()))
+		return
+	}
+	// the move may still come (same frame / next tick): remember the shot very briefly
+	SoloPortal.shots.append({ shooter = shooter, group = group, idx = idx, t = now })
+}
+::SoloOnGunFired0 <- function(gun) { SoloOnGunFired(gun, 0) }
+::SoloOnGunFired1 <- function(gun) { SoloOnGunFired(gun, 1) }
+
+// Our own shot about to happen
+::SoloPortalExpect <- function(player, idx) {
+	SoloPortal.pending.append({ player = player, group = SoloLinkageOf(player), idx = idx, t = Time() })
+}
+
+::SoloOnPortalPlaced <- function(portal) {
+	local now = Time()
+	if (portal in SoloPortal.info) {   // known entity: group/slot never change
+		local k = SoloPortal.info[portal]
+		k.open = true; k.placedAt = now
+		for (local i = SoloPortal.pending.len() - 1; i >= 0; i--) {
+			local p = SoloPortal.pending[i]
+			if (p.group == k.group && p.idx == k.idx) { k.firer = p.player; SoloPortal.pending.remove(i) }
+		}
+		SoloLog("portal " + portal + " = group " + k.group + " #" + k.idx + " at " + SoloVecStr(portal.GetOrigin()))
+		return
+	}
+	local best = null, bi = -1
+	foreach (i, p in SoloPortal.pending) {
+		if (now - p.t > 2.0 || SoloPortalOfGroup(p.group, p.idx) != null) continue
+		if (best == null || p.t >= best.t) { best = p; bi = i }
+	}
+	if (best != null) {
+		SoloPortal.pending.remove(bi)
+		SoloPortal.info[portal] <- { group = best.group, idx = best.idx, open = true, placedAt = now, firer = best.player }
+		SoloLog("portal " + portal + " = group " + best.group + " #" + best.idx + " (our shot) at " + SoloVecStr(portal.GetOrigin()))
+		return
+	}
+	// a human shot event that arrived just before this move?
+	for (local i = SoloPortal.shots.len() - 1; i >= 0; i--) {
+		local h = SoloPortal.shots[i]
+		if (now - h.t > 0.3 || SoloPortalOfGroup(h.group, h.idx) != null) continue
+		SoloPortal.shots.remove(i)
+		SoloPortal.info[portal] <- { group = h.group, idx = h.idx, open = true, placedAt = now, firer = h.shooter }
+		SoloLog("portal " + portal + " = group " + h.group + " #" + h.idx + " (shot by " + h.shooter + ", early event) at " + SoloVecStr(portal.GetOrigin()))
+		return
+	}
+	SoloPortal.unmatched.append({ portal = portal, t = now })
+}
+
+::SoloOnPortalFizzled <- function(portal) {
+	if (portal in SoloPortal.info) SoloPortal.info[portal].open = false
+}
+
+::SoloPortalOfGroup <- function(group, idx) {
+	foreach (portal, k in SoloPortal.info) if (k.group == group && k.idx == idx) return portal
+	return null
+}
+// The portal in `player`'s current set (the group their gun controls)
+::SoloPortalOf <- function(player, idx) { return SoloPortalOfGroup(SoloLinkageOf(player), idx) }
+::SoloPortalOpen <- function(p) { return p != null && SoloPortal.info[p].open }
+
+::SoloGunOf <- function(player) {
+	local g = null
+	while ((g = Entities.FindByClassname(g, "weapon_portalgun")) != null)
+		if (g.GetOwner() == player || g.GetMoveParent() == player) return g
+	return null
+}
+
+::SoloUntrackedOpenPortals <- function() {
+	local out = [], e = null
+	while ((e = Entities.FindByClassname(e, "prop_portal")) != null)
+		if (e.GetOrigin().Length() > 1 && !(e in SoloPortal.info)) out.append(e)
+	return out
+}
+
+::SoloPortalsTick <- function(t) {
+	if (t - SoloPortal.lastScan > 0.1) { SoloPortal.lastScan = t; SoloPortalsScan() }
+	foreach (portal, key in SoloPortal.last) {
+		if (!portal.IsValid()) continue
+		local k = SoloPortalKey(portal)
+		if (k != key) {
+			SoloPortal.last[portal] = k
+			if (portal.GetOrigin().Length() > 1) SoloOnPortalPlaced(portal)
+		}
+	}
+	for (local i = SoloPortal.pending.len() - 1; i >= 0; i--)
+		if (t - SoloPortal.pending[i].t > 2.0) SoloPortal.pending.remove(i)
+	for (local i = SoloPortal.shots.len() - 1; i >= 0; i--)
+		if (t - SoloPortal.shots[i].t > 0.3) SoloPortal.shots.remove(i)
+	for (local i = SoloPortal.unmatched.len() - 1; i >= 0; i--)
+		if (t - SoloPortal.unmatched[i].t > 1.0) { SoloLog("portal moved without a known shot: " + SoloPortal.unmatched[i].portal); SoloPortal.unmatched.remove(i) }
+}
+Solo.tickFns.append(SoloPortalsTick)
