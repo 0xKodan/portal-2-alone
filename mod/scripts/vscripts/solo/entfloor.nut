@@ -1,20 +1,31 @@
-// Entity floors. TraceLine only sees world brushes, but many floors are entities: the folding panels of airlock
-// doors and room transforms (prop_dynamic -> their physics pieces are phys_bone_follower), func_brush / func_movelinear
-// platforms, lift panels parented to func_door ... Walking onto them looked like "a hole here" to the planner.
-// We keep oriented boxes of those entities and use the near-horizontal top face of each one as a floor.
+// Entity floors. TraceLine only sees world brushes, but many floors are entities: moving blocks and platforms
+// (func_movelinear, func_door ...), clip ramps, folding panels of airlock doors and room transforms.
+// Walking onto them looked like "a hole here" to the planner.
+//
+// Two sources:
+//  - brush entities: their real top faces, extracted from the BSP by tools/brushfloors.py into solo/maps/<map>.nut
+//    (model-space polygons), moved with the entity at runtime. Exact even for multi-piece movers and wedges.
+//  - everything else (phys_bone_follower = physics pieces of animated props, prop_physics, light bridges) and brush
+//    entities of maps without data: the near-horizontal top face of the entity's oriented box (thin boxes only).
 // Only floors: blocking by entities is left to the stuck detection (func_brush enable state is not readable).
 
 ::SOLO_ENTFLOOR_CLASSES <- ["phys_bone_follower", "func_brush", "func_movelinear", "func_tracktrain", "func_platrot",
-	"func_physbox", "prop_physics", "projected_wall_entity"]
+	"func_physbox", "prop_physics", "projected_wall_entity", "func_door", "func_door_rotating", "func_rotating",
+	"func_wall", "func_wall_toggle", "func_breakable", "func_button", "func_rot_button", "func_train"]
 ::SOLO_EF_CELL <- 128.0
 
 ::SoloEntFloor <- {
 	ents = []          // entities to sample
-	faces = []         // [{ c, ax, ay, ex, ey, n, minx, maxx, miny, maxy, zmin, zmax }]
+	faces = []         // box faces { c, n, ax, ay, ex, ey, ... } and polygon faces { c, n, pts, ... }
 	grid = {}          // "ix iy" -> [face]
+	cache = {}         // entity -> { key, faces } (polygon faces only change when the entity moves)
 	nextScan = 0.0
 	nextGeom = 0.0
 }
+
+::SoloBrushFloorData <- {}
+try { IncludeScript("solo/maps/" + GetMapName()) } catch (e) { printl("[SOLO] no brush floor data for " + GetMapName()) }
+printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 
 ::SoloEntFloorScan <- function() {
 	local out = []
@@ -42,33 +53,77 @@
 	if (n.z < 0) n = n * -1
 	local o1 = axes[(k + 1) % 3], o2 = axes[(k + 2) % 3]
 	if (o1[1] < 8 || o2[1] < 8) return null   // thinner than a foot
-	// Thick boxes are skipped: a brush entity's bounds are a box even when the brush is a wedge (e.g. the invisible
-	// ramp under mp_coop_laser_2's rising stairs), and its box top would be a phantom floor. Panels are thin.
+	// Thick boxes are skipped: bounds are a box even when the shape is not (wedges, multi-piece brushes) and the
+	// box top would be a phantom floor. Panels and bone followers are thin.
 	if (h > 16) return null
 	local top = c + n * h
 	local r = fabs(o1[0].x) * o1[1] + fabs(o2[0].x) * o2[1], s = fabs(o1[0].y) * o1[1] + fabs(o2[0].y) * o2[1]
 	local zr = fabs(o1[0].z) * o1[1] + fabs(o2[0].z) * o2[1]
-	return { c = top, n = n, ax = o1[0], ex = o1[1], ay = o2[0], ey = o2[1],
+	return { c = top, n = n, ax = o1[0], ex = o1[1], ay = o2[0], ey = o2[1], pts = null,
 		minx = top.x - r, maxx = top.x + r, miny = top.y - s, maxy = top.y + s, zmin = top.z - zr, zmax = top.z + zr, ent = e }
+}
+
+// Real top faces of a brush entity (from the BSP data), in world space. null = no data for this model.
+::SoloBrushFaces <- function(e) {
+	local model = e.GetModelName()
+	if (!(model in SoloBrushFloorData)) return null
+	local o = e.GetOrigin(), a = e.GetAngles()
+	local key = format("%.1f %.1f %.1f %.2f %.2f %.2f", o.x, o.y, o.z, a.x, a.y, a.z)
+	if (e in SoloEntFloor.cache && SoloEntFloor.cache[e].key == key) return SoloEntFloor.cache[e].faces
+	local f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector()
+	local out = []
+	foreach (fd in SoloBrushFloorData[model]) {
+		local n = f * fd[0] + l * fd[1] + u * fd[2]
+		if (n.z < 0.7) continue
+		local v = fd[3], pts = []
+		local minx = 999999.0, maxx = -999999.0, miny = 999999.0, maxy = -999999.0, zmin = 999999.0, zmax = -999999.0
+		for (local i = 0; i + 2 < v.len(); i += 3) {
+			local p = o + f * v[i] + l * v[i + 1] + u * v[i + 2]
+			pts.append(p)
+			if (p.x < minx) minx = p.x; if (p.x > maxx) maxx = p.x
+			if (p.y < miny) miny = p.y; if (p.y > maxy) maxy = p.y
+			if (p.z < zmin) zmin = p.z; if (p.z > zmax) zmax = p.z
+		}
+		out.append({ c = pts[0], n = n, pts = pts, minx = minx, maxx = maxx, miny = miny, maxy = maxy, zmin = zmin, zmax = zmax, ent = e })
+	}
+	SoloEntFloor.cache[e] <- { key = key, faces = out }
+	return out
+}
+
+::SoloEntFloorAdd <- function(faces, grid, fc) {
+	faces.append(fc)
+	local x0 = floor(fc.minx / SOLO_EF_CELL).tointeger(), x1 = floor(fc.maxx / SOLO_EF_CELL).tointeger()
+	local y0 = floor(fc.miny / SOLO_EF_CELL).tointeger(), y1 = floor(fc.maxy / SOLO_EF_CELL).tointeger()
+	for (local ix = x0; ix <= x1; ix++) for (local iy = y0; iy <= y1; iy++) {
+		local key = ix + " " + iy
+		if (!(key in grid)) grid[key] <- []
+		grid[key].append(fc)
+	}
 }
 
 ::SoloEntFloorGeom <- function() {
 	local faces = [], grid = {}
 	foreach (e in SoloEntFloor.ents) {
 		if (!e.IsValid()) continue
+		local poly = SoloBrushFaces(e)
+		if (poly != null) { foreach (fc in poly) SoloEntFloorAdd(faces, grid, fc); continue }
 		local fc = SoloEntTopFace(e)
-		if (fc == null) continue
-		faces.append(fc)
-		local x0 = floor(fc.minx / SOLO_EF_CELL).tointeger(), x1 = floor(fc.maxx / SOLO_EF_CELL).tointeger()
-		local y0 = floor(fc.miny / SOLO_EF_CELL).tointeger(), y1 = floor(fc.maxy / SOLO_EF_CELL).tointeger()
-		for (local ix = x0; ix <= x1; ix++) for (local iy = y0; iy <= y1; iy++) {
-			local key = ix + " " + iy
-			if (!(key in grid)) grid[key] <- []
-			grid[key].append(fc)
-		}
+		if (fc != null) SoloEntFloorAdd(faces, grid, fc)
 	}
 	SoloEntFloor.faces = faces
 	SoloEntFloor.grid = grid
+}
+
+// Is (x, y) inside the convex polygon pts (projected onto the ground)?
+::SoloInPoly2D <- function(pts, x, y) {
+	local pos = false, neg = false, m = pts.len()
+	for (local i = 0; i < m; i++) {
+		local a = pts[i], b = pts[(i + 1) % m]
+		local c = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)
+		if (c > 0.01) pos = true; else if (c < -0.01) neg = true
+		if (pos && neg) return false
+	}
+	return true
 }
 
 // Highest entity floor at (x, y) with lo < z <= hi, or null
@@ -81,8 +136,11 @@
 		// plane through fc.c with normal fc.n: z where the vertical line meets it
 		local z = fc.c.z - (fc.n.x * (x - fc.c.x) + fc.n.y * (y - fc.c.y)) / fc.n.z
 		if (z > hi || z <= lo || (bestZ != null && z <= bestZ)) continue
-		local d = Vector(x, y, z) - fc.c
-		if (fabs(SoloDot(d, fc.ax)) > fc.ex || fabs(SoloDot(d, fc.ay)) > fc.ey) continue
+		if (fc.pts != null) { if (!SoloInPoly2D(fc.pts, x, y)) continue }
+		else {
+			local d = Vector(x, y, z) - fc.c
+			if (fabs(SoloDot(d, fc.ax)) > fc.ex || fabs(SoloDot(d, fc.ay)) > fc.ey) continue
+		}
 		bestZ = z
 	}
 	return bestZ

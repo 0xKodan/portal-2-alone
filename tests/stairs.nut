@@ -18,7 +18,7 @@
 			SoloLog("rampa " + e.GetMoveParent().GetName() + " org " + SoloVecStr(e.GetOrigin()) + " ang " + SoloVecStr(e.GetAngles()) + " face " + (fc ? SoloVecStr(fc.c) + " n " + SoloVecStr(fc.n) : "REJECTED"))
 		}
 		foreach (fc in SoloEntFloor.faces) if (fc.c.z > -470 && fc.c.z < -420 && fc.maxx > 650 && fc.minx < 950)
-			SoloLog("face@-447? mins " + SoloVecStr(fc.ent.GetBoundingMins()) + " maxs " + SoloVecStr(fc.ent.GetBoundingMaxs()) + " org " + SoloVecStr(fc.ent.GetOrigin()) + " " + fc.ent + " " + fc.ent.GetName() + " top " + SoloVecStr(fc.c) + " n " + SoloVecStr(fc.n) + " ext " + fc.ex + " x " + fc.ey + " box x " + fc.minx + ".." + fc.maxx + " y " + fc.miny + ".." + fc.maxy)
+			SoloLog("face@-447? mins " + SoloVecStr(fc.ent.GetBoundingMins()) + " maxs " + SoloVecStr(fc.ent.GetBoundingMaxs()) + " org " + SoloVecStr(fc.ent.GetOrigin()) + " " + fc.ent + " " + fc.ent.GetName() + " top " + SoloVecStr(fc.c) + " n " + SoloVecStr(fc.n) + " box x " + fc.minx + ".." + fc.maxx + " y " + fc.miny + ".." + fc.maxy)
 		for (local y = 232.0; y >= 88.0; y -= 16.0) {
 			local row = format("y %4.0f:", y)
 			for (local x = 640.0; x <= 960.0; x += 16.0) {
