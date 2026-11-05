@@ -132,6 +132,8 @@
 			SoloHud("봇이 그곳까지 갈 경로를 못 찾음", 1.5)
 			if (onDone != null) onDone(false)
 		} else {
+			local last = partial[partial.len() - 1].pos
+			if ((last - Solo.bot.GetOrigin()).Length() < 40) { SoloHud("봇: 길이 막혀 있음 (닫힌 문일 수 있음)", 1.8); return }
 			SoloHud("경로를 못 찾음 - 가장 가까운 곳까지 이동", 1.5)
 			SoloBotFollow(partial, dest, null)
 		}
@@ -163,6 +165,18 @@
 	Solo.bot.SetVelocity(Vector(0, 0, v.z))
 	if (msg != "") SoloHud(msg, 1.2)
 	if (m != null && m.onDone != null) m.onDone(ok)
+}
+
+// What is in front of a stuck bot (for the log)
+::SoloStuckWhy <- function(o, to) {
+	local ahead = o + SoloNorm(SoloFlat(to - o)) * 32 + Vector(0, 0, 32), out = ""
+	local e = null
+	while ((e = Entities.FindInSphere(e, ahead, 40)) != null) {
+		local c = e.GetClassname()
+		if (c.find("trigger") == 0 || c.find("info_") == 0 || c.find("logic") == 0 || e == Solo.bot) continue
+		out += " | " + c + " " + e.GetName() + " " + SoloVecStr(e.GetOrigin())
+	}
+	return out
 }
 
 ::SoloBotTickMove <- function(t) {
@@ -228,13 +242,17 @@
 		if (progressed < 6.0) {
 			if (!m.jumped) { m.jumped = true; SoloBotJump(); SoloLog("bot stuck -> jump") }
 			else if (++m.stuckChecks >= 2) {
-				SoloLog("bot stuck at " + SoloVecStr(o) + " heading to wp " + m.k + " " + SoloVecStr(wp.pos) + " (" + wp.type + ")")
-				SoloMarkBlocked(o + SoloNorm(SoloFlat(wp.pos - o)) * 24)
+				SoloLog("bot stuck at " + SoloVecStr(o) + " heading to wp " + m.k + " " + SoloVecStr(wp.pos) + " (" + wp.type + ")" + SoloStuckWhy(o, wp.pos))
+				// mark the whole width in front of us (a closed door is ~128u wide), not just one spot
+				local fw = SoloNorm(SoloFlat(wp.pos - o)), side = Vector(-fw.y, fw.x, 0)
+				// (carrying a cube: the cube itself is what usually catches - mark just the one spot)
+				local wide = SoloUse.held == null ? [0.0, 1.0, -1.0] : [0.0]
+				foreach (k in wide) SoloMarkBlocked(o + fw * 24 + side * (56 * k))
 				if (::SoloReplanBudget > 0 && m.onDone == null) {   // re-plan from where we are (limited)
 					::SoloReplanBudget--
 					local goal = m.goal
 					SoloBotGoTo(goal)
-				} else SoloBotMoveDone(false, "봇이 막혀서 멈춤")
+				} else SoloBotMoveDone(false, "봇: 길이 막혀 있음 (닫힌 문일 수 있음)")
 			}
 		} else m.stuckChecks = 0
 	}

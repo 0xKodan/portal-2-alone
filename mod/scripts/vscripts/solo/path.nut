@@ -28,8 +28,11 @@
 ::SoloFindFloor <- function(x, y, zTop, zBottom) {
 	local top = Vector(x, y, zTop)
 	local tr = SoloTrace(top, Vector(x, y, zBottom), SoloIgnore())
-	if (!tr.hit) return null
-	local f = tr.pos
+	local f = tr.hit ? tr.pos : null
+	// an entity floor (panel, platform ...) above the world floor wins (see entfloor.nut)
+	local ez = SoloEntFloorZ(x, y, zTop, f != null ? f.z + 0.5 : zBottom)
+	if (ez != null) f = Vector(x, y, ez)
+	if (f == null) return null
 	// headroom: nothing between the floor and head height
 	local up = SoloTrace(f + Vector(0, 0, 2), f + Vector(0, 0, SOLO_HEAD + 8), SoloIgnore())
 	if (up.hit) return null
@@ -42,7 +45,7 @@
 			return true
 	local now = Time()
 	foreach (b in SoloPath.blocked)
-		if (now < b.until && (p - b.pos).Length() < b.r) return true
+		if (now < b.until && SoloFlat(p - b.pos).Length() < b.r && fabs(p.z - b.pos.z) < 96) return true   // also the floor below a ledge
 	return false
 }
 
@@ -110,7 +113,8 @@
 
 // Remember that the bot could not get past `pos` (unknown obstacle) for a while
 ::SoloMarkBlocked <- function(pos) {
-	SoloPath.blocked.append({ pos = pos, r = 20.0, until = Time() + 20.0 })
+	// wide enough to cover a doorway: re-planning must not just side-step into the same closed door
+	SoloPath.blocked.append({ pos = pos, r = 40.0, until = Time() + 20.0 })
 	if (SoloPath.blocked.len() > 16) SoloPath.blocked.remove(0)
 }
 
