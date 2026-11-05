@@ -72,7 +72,7 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	if (e in SoloEntFloor.cache && SoloEntFloor.cache[e].key == key) return SoloEntFloor.cache[e].faces
 	local f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector()
 	local out = []
-	foreach (fd in SoloBrushFloorData[model]) {
+	foreach (fd in SoloBrushFloorData[model].floors) {
 		local n = f * fd[0] + l * fd[1] + u * fd[2]
 		if (n.z < 0.7) continue
 		local v = fd[3], pts = []
@@ -90,6 +90,55 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	return out
 }
 
+// ---------------------------------------------------------------- entity solids (walls / headroom)
+// Convex brushes of brush entities that are always solid (data .wall). A point is inside when it is behind every
+// plane of one brush, in the entity's model space. `inflate` grows the brushes (player half width).
+::SoloEntSolids <- { list = [], grid = {} }
+
+::SoloEntSolidRec <- function(e) {
+	local d = SoloBrushFloorData[e.GetModelName()]
+	local o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector()
+	local minx = 999999.0, maxx = -999999.0, miny = 999999.0, maxy = -999999.0, minz = 999999.0, maxz = -999999.0
+	foreach (cx in [d.lo.x, d.hi.x]) foreach (cy in [d.lo.y, d.hi.y]) foreach (cz in [d.lo.z, d.hi.z]) {
+		local p = o + f * cx + l * cy + u * cz
+		if (p.x < minx) minx = p.x; if (p.x > maxx) maxx = p.x
+		if (p.y < miny) miny = p.y; if (p.y > maxy) maxy = p.y
+		if (p.z < minz) minz = p.z; if (p.z > maxz) maxz = p.z
+	}
+	return { ent = e, o = o, f = f, l = l, u = u, solids = d.solids, minx = minx, maxx = maxx, miny = miny, maxy = maxy, minz = minz, maxz = maxz }
+}
+
+::SoloInEntSolid <- function(p, inflate) {
+	local key = floor(p.x / SOLO_EF_CELL).tointeger() + " " + floor(p.y / SOLO_EF_CELL).tointeger()
+	if (!(key in SoloEntSolids.grid)) return false
+	foreach (r in SoloEntSolids.grid[key]) {
+		if (p.x < r.minx - inflate || p.x > r.maxx + inflate || p.y < r.miny - inflate || p.y > r.maxy + inflate ||
+			p.z < r.minz - inflate || p.z > r.maxz + inflate) continue
+		local v = p - r.o
+		local lx = SoloDot(v, r.f), ly = SoloDot(v, r.l), lz = SoloDot(v, r.u)
+		foreach (b in r.solids) {
+			local inside = true
+			for (local i = 0; i + 3 < b.len(); i += 4) {
+				// grow only the side walls by the body width: grown floor/ramp/ceiling planes would block slopes
+				local off = fabs(b[i + 2]) < 0.7 ? inflate : 0.0
+				if (b[i] * lx + b[i + 1] * ly + b[i + 2] * lz > b[i + 3] + off) { inside = false; break }
+			}
+			if (inside) return true
+		}
+	}
+	return false
+}
+
+// Does the horizontal-ish segment a->b (sampled every 8u) pass through an entity solid?
+::SoloSegmentInEntSolid <- function(a, b, inflate) {
+	if (SoloEntSolids.list.len() == 0) return false
+	// standing right against a block: only the real (uninflated) shape may stop us, or every way out looks blocked
+	if (SoloInEntSolid(a, inflate)) inflate = 0.0
+	local n = ((b - a).Length() / 8.0).tointeger() + 1
+	for (local i = 1; i <= n; i++) if (SoloInEntSolid(a + (b - a) * (i.tofloat() / n), inflate)) return true
+	return false
+}
+
 ::SoloEntFloorAdd <- function(faces, grid, fc) {
 	faces.append(fc)
 	local x0 = floor(fc.minx / SOLO_EF_CELL).tointeger(), x1 = floor(fc.maxx / SOLO_EF_CELL).tointeger()
@@ -102,16 +151,32 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 }
 
 ::SoloEntFloorGeom <- function() {
-	local faces = [], grid = {}
+	local faces = [], grid = {}, slist = [], sgrid = {}
 	foreach (e in SoloEntFloor.ents) {
 		if (!e.IsValid()) continue
 		local poly = SoloBrushFaces(e)
-		if (poly != null) { foreach (fc in poly) SoloEntFloorAdd(faces, grid, fc); continue }
+		if (poly != null) {
+			foreach (fc in poly) SoloEntFloorAdd(faces, grid, fc)
+			if (SoloBrushFloorData[e.GetModelName()].wall) {
+				local r = SoloEntSolidRec(e)
+				slist.append(r)
+				local x0 = floor((r.minx - 16) / SOLO_EF_CELL).tointeger(), x1 = floor((r.maxx + 16) / SOLO_EF_CELL).tointeger()
+				local y0 = floor((r.miny - 16) / SOLO_EF_CELL).tointeger(), y1 = floor((r.maxy + 16) / SOLO_EF_CELL).tointeger()
+				for (local ix = x0; ix <= x1; ix++) for (local iy = y0; iy <= y1; iy++) {
+					local key = ix + " " + iy
+					if (!(key in sgrid)) sgrid[key] <- []
+					sgrid[key].append(r)
+				}
+			}
+			continue
+		}
 		local fc = SoloEntTopFace(e)
 		if (fc != null) SoloEntFloorAdd(faces, grid, fc)
 	}
 	SoloEntFloor.faces = faces
 	SoloEntFloor.grid = grid
+	SoloEntSolids.list = slist
+	SoloEntSolids.grid = sgrid
 }
 
 // Is (x, y) inside the convex polygon pts (projected onto the ground)?

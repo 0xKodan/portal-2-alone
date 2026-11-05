@@ -25,6 +25,7 @@
 		normal = Vector(tok[7].tofloat(), tok[8].tofloat(), tok[9].tofloat())
 	}
 	if (!SoloRequireReady()) return
+	if (fabs(sig.pos.x) > 65536 || fabs(sig.pos.y) > 65536 || fabs(sig.pos.z) > 65536) { SoloHud("가리킨 곳을 알 수 없음", 1.0); return }   // pinged the void
 	SoloRadialDispatch(sig)
 }
 

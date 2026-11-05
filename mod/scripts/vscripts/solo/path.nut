@@ -28,14 +28,15 @@
 ::SoloFindFloor <- function(x, y, zTop, zBottom) {
 	local top = Vector(x, y, zTop)
 	local tr = SoloTrace(top, Vector(x, y, zBottom), SoloIgnore())
-	local f = tr.hit ? tr.pos : null
+	local f = (tr.hit && tr.frac > 0.0005) ? tr.pos : null   // frac 0 = the probe started inside solid: no floor
 	// an entity floor (panel, platform ...) above the world floor wins (see entfloor.nut)
 	local ez = SoloEntFloorZ(x, y, zTop, f != null ? f.z + 0.5 : zBottom)
 	if (ez != null) f = Vector(x, y, ez)
 	if (f == null) return null
-	// headroom: nothing between the floor and head height
+	// headroom: nothing between the floor and head height (world, and entity solids such as a block above)
 	local up = SoloTrace(f + Vector(0, 0, 2), f + Vector(0, 0, SOLO_HEAD + 8), SoloIgnore())
 	if (up.hit) return null
+	foreach (dz in [8.0, 36.0, 64.0]) if (SoloInEntSolid(f + Vector(0, 0, dz), 0.0)) return null
 	return f
 }
 
@@ -129,6 +130,7 @@
 	foreach (z in [zk, zh]) {
 		if (SoloTrace(Vector(a.x, a.y, z), Vector(b2.x, b2.y, z), SoloIgnore()).hit) return false
 		if (SoloSegmentBlocked(Vector(a.x, a.y, z), Vector(b2.x, b2.y, z))) return false
+		if (SoloSegmentInEntSolid(Vector(a.x, a.y, z), Vector(b2.x, b2.y, z), SOLO_HALF - 2)) return false
 	}
 	foreach (s in [side, side * -1]) {
 		if (SoloTrace(Vector(a.x + s.x, a.y + s.y, zk), Vector(b.x + s.x, b.y + s.y, zk), SoloIgnore()).hit) return false
