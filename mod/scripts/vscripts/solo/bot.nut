@@ -14,6 +14,8 @@
 ::SOLO_WALK_SPEED <- 175.0
 ::SOLO_ARRIVE_DIST <- 14.0
 ::SOLO_JUMP_SPEED <- 240.0
+::SOLO_GRAVITY <- 600.0
+::SOLO_PORTAL_HALF_H <- 54.0
 
 ::SoloBotCmd <- function(c) { SoloServerCmd("cmd2 " + c) }
 
@@ -105,7 +107,7 @@
 ::SoloReplanBudget <- 1
 ::SoloBotGoTo <- function(dest) { SoloBotGoToThen(dest, null, null) }
 // user-issued move: fresh re-plan budget
-::SoloBotCommandGoTo <- function(dest) { ::SoloReplanBudget = 1; SoloBotGoTo(dest) }
+::SoloBotCommandGoTo <- function(dest) { ::SoloReplanBudget = 1; SoloBot.ledgeTries <- 0; SoloBotGoTo(dest) }
 
 // `tail` = extra waypoints appended after reaching dest (e.g. a portal entry); onDone(ok) when finished
 ::SoloBotGoToThen <- function(dest, tail, onDone) {
@@ -123,7 +125,7 @@
 		if (tail != null) foreach (w in tail) path.append(w)
 		SoloBotFollow(path, dest, onDone)
 	}
-	if (SoloWalkable(from, dest)) { finish([{ pos = from, type = "walk", portal = null }, { pos = dest, type = "walk", portal = null }]); SoloHud("봇: 이동", 0.8); return }
+	if (SoloWalkableWide(from, dest)) { finish([{ pos = from, type = "walk", portal = null }, { pos = dest, type = "walk", portal = null }]); SoloHud("봇: 이동", 0.8); return }
 	SoloHud("봇: 경로 계산 중...", 1.0)
 	SoloPathStart(from, dest, function(path, partial) : (finish, dest, tail, onDone) {
 		if (path != null) { finish(path); SoloHud("봇: 이동 (" + path.len() + "개 지점)", 1.0) }
@@ -150,7 +152,10 @@
 ::SoloBotEnterPortal <- function(portal) {
 	local n = portal.GetForwardVector(), o = portal.GetOrigin()
 	local entry = null
-	if (fabs(n.z) < 0.5) entry = SoloFindFloor(o.x + n.x * 40, o.y + n.y * 40, o.z + 8, o.z - 120)
+	if (fabs(n.z) < 0.5) {
+		entry = SoloFindFloor(o.x + n.x * 40, o.y + n.y * 40, o.z + 8, o.z - 160)
+		if (entry != null && o.z - entry.z > 174) entry = null   // bottom edge out of jumping reach
+	}
 	else if (n.z > 0.5) {
 		// next to a floor portal, on the side the bot comes from: walking to a spot on the far side would cross the
 		// portal and drop the bot in before it "entered" (it then wandered around on the other side)
@@ -192,6 +197,29 @@
 	return out
 }
 
+// Local wall avoidance: side and forward-diagonal rays at knee height; a wall or corner closer than the body
+// (16u) plus a small margin pushes the walking direction away from it so the bot slides past instead of scraping.
+::SoloWallNudge <- function(o, want) {
+	local spd = want.Length()
+	if (spd < 1.0) return want
+	local f = want * (1.0 / spd), s = Vector(-f.y, f.x, 0)
+	local base = Vector(o.x, o.y, o.z + SOLO_KNEE)
+	local push = Vector(0, 0, 0)
+	foreach (sg in [1.0, -1.0]) {
+		local sd = s * sg
+		local rays = [[sd, 21.0], [SoloNorm(sd + f), 28.0]]
+		foreach (r in rays) {
+			local tr = SoloTrace(base, base + r[0] * r[1], SoloIgnore())
+			if (!tr.hit) continue
+			local gap = r[1] * tr.frac
+			push = push - sd * ((r[1] - gap) * 9.0)
+		}
+	}
+	if (push.Length() < 0.5) return want
+	if (push.Length() > spd * 0.6) push = SoloNorm(push) * (spd * 0.6)
+	return SoloNorm(want + push) * spd
+}
+
 ::SoloBotTickMove <- function(t) {
 	local m = SoloBot.move, bot = Solo.bot
 	if (bot.GetMoveParent() != null) { m.t0 = t; m.wpT0 = t; m.lastCheckT = t; m.lastOrg = bot.GetOrigin(); return }
@@ -202,7 +230,7 @@
 	// teleported (went through a portal) - also when it happened before we reached the portal waypoint (walking
 	// onto a floor portal on the way): skip to after the next portal waypoint, or stop where we came out
 	local assistJump = SoloBot.act != null && ("back" in SoloBot.act) && SoloBot.act.back != null   // assist shot moves the bot
-	if ((o - m.lastOrg).Length() > 96 && !assistJump) {
+	if ((o - m.lastOrg).Length() > 72 && !assistJump) {   // (two portals side by side on one wall are ~95u apart)
 		local j = m.k
 		while (j < m.path.len() && m.path[j].type != "portal") j++
 		SoloLog("bot teleported " + SoloVecStr(m.lastOrg) + " -> " + SoloVecStr(o) + (j < m.path.len() ? " (portal " + m.path[j].portal + ")" : " (unplanned)"))
@@ -220,7 +248,24 @@
 		local po = wp.portal.GetOrigin(), pn = wp.portal.GetForwardVector()
 		local aim = fabs(pn.z) < 0.5 ? po - pn * 48 : po   // walk past the plane of a wall portal
 		local want = SoloNorm(SoloFlat(aim - o)) * SOLO_WALK_SPEED
-		if (fabs(pn.z) < 0.5 && po.z - o.z > 40 && SoloFlat(po - o).Length() < 40) SoloBotJump()   // raised wall portal
+		// raised wall portal: its bottom edge (centre - SOLO_PORTAL_HALF_H) above a step -> jump in. The jump is
+		// sized to clear the edge with margin and started early enough to reach that height at the wall.
+		if (fabs(pn.z) < 0.5 && SoloOnGround(bot)) {
+			local need = po.z - SOLO_PORTAL_HALF_H - o.z
+			if (need > SOLO_STEP_UP) {
+				local h = need + 14.0
+				if (h > 120.0) h = 120.0
+				local vz = sqrt(2.0 * SOLO_GRAVITY * h)
+				local reach = SOLO_WALK_SPEED * (vz / SOLO_GRAVITY) * 0.8 + 16.0   // flat distance covered rising
+				local gap = SoloDot(SoloFlat(o - po), SoloNorm(SoloFlat(pn)))       // distance in front of the wall
+				if (gap < reach && (!("pjT" in m) || t - m.pjT > 0.8)) {
+					m.pjT <- t
+					SoloLog(format("portal jump: edge %.0f above feet, vz %.0f, gap %.0f", need, vz, gap))
+					bot.SetVelocity(Vector(want.x, want.y, vz))
+					return
+				}
+			}
+		}
 		bot.SetVelocity(Vector(want.x, want.y, v.z))
 		return
 	}
@@ -228,9 +273,11 @@
 
 	// drop waypoint: the floor below is just past the ledge edge, but the body (32u wide) still rests on the ledge
 	// when its centre gets there. Walk on past it until we actually fall; done once we are down at its height.
-	if (wp.type == "drop") {
+	// leap / leapjump: the same, across a gap (the landing can be about as high as the take-off)
+	local leap = wp.type == "leap" || wp.type == "leapjump"
+	if (wp.type == "drop" || leap) {
 		local onGround = SoloOnGround(bot)
-		if (fabs(o.z - wp.pos.z) < 40 && onGround) {
+		if (fabs(o.z - wp.pos.z) < 40 && onGround && (!leap || SoloFlat(wp.pos - o).Length() < 48)) {
 			m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
 			if (m.k >= m.path.len()) { SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
 			return
@@ -242,6 +289,13 @@
 		if (dir.Length() < 0.5) dir = SoloNorm(SoloFlat(wp.pos - o))
 		local aim = wp.pos + dir * 32
 		local want = SoloNorm(SoloFlat(aim - o)) * SOLO_WALK_SPEED
+		// leapjump: jump at the edge (no floor a body-half ahead)
+		if (wp.type == "leapjump" && SoloOnGround(bot) && SoloFindFloor(o.x + dir.x * 18, o.y + dir.y * 18, o.z + 4, o.z - SOLO_STEP_UP - 4) == null) {
+			SoloLog("leap: jump at the edge " + SoloVecStr(o))
+			bot.SetVelocity(Vector(want.x, want.y, SOLO_JUMP_SPEED))
+			m.lastCheckT = t; m.lastCheckPos = o
+			return
+		}
 		bot.SetVelocity(Vector(want.x, want.y, v.z))
 		if (SoloBot.act == null && t - SoloBot.lastFaceT > 0.3) {
 			SoloBot.lastFaceT = t
@@ -251,8 +305,11 @@
 		if (t - m.lastCheckT > 1.5) {
 			if ((SoloFlat(o - m.lastCheckPos)).Length() < 6.0) {
 				SoloLog("bot can't get off the ledge at " + SoloVecStr(o) + " toward " + SoloVecStr(wp.pos) + SoloStuckWhy(o, wp.pos))
-				SoloMarkBlocked(o + dir * 24)
-				if (::SoloReplanBudget > 0 && m.onDone == null) { ::SoloReplanBudget--; SoloBotGoTo(m.goal) }
+				// an invisible clip usually runs along a whole stretch of the edge: mark it wide and try elsewhere
+				local sd = Vector(-dir.y, dir.x, 0)
+				foreach (k in [0.0, 1.0, -1.0]) SoloMarkBlocked(o + dir * 24 + sd * (56 * k))
+				if (!("ledgeTries" in SoloBot)) SoloBot.ledgeTries <- 0
+				if (m.onDone == null && SoloBot.ledgeTries < 3) { SoloBot.ledgeTries++; SoloBotGoTo(m.goal) }
 				else SoloBotMoveDone(false, "봇: 길이 막혀 있음 (닫힌 문일 수 있음)")
 				return
 			}
@@ -263,6 +320,13 @@
 
 	local d = SoloFlat(wp.pos - o), dist = d.Length()
 	local arrive = last ? SOLO_ARRIVE_DIST : 18.0
+	// turning at a corner waypoint: only cut it short when the line from here to the next waypoint is clear for the
+	// whole body; otherwise walk on to the waypoint itself (cutting early is what scraped the corner)
+	if (!last && dist < arrive && dist > 5.0 && m.path[m.k + 1].type == "walk") {
+		if (!("nearK" in m) || m.nearK != m.k) { m.nearK <- m.k; m.nearT <- t }
+		local nx = m.path[m.k + 1].pos
+		if (t - m.nearT < 0.6 && !SoloClearBetweenW(Vector(o.x, o.y, wp.pos.z), nx, 0, SOLO_HALF + 4)) arrive = 5.0
+	}
 	if (dist < arrive && fabs(wp.pos.z - o.z) < 56) {
 		m.k++; m.wpT0 = t; m.jumped = false
 		if (m.k >= m.path.len()) { SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
@@ -275,7 +339,10 @@
 
 	local speed = (last && dist < 48) ? SOLO_WALK_SPEED * (0.35 + 0.65 * dist / 48) : SOLO_WALK_SPEED
 	local want = SoloNorm(d) * speed
-	if (SoloOnGround(bot)) bot.SetVelocity(Vector(want.x, want.y, v.z))
+	if (SoloOnGround(bot)) {
+		if (dist > 24) want = SoloWallNudge(o, want)
+		bot.SetVelocity(Vector(want.x, want.y, v.z))
+	}
 	else {
 		// limited air control: steer horizontal velocity toward target
 		local h = SoloFlat(v), dv = want - h

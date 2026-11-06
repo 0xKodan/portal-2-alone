@@ -15,7 +15,7 @@
 
 ::SoloPath <- {
 	search = null     // active search state
-	budget = 24       // node expansions per tick
+	budget = 16       // node expansions per tick (each also traces wall clearance of new cells)
 	maxNodes = 3000
 	hazards = []      // [ {mins, maxs} ] world boxes to avoid (trigger_hurt)
 }
@@ -120,10 +120,14 @@
 }
 
 // Can a player body move horizontally from floor point a to floor point b (one straight segment)?
-::SoloClearBetween <- function(a, b, lift) {
+::SoloClearBetween <- function(a, b, lift) { return SoloClearBetweenW(a, b, lift, SOLO_HALF) }
+
+// Same with a chosen half-width. `half` above SOLO_HALF also checks the sides at head height and halfway out,
+// so a long straight segment keeps the whole body (16u half-width) plus a margin off walls and corners.
+::SoloClearBetweenW <- function(a, b, lift, half) {
 	local d = SoloFlat(b - a)
 	if (d.Length() < 0.1) return true
-	local side = SoloNorm(Vector(-d.y, d.x, 0)) * SOLO_HALF
+	local sn = SoloNorm(Vector(-d.y, d.x, 0))
 	local zk = a.z + (lift > SOLO_KNEE ? lift : SOLO_KNEE)
 	local zh = a.z + SOLO_HEAD
 	local b2 = Vector(b.x, b.y, 0)
@@ -132,16 +136,30 @@
 		if (SoloSegmentBlocked(Vector(a.x, a.y, z), Vector(b2.x, b2.y, z))) return false
 		if (SoloSegmentInEntSolid(Vector(a.x, a.y, z), Vector(b2.x, b2.y, z), SOLO_HALF - 2)) return false
 	}
-	foreach (s in [side, side * -1]) {
-		if (SoloTrace(Vector(a.x + s.x, a.y + s.y, zk), Vector(b.x + s.x, b.y + s.y, zk), SoloIgnore()).hit) return false
+	local wide = half > SOLO_HALF
+	local offs = wide ? [half, -half, half * 0.5, -half * 0.5] : [half, -half]
+	local zs = wide ? [zk, zh] : [zk]
+	// wide side rays skip the ends (the end points themselves already passed the normal check): a destination
+	// next to a wall it is walked straight at must not fail
+	local trim = Vector(0, 0, 0)
+	if (wide) { local dl = d.Length(), tl = dl / 3.0; trim = SoloNorm(d) * (tl < 16.0 ? tl : 16.0) }
+	foreach (k in offs) {
+		local s = sn * k
+		local p0 = Vector(a.x + s.x + trim.x, a.y + s.y + trim.y, 0), p1 = Vector(b.x + s.x - trim.x, b.y + s.y - trim.y, 0)
+		foreach (z in zs)
+			if (SoloTrace(Vector(p0.x, p0.y, z), Vector(p1.x, p1.y, z), SoloIgnore()).hit) return false
 	}
 	return true
 }
 
 // Straight walk from a to b with continuous floor (no holes / steps above STEP_UP)?
-::SoloWalkable <- function(a, b) {
+::SoloWalkable <- function(a, b) { return SoloWalkableW(a, b, SOLO_HALF) }
+// Wide version for path smoothing / direct moves: the merged straight segment must keep the body off corners
+::SOLO_WIDE_HALF <- 21.0
+::SoloWalkableWide <- function(a, b) { return SoloWalkableW(a, b, SOLO_WIDE_HALF) }
+::SoloWalkableW <- function(a, b, half) {
 	local d = SoloFlat(b - a), len = d.Length()
-	if (!SoloClearBetween(a, b, 0)) return false
+	if (!SoloClearBetweenW(a, b, 0, half)) return false
 	local n = (len / 16.0).tointeger()
 	local prevZ = a.z
 	for (local i = 1; i <= n; i++) {
@@ -166,8 +184,8 @@
 		local entry = null, exit = null
 		local po = p.GetOrigin(), qo = q.GetOrigin()
 		if (fabs(np.z) < 0.5) {   // wall portal: walk in from the floor in front of it
-			local f = SoloFindFloor(po.x + np.x * 24, po.y + np.y * 24, po.z + 8, po.z - 120)
-			if (f != null && po.z - f.z < 80) entry = f
+			local f = SoloFindFloor(po.x + np.x * 24, po.y + np.y * 24, po.z + 8, po.z - 160)
+			if (f != null && po.z - f.z < 130) entry = f   // raised portals: the bot jumps in (bot.nut portal waypoint)
 		} else if (np.z > 0.5) entry = po   // floor portal: step onto it and fall in
 		if (fabs(nq.z) < 0.5) exit = SoloFindFloor(qo.x + nq.x * 36, qo.y + nq.y * 36, qo.z + 8, qo.z - 160)
 		else if (nq.z < -0.5) exit = SoloFindFloor(qo.x, qo.y, qo.z - 40, qo.z - SOLO_MAX_DROP)
@@ -233,16 +251,42 @@
 	local path = []
 	foreach (n in raw) path.append({ pos = n.pos, type = n.type, portal = n.portal })
 	if (reached) path.append({ pos = s.goal, type = "walk", portal = null })
-	path = SoloPathSmooth(path)
-	foreach (i, w in path) SoloLog(format("  wp %d %s %s", i, w.type, SoloVecStr(w.pos)))
-	SoloLog(format("path %s: %d nodes expanded, %d waypoints, %.2fs", reached ? "found" : "PARTIAL", s.expanded, path.len(), Time() - s.t0))
-	SoloPath.search = null
-	s.done(reached ? path : null, path)
+	// smoothing is spread over the next ticks (doing it all at once hit the script time limit: SQQuerySuspend)
+	s.sm <- { raw = path, out = [path[0]], i = 0, j = 1, k = 2, reached = reached }
+}
+
+// One budgeted step of path smoothing; true when finished
+::SoloPathSmoothStep <- function(s) {
+	local m = s.sm, path = m.raw, checks = 4
+	while (m.i < path.len() - 1) {
+		local extend = m.k < path.len() && m.k <= m.i + 12
+		if (extend) {
+			local ok = true
+			for (local q = m.i + 1; q <= m.k; q++) if (path[q].type != "walk") { ok = false; break }
+			if (ok) {
+				if (checks-- <= 0) return false
+				ok = SoloWalkableWide(path[m.i].pos, path[m.k].pos)
+			}
+			if (ok) { m.j = m.k; m.k++; continue }
+		}
+		m.out.append(path[m.j])
+		m.i = m.j; m.j = m.i + 1; m.k = m.i + 2
+	}
+	return true
 }
 
 ::SoloPathTick <- function(t) {
 	local s = SoloPath.search
 	if (s == null) return
+	if ("sm" in s) {
+		if (!SoloPathSmoothStep(s)) return
+		local path = s.sm.out, reached = s.sm.reached
+		foreach (i, w in path) SoloLog(format("  wp %d %s %s", i, w.type, SoloVecStr(w.pos)))
+		SoloLog(format("path %s: %d nodes expanded, %d waypoints, %.2fs", reached ? "found" : "PARTIAL", s.expanded, path.len(), Time() - s.t0))
+		SoloPath.search = null
+		s.done(reached ? path : null, path)
+		return
+	}
 	local budget = SoloPath.budget
 	while (budget-- > 0) {
 		if (s.open.len() == 0 || s.expanded >= SoloPath.maxNodes) { SoloPathFinish(s, s.nearest, false); return }
@@ -259,15 +303,60 @@
 	}
 }
 
+// Extra cost for a cell hugging a wall or corner (body half-width 16 + margin): the search then keeps to the
+// middle of corridors and rounds corners wide instead of following the wall line the bot scrapes along.
+::SOLO_WALL_CLEAR <- 24.0
+::SoloWallCost <- function(s, key, pos) {
+	if (!("wc" in s)) s.wc <- {}
+	if (key in s.wc) return s.wc[key]
+	local base = Vector(pos.x, pos.y, pos.z + SOLO_KNEE), c = 0.0
+	foreach (d in SOLO_DIRS) {
+		local tr = SoloTrace(base, base + d * SOLO_WALL_CLEAR, SoloIgnore())
+		if (tr.hit) c += (1.0 - tr.frac) * SOLO_WALL_CLEAR * 1.5
+	}
+	s.wc[key] <- c
+	return c
+}
+
 ::SoloPathPush <- function(s, cur, pos, cost, type, portal) {
 	if (SoloInHazard(pos)) return
 	local key = SoloKey(pos)
 	if (key in s.closed) return
-	local g = cur.g + cost
+	local g = cur.g + cost + SoloWallCost(s, key, pos)
 	if (key in s.best && s.best[key].g <= g) return
 	local n = { key = key, pos = pos, g = g, f = g + (s.goal - pos).Length(), prev = cur, type = type, portal = portal }
 	s.best[key] <- n
 	SoloHeapPush(s.open, n)
+}
+
+// Gap crossing ("leap"): a landing 2-4 cells out in direction d, at most a step above p and well above whatever
+// is in the gap (gapZ), reachable by walking off the edge (falling at walk speed) or, when the fall is too short
+// to carry the bot across, by jumping off it.
+::SoloLeapRange <- function(h) {   // flat distance covered from the edge while falling h (jump if that's farther)
+	local walk = h > 0 ? SOLO_WALK_SPEED * sqrt(2.0 * h / SOLO_GRAVITY) : 0.0
+	local vz = SOLO_JUMP_SPEED
+	local hh = h < -SOLO_JUMP_UP ? -SOLO_JUMP_UP : h
+	local tj = (vz + sqrt(vz * vz + 2.0 * SOLO_GRAVITY * hh)) / SOLO_GRAVITY
+	local jump = SOLO_WALK_SPEED * tj
+	return { walk = walk, jump = jump }
+}
+::SoloPathLeaps <- function(s, cur, d, len, gapZ) {
+	local p = cur.pos
+	for (local n = 2; n <= 4; n++) {
+		local c = p + d * (len * n)
+		local f = SoloFindFloor(c.x, c.y, p.z + SOLO_STEP_UP + 2, p.z - SOLO_MAX_DROP)
+		if (f == null || f.z < gapZ + SOLO_JUMP_UP) continue
+		local h = p.z - f.z
+		local L = SoloFlat(f - p).Length()
+		local r = SoloLeapRange(h)
+		// the body (half-width 16) starts at the edge about one cell out, and needs ~16u of landing past the gap
+		local needJump = r.walk * 0.8 < L - len * 0.5
+		if (needJump && r.jump * 0.8 < L - len * 0.5) continue
+		if (!SoloClearBetween(p, f, h < 0 ? -h + 4 : 0)) continue
+		if (needJump && SoloTrace(Vector(p.x, p.y, p.z + SOLO_HEAD), Vector(c.x, c.y, p.z + SOLO_HEAD + 48), SoloIgnore()).hit) continue
+		SoloPathPush(s, cur, f, L + 30.0 + (needJump ? 20.0 : 0.0), needJump ? "leapjump" : "leap", null)
+		return
+	}
 }
 
 ::SoloPathExpand <- function(s, cur) {
@@ -276,13 +365,15 @@
 		local len = i < 4 ? SOLO_CELL : SOLO_CELL * 1.4142
 		local c = p + d * len
 		local f = SoloFindFloor(c.x, c.y, p.z + SOLO_JUMP_UP + 4, p.z - SOLO_MAX_DROP)
-		if (f == null) continue
+		if (f == null) { SoloPathLeaps(s, cur, d, len, -100000.0); continue }
 		local dz = f.z - p.z
 		if (dz > SOLO_JUMP_UP) continue
 		if (!SoloClearBetween(p, f, dz > 0 ? dz + 4 : 0)) continue
 		local type = dz > SOLO_STEP_UP ? "jump" : (dz < -SOLO_STEP_UP ? "drop" : "walk")
 		local cost = len + (type == "jump" ? 40 : 0) + (type == "drop" ? 8 + (-dz) * 0.05 : 0)
 		SoloPathPush(s, cur, f, cost, type, null)
+		// a gap right in front (deep drop or nothing): try landing across it, 2-4 cells out
+		if (dz < -SOLO_JUMP_UP) SoloPathLeaps(s, cur, d, len, f.z)
 	}
 	foreach (e in s.portals) {
 		if (SoloFlat(e.entry - p).Length() < SOLO_CELL * 1.6 && fabs(e.entry.z - p.z) < SOLO_JUMP_UP)
@@ -301,7 +392,7 @@
 		for (local k = i + 2; k < path.len() && k <= i + 12; k++) {
 			local ok = true
 			for (local m = i + 1; m <= k; m++) if (path[m].type != "walk") { ok = false; break }
-			if (!ok || !SoloWalkable(path[i].pos, path[k].pos)) break
+			if (!ok || !SoloWalkableWide(path[i].pos, path[k].pos)) break
 			j = k
 		}
 		out.append(path[j])
