@@ -22,7 +22,16 @@
 		local f = SoloFindFloor(from.x, from.y, ping.pos.z, ping.pos.z - 4096)
 		if (f != null && (best == null || f.z > best.z + 8)) best = f
 	}
-	if (best != null) return best
+	if (best != null) {
+		// keep off the wall / ledge edge: step a bit further out while the floor stays at the same height
+		local out = SoloNorm(SoloFlat(ping.normal))
+		foreach (d in [32.0, 16.0]) {
+			local c = best + out * d
+			local f = SoloFindFloor(c.x, c.y, best.z + 16, best.z - 16)
+			if (f != null && fabs(f.z - best.z) < 8) return f
+		}
+		return best
+	}
 	local from = ping.pos + ping.normal * 24
 	local tr = SoloTrace(from, from + Vector(0, 0, -4096), Solo.human)
 	return tr.hit ? tr.pos : from

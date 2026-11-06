@@ -25,7 +25,10 @@
 		normal = Vector(tok[7].tofloat(), tok[8].tofloat(), tok[9].tofloat())
 	}
 	if (!SoloRequireReady()) return
-	if (fabs(sig.pos.x) > 65536 || fabs(sig.pos.y) > 65536 || fabs(sig.pos.z) > 65536) { SoloHud("가리킨 곳을 알 수 없음", 1.0); return }   // pinged the void
+	// pinged the void: no usable position. Portal pings are fine - they go by the portal's entity index, and their ray
+	// (through the portal) often ends in the void.
+	// Same for pings at an entity (cube, button ...): the entity index is what counts.
+	if (sig.ent < 0 && (fabs(sig.pos.x) > 65536 || fabs(sig.pos.y) > 65536 || fabs(sig.pos.z) > 65536)) { SoloHud("가리킨 곳을 알 수 없음", 1.0); return }
 	SoloRadialDispatch(sig)
 }
 
@@ -34,6 +37,34 @@
 	local n = sig.normal.Length() > 0.5 ? SoloNorm(sig.normal) : Vector(0, 0, 1)
 	local dir = SoloNorm(sig.pos - Solo.human.EyePosition())
 	return { pos = sig.pos, normal = n, dir = dir, isFloor = n.z > 0.7, isWall = fabs(n.z) <= 0.7 }
+}
+
+// Walls here are full of small holes and gaps. A ping through one lands on something behind the wall, where the
+// bot cannot go. Test a body-sized bundle of parallel rays around the ping ray: if most of them stop well before the
+// ping point, the ping went through a hole - treat it as a ping on that wall instead.
+::SoloPingThroughHole <- function(ping) {
+	local eye = Solo.human.EyePosition(), v = ping.pos - eye, dist = v.Length()
+	if (dist < 64) return ping
+	local dir = v * (1.0 / dist)
+	local side = SoloNorm(SoloCross(dir, Vector(0, 0, 1)))
+	if (side.Length() < 0.5) side = Vector(1, 0, 0)
+	local up = SoloCross(side, dir)
+	// the centre ray itself must get through: if it is blocked too, the ping went through glass (ping rays pass
+	// windows, our traces don't) - that is a real target, not a hole
+	local ctr = SoloTrace(eye, eye + dir * (dist + 8), Solo.human)
+	if (ctr.hit && (ctr.pos - eye).Length() < dist - 48) return ping
+	local blocked = 0, nearest = dist
+	foreach (o in [side * 16, side * -16, up * 16, up * -16]) {
+		local a = eye + o
+		local tr = SoloTrace(a, a + dir * (dist + 8), Solo.human)
+		local hd = (tr.pos - a).Length()
+		if (tr.hit && hd < dist - 48) { blocked++; if (hd < nearest) nearest = hd }
+	}
+	if (blocked < 3) return ping
+	local wall = eye + dir * nearest
+	local n = SoloNorm(SoloFlat(dir * -1))
+	SoloLog("ping went through a hole: " + SoloVecStr(ping.pos) + " -> wall at " + SoloVecStr(wall))
+	return { pos = wall, normal = n, dir = dir, isFloor = false, isWall = true }
 }
 
 // Entity by index. Portal 2 VScript has no EntIndexToHScript, so scan the class and compare the index
@@ -89,6 +120,8 @@
 	}
 	switch (sig.cmd) {
 	case "move_here":
+		if (fabs(sig.pos.x) > 65536 || fabs(sig.pos.z) > 65536) { SoloHud("가리킨 곳을 알 수 없음", 1.0); break }
+		ping = SoloPingThroughHole(ping)
 		local dest = SoloPingFloorPoint(ping)
 		SoloBotCommandMove(dest, sig.pos)
 		break

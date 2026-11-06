@@ -2,6 +2,7 @@
 // mp_coop_laser_2: two facing walls with placement helpers at (672,-416,-528) and (64,-416,-528).
 // Case A: signify carries the portal's entity index (what the game sends).
 // Case B: entity index -1 -> fall back to the portal along the human's aim.
+// Case C: real index but the position is FLT_MAX (ray through the portal ended in the void) - must not be dropped.
 ::E <- { stage = 0, until = 0.0, p0 = null, p1 = null, mode = "A" }
 ::EW <- function(t, s) { E.until = t + s; E.stage++ }
 ::EStep <- function(t) {
@@ -28,10 +29,12 @@
 		SoloServerCmd(format("cmd1 setang %.2f %.2f 0", a[0], a[1]))
 		EW(t, 0.4); break
 	case 6:
-		local idx = E.mode == "A" ? SoloEntIndex(E.p0) : -1
+		local idx = E.mode == "B" ? -1 : SoloEntIndex(E.p0)
 		// the real ping ray goes through portal 0 and hits something beyond portal 1: send such a point
 		local beyond = E.p1.GetOrigin() + E.p1.GetForwardVector() * 300
-		SoloOnRadial(-1, format("signify portal_enter %d 0.00 %.2f %.2f %.2f 1.00 0.00 0.00", idx, beyond.x, beyond.y, beyond.z))
+		if (E.mode == "C")   // what the game really sends when the ray through the portal ends in the void
+			SoloOnRadial(-1, format("signify portal_enter %d 0.00 340282346638528860000000000000000000000.00 340282346638528860000000000000000000000.00 340282346638528860000000000000000000000.00 340282346638528860000000000000000000000.00 340282346638528860000000000000000000000.00 340282346638528860000000000000000000000.00", idx))
+		else SoloOnRadial(-1, format("signify portal_enter %d 0.00 %.2f %.2f %.2f 1.00 0.00 0.00", idx, beyond.x, beyond.y, beyond.z))
 		E.start <- Solo.bot.GetOrigin()
 		EW(t, 0.5); break
 	case 7:
@@ -39,6 +42,7 @@
 		local o = Solo.bot.GetOrigin(), d = (o - E.p1.GetOrigin()).Length()
 		SoloTest(d < 200, "enter_case_" + E.mode + "_came_out_of_partner", "bot " + SoloVecStr(o) + " dist to exit portal " + d)
 		if (E.mode == "A") { E.mode = "B"; E.stage = 4; E.until = t + 0.5; break }
+		if (E.mode == "B") { E.mode = "C"; E.stage = 4; E.until = t + 0.5; break }
 		E.stage = 30; break
 	case 30: SoloServerCmd("quit"); E.stage = 100; break
 	}

@@ -8,7 +8,7 @@
 ::SOLO_CELL <- 24.0
 ::SOLO_STEP_UP <- 18.0
 ::SOLO_JUMP_UP <- 44.0
-::SOLO_MAX_DROP <- 420.0
+::SOLO_MAX_DROP <- 1200.0   // no fall damage in Portal 2 (long fall boots); deadly pits are trigger_hurt hazards
 ::SOLO_KNEE <- 20.0
 ::SOLO_HEAD <- 60.0
 ::SOLO_HALF <- 13.0
