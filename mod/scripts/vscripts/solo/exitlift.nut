@@ -110,6 +110,7 @@
 // Entry point for move pings: exit-aware SoloBotCommandGoTo
 ::SoloBotCommandMove <- function(dest, raw) {
 	::SoloReplanBudget = 1
+	SoloBot.ledgeTries <- 0
 	SoloUseCancel()
 	local lift = null
 	SoloLog("move ping raw " + (raw ? SoloVecStr(raw) : "-") + " floor " + SoloVecStr(dest))

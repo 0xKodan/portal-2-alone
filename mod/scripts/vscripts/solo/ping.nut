@@ -19,7 +19,13 @@
 	local best = null
 	foreach (d in [24.0, 48.0, 72.0, 96.0, 120.0]) {
 		local from = ping.pos + ping.normal * d
+		// start a little above the ping: aiming at the wall right beside a lift / block whose top is just above eye
+		// level (can't be seen from below) means "onto that platform"
+		// (only for such a platform near the ping's height: a start above the ping can sit inside a solid and see
+		// straight through to a pit far below)
 		local f = SoloFindFloor(from.x, from.y, ping.pos.z, ping.pos.z - 4096)
+		local up = SoloFindFloor(from.x, from.y, ping.pos.z + 40, ping.pos.z - 24)
+		if (up != null && (f == null || up.z > f.z + 8)) f = up
 		if (f != null && (best == null || f.z > best.z + 8)) best = f
 	}
 	if (best != null) {
