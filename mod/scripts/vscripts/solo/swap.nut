@@ -45,6 +45,10 @@
 	a.SetModel(mb); b.SetModel(ma)
 	a.__KeyValueFromString("targetname", nb); b.__KeyValueFromString("targetname", na)
 
+	// --- a portal gun belongs to the CHARACTER: when only one of them has picked one up yet (calibration), it must
+	// move with that character to the other entity, or after the swap the gunless character ends up holding it
+	SoloSwapGuns(a, b)
+
 	// --- guns: each now controls the group of its new identity
 	SoloServerCmd("cmd1 change_portalgun_linkage_id " + SoloLinkageOf(a))
 	SoloServerCmd("cmd2 change_portalgun_linkage_id " + SoloLinkageOf(b))
@@ -68,6 +72,25 @@
 	SoloSwapCubesAfter(cubes)
 	SoloHud(::SoloSwapped ? "P-body 조종 중" : "Atlas 조종 중", 1.2)
 	SoloLog("swap -> human team " + a.GetTeam() + " model " + a.GetModelName() + ", colour re-fires: " + SoloRefire.jobs.len())
+}
+
+::SoloSwapGuns <- function(a, b) {
+	local ga = SoloGunOf(a), gb = SoloGunOf(b)
+	if ((ga == null) == (gb == null)) return
+	local from = ga != null ? a : b, to = ga != null ? b : a
+	local gun = ga != null ? ga : gb
+	local slot = to == Solo.human ? "cmd1" : "cmd2"
+	SoloLog("swap: portal gun moves with its character " + from + " -> " + to)
+	gun.Destroy()
+	SoloServerCmd(slot + " give weapon_portalgun")
+	// a given gun may only fire the first portal: allow both (co-op guns are dual) once it exists
+	SoloLater(0.2, function() : (to) {
+		local g = SoloGunOf(to)
+		if (g == null) { SoloLog("swap: gun give failed for " + to); return }
+		g.__KeyValueFromString("CanFirePortal1", "1")
+		g.__KeyValueFromString("CanFirePortal2", "1")
+		SoloLog("swap: gun given to " + to)
+	})
 }
 
 ::SoloRefireTick <- function(t) {

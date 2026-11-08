@@ -151,6 +151,17 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 }
 
 ::SoloEntFloorGeom <- function() {
+	// nothing moved since the last build (cheap transform checksum): keep it
+	local sig = 0.0, i = 0
+	foreach (e in SoloEntFloor.ents) {
+		if (!e.IsValid()) continue
+		local o = e.GetOrigin(), a = e.GetAngles()
+		i++
+		sig += (o.x * 1.37 + o.y * 1.91 + o.z * 2.33 + a.x * 0.71 + a.y * 0.53 + a.z * 0.29) * (1.0 + (i % 7) * 0.13)
+	}
+	if ("sig" in SoloEntFloor && SoloEntFloor.sig == sig && SoloEntFloor.sigN == i) return
+	SoloEntFloor.sig <- sig
+	SoloEntFloor.sigN <- i
 	local faces = [], grid = {}, slist = [], sgrid = {}
 	foreach (e in SoloEntFloor.ents) {
 		if (!e.IsValid()) continue

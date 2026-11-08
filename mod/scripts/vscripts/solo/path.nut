@@ -13,9 +13,13 @@
 ::SOLO_HEAD <- 60.0
 ::SOLO_HALF <- 13.0
 
+// Squirrel's clock() (CPU seconds) when the game exposes it: path work is then sliced by time, not by count
+::SoloClockFn <- ("clock" in getroottable()) ? getroottable()["clock"] : null
+::SOLO_PATH_SLICE <- 0.003
+
 ::SoloPath <- {
 	search = null     // active search state
-	budget = 16       // node expansions per tick (each also traces wall clearance of new cells)
+	budget = 24       // max node expansions per tick (measured in the hub: 32/tick kept every real frame under 21 ms)
 	maxNodes = 3000
 	hazards = []      // [ {mins, maxs} ] world boxes to avoid (trigger_hurt)
 }
@@ -46,7 +50,8 @@
 			return true
 	local now = Time()
 	foreach (b in SoloPath.blocked)
-		if (now < b.until && SoloFlat(p - b.pos).Length() < b.r && fabs(p.z - b.pos.z) < 96) return true   // also the floor below a ledge
+		if (now < b.until && SoloFlat(p - b.pos).Length() < b.r &&
+			(fabs(p.z - b.pos.z) < 96 || ("column" in b && p.z < b.pos.z))) return true   // a ledge mark: every floor below it
 	return false
 }
 
@@ -88,15 +93,36 @@
 ::SoloRefreshObstacles <- function() {
 	SoloDoorsScan()
 	SoloPath.obstacles = []
+	SoloPath.obstGrid <- {}
 	foreach (door, open in SoloDoors) {
 		if (open || !door.IsValid()) continue
-		SoloPath.obstacles.append({ o = door.GetOrigin(), f = door.GetForwardVector(), l = door.GetLeftVector(), u = door.GetUpVector(),
-			mins = door.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 0), maxs = door.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 0) })
+		local b = { o = door.GetOrigin(), f = door.GetForwardVector(), l = door.GetLeftVector(), u = door.GetUpVector(),
+			mins = door.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 0), maxs = door.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 0) }
+		// world bounds of the oriented box, for the grid and a cheap first test
+		local lo = Vector(999999, 999999, 999999), hi = Vector(-999999, -999999, -999999)
+		foreach (cx in [b.mins.x, b.maxs.x]) foreach (cy in [b.mins.y, b.maxs.y]) foreach (cz in [b.mins.z, b.maxs.z]) {
+			local p = b.o + b.f * cx + b.l * cy + b.u * cz
+			if (p.x < lo.x) lo.x = p.x; if (p.y < lo.y) lo.y = p.y; if (p.z < lo.z) lo.z = p.z
+			if (p.x > hi.x) hi.x = p.x; if (p.y > hi.y) hi.y = p.y; if (p.z > hi.z) hi.z = p.z
+		}
+		b.lo <- lo; b.hi <- hi
+		SoloPath.obstacles.append(b)
+		for (local ix = floor(lo.x / SOLO_EF_CELL).tointeger(); ix <= floor(hi.x / SOLO_EF_CELL).tointeger(); ix++)
+			for (local iy = floor(lo.y / SOLO_EF_CELL).tointeger(); iy <= floor(hi.y / SOLO_EF_CELL).tointeger(); iy++) {
+				local key = ix + " " + iy
+				if (!(key in SoloPath.obstGrid)) SoloPath.obstGrid[key] <- []
+				SoloPath.obstGrid[key].append(b)
+			}
 	}
 }
 
+// (maps have dozens of doors / rotating panels: only the boxes in the point's grid cell are tested)
 ::SoloInObstacle <- function(p) {
-	foreach (b in SoloPath.obstacles) {
+	if (!("obstGrid" in SoloPath)) return false
+	local key = floor(p.x / SOLO_EF_CELL).tointeger() + " " + floor(p.y / SOLO_EF_CELL).tointeger()
+	if (!(key in SoloPath.obstGrid)) return false
+	foreach (b in SoloPath.obstGrid[key]) {
+		if (p.x < b.lo.x || p.x > b.hi.x || p.y < b.lo.y || p.y > b.hi.y || p.z < b.lo.z || p.z > b.hi.z) continue
 		local d = p - b.o
 		local x = SoloDot(d, b.f), y = SoloDot(d, b.l), z = SoloDot(d, b.u)
 		if (x > b.mins.x && x < b.maxs.x && y > b.mins.y && y < b.maxs.y && z > b.mins.z && z < b.maxs.z) return true
@@ -107,6 +133,17 @@
 // Does the segment a->b (sampled every 8u) cross an obstacle box?
 ::SoloSegmentBlocked <- function(a, b) {
 	if (SoloPath.obstacles.len() == 0) return false
+	// quick reject: no obstacle bounds overlap the segment's bounds
+	local lx = a.x < b.x ? a.x : b.x, hx = a.x < b.x ? b.x : a.x, ly = a.y < b.y ? a.y : b.y, hy = a.y < b.y ? b.y : a.y
+	local lz = a.z < b.z ? a.z : b.z, hz = a.z < b.z ? b.z : a.z, any = false
+	for (local ix = floor(lx / SOLO_EF_CELL).tointeger(); ix <= floor(hx / SOLO_EF_CELL).tointeger() && !any; ix++)
+		for (local iy = floor(ly / SOLO_EF_CELL).tointeger(); iy <= floor(hy / SOLO_EF_CELL).tointeger() && !any; iy++) {
+			local key = ix + " " + iy
+			if (!(key in SoloPath.obstGrid)) continue
+			foreach (o in SoloPath.obstGrid[key])
+				if (!(hx < o.lo.x || lx > o.hi.x || hy < o.lo.y || ly > o.hi.y || hz < o.lo.z || lz > o.hi.z)) { any = true; break }
+		}
+	if (!any) return false
 	local n = ((b - a).Length() / 8.0).tointeger() + 1
 	for (local i = 0; i <= n; i++) if (SoloInObstacle(a + (b - a) * (i.tofloat() / n))) return true
 	return false
@@ -117,6 +154,11 @@
 	// wide enough to cover a doorway: re-planning must not just side-step into the same closed door
 	SoloPath.blocked.append({ pos = pos, r = 40.0, until = Time() + 20.0 })
 	if (SoloPath.blocked.len() > 16) SoloPath.blocked.remove(0)
+}
+// A ledge edge the bot could not get off: also blocks every floor below it (the landing of that drop)
+::SoloMarkBlockedLedge <- function(pos) {
+	SoloMarkBlocked(pos)
+	SoloPath.blocked[SoloPath.blocked.len() - 1].column <- true
 }
 
 // Can a player body move horizontally from floor point a to floor point b (one straight segment)?
@@ -237,7 +279,8 @@
 	local start = { key = SoloKey(from), pos = from, g = 0.0, f = (goal - from).Length(), prev = null, type = "walk", portal = null }
 	SoloPath.search = {
 		goal = goal, done = done, open = [start], best = { [start.key] = start }, closed = {},
-		expanded = 0, portals = SoloPortalEdges(), nearest = start, t0 = Time()
+		expanded = 0, portals = SoloPortalEdges(), nearest = start, t0 = Time(),
+		cur = null, budget = SoloPath.budget, okTicks = 0
 	}
 	SoloLog(format("path search %s -> %s (%d portal edges)", SoloVecStr(from), SoloVecStr(goal), SoloPath.search.portals.len()))
 }
@@ -251,13 +294,47 @@
 	local path = []
 	foreach (n in raw) path.append({ pos = n.pos, type = n.type, portal = n.portal })
 	if (reached) path.append({ pos = s.goal, type = "walk", portal = null })
-	// smoothing is spread over the next ticks (doing it all at once hit the script time limit: SQQuerySuspend)
-	s.sm <- { raw = path, out = [path[0]], i = 0, j = 1, k = 2, reached = reached }
+	// centring, then smoothing, spread over the next ticks (doing it all at once hit the script time limit)
+	s.ce <- { path = path, i = 1, reached = reached }
+}
+
+// Keep to the middle of corridors and doorways: each plain walk point moves sideways toward the middle between the
+// walls on its left and right (or 48u off a single wall). Shortest paths otherwise hug walls and door frames, and
+// a frame with an invisible player clip then catches the bot.
+::SOLO_CENTER_PROBE <- 96.0
+::SoloPathCenterStep <- function(s) {
+	local m = s.ce, path = m.path, budget = 6
+	while (m.i < path.len() - 1) {
+		if (budget-- <= 0) return false
+		local i = m.i++
+		local prev = path[i - 1], cur = path[i], next = path[i + 1]
+		if (cur.type != "walk" || next.type != "walk" || prev.portal != null) continue
+		local d = SoloNorm(SoloFlat(next.pos - prev.pos))
+		if (d.Length() < 0.5) continue
+		local n = Vector(-d.y, d.x, 0), base = cur.pos + Vector(0, 0, SOLO_KNEE)
+		local tl = SoloTrace(base, base + n * SOLO_CENTER_PROBE, SoloIgnore())
+		local tr = SoloTrace(base, base - n * SOLO_CENTER_PROBE, SoloIgnore())
+		local dl = tl.frac * SOLO_CENTER_PROBE, dr = tr.frac * SOLO_CENTER_PROBE, shift = 0.0
+		if (tl.hit && tr.hit) shift = (dl - dr) * 0.5
+		else if (tl.hit && dl < 48) shift = -(48 - dl)
+		else if (tr.hit && dr < 48) shift = 48 - dr
+		if (shift > 48) shift = 48
+		if (shift < -48) shift = -48
+		if (fabs(shift) < 4) continue
+		local c = cur.pos + n * shift
+		local f = SoloFindFloor(c.x, c.y, cur.pos.z + SOLO_STEP_UP, cur.pos.z - SOLO_STEP_UP)
+		if (f == null || fabs(f.z - cur.pos.z) > 12 || SoloInHazard(f)) continue
+		if (!SoloClearBetween(prev.pos, f, 0) || !SoloClearBetween(f, next.pos, 0)) continue
+		cur.pos = f
+	}
+	s.sm <- { raw = path, out = [path[0]], i = 0, j = 1, k = 2, reached = m.reached }
+	delete s.ce
+	return true
 }
 
 // One budgeted step of path smoothing; true when finished
 ::SoloPathSmoothStep <- function(s) {
-	local m = s.sm, path = m.raw, checks = 4
+	local m = s.sm, path = m.raw, checks = 2
 	while (m.i < path.len() - 1) {
 		local extend = m.k < path.len() && m.k <= m.i + 12
 		if (extend) {
@@ -278,6 +355,7 @@
 ::SoloPathTick <- function(t) {
 	local s = SoloPath.search
 	if (s == null) return
+	if ("ce" in s) { SoloPathCenterStep(s); return }
 	if ("sm" in s) {
 		if (!SoloPathSmoothStep(s)) return
 		local path = s.sm.out, reached = s.sm.reached
@@ -287,19 +365,35 @@
 		s.done(reached ? path : null, path)
 		return
 	}
-	local budget = SoloPath.budget
+	// The script time limit (SQQuerySuspend) can kill this tick mid-expansion (maps with many entity floors make
+	// every probe expensive). The node being expanded would then stay closed without its neighbours - a hole in
+	// the search. Put it back and do less work per tick from now on.
+	if (s.cur != null) {
+		if (s.cur.key in s.closed) delete s.closed[s.cur.key]
+		s.expanded--
+		SoloHeapPush(s.open, s.cur)
+		s.cur = null
+		s.okTicks = 0
+		if (s.budget > 1) { s.budget = s.budget / 2; SoloLog("path: tick cut short, budget now " + s.budget) }
+	} else if (++s.okTicks >= 20 && s.budget < SoloPath.budget) { s.budget++; s.okTicks = 0 }
+	local budget = s.budget
+	// keep each tick short (long script ticks stall the game's frame): stop after SOLO_PATH_SLICE seconds of CPU
+	local c0 = SoloClockFn != null ? SoloClockFn() : 0.0
 	while (budget-- > 0) {
+		if (SoloClockFn != null && SoloClockFn() - c0 > SOLO_PATH_SLICE) break
 		if (s.open.len() == 0 || s.expanded >= SoloPath.maxNodes) { SoloPathFinish(s, s.nearest, false); return }
 		local cur = SoloHeapPop(s.open)
 		if (cur.key in s.closed) continue
+		s.cur = cur
 		s.closed[cur.key] <- true
 		s.expanded++
 		local hd = (s.goal - cur.pos).Length()
 		if (hd < (s.goal - s.nearest.pos).Length()) s.nearest = cur
 		// goal reached: close enough and directly walkable
 		if (SoloFlat(s.goal - cur.pos).Length() < SOLO_CELL * 1.5 && fabs(s.goal.z - cur.pos.z) < SOLO_JUMP_UP
-			&& SoloClearBetween(cur.pos, s.goal, s.goal.z - cur.pos.z)) { SoloPathFinish(s, cur, true); return }
+			&& SoloClearBetween(cur.pos, s.goal, s.goal.z - cur.pos.z)) { s.cur = null; SoloPathFinish(s, cur, true); return }
 		SoloPathExpand(s, cur)
+		s.cur = null
 	}
 }
 
@@ -402,3 +496,4 @@
 }
 
 Solo.tickFns.append(SoloPathTick)
+SoloLog("path: clock() " + (SoloClockFn != null ? "available - time-sliced search" : "missing - count budget " + SoloPath.budget))

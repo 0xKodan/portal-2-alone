@@ -11,6 +11,7 @@
 	lostSince = 0.0    // held cube away from the hold point since (it lags behind turns)
 	later = []         // [{ t, fn }]
 	wait = null        // door pass: { dest, front, until, nextTry, door }
+	reach = null       // armed pedestal press: { btn, until } - pressed the moment the bot gets within reach (mid-air too)
 }
 
 ::SoloLater <- function(delay, fn) { SoloUse.later.append({ t = Time() + delay, fn = fn }) }
@@ -71,6 +72,14 @@
 
 ::SoloBotPressButton <- function(btn) {
 	if (SoloIsClass(btn, SOLO_FLOOR_BUTTON_CLASSES)) {
+		// carrying a cube: "press" a floor button = put the cube on it
+		local held = (SoloUse.held != null && SoloUse.held.IsValid() && SoloHolding(SoloUse.held)) ? SoloUse.held : SoloCubeHeldBy(Solo.bot)
+		if (held != null) {
+			SoloUse.held = held
+			SoloLog("floor button " + btn + " while carrying " + held + " -> put the cube on it")
+			SoloBotPutDown(btn.GetOrigin())
+			return
+		}
 		local o = btn.GetOrigin()
 		local f = SoloFindFloor(o.x, o.y, o.z + 40, o.z - 40)
 		SoloLog("floor button " + btn + " -> stand on " + SoloVecStr(f ? f : o))
@@ -79,13 +88,20 @@
 		return
 	}
 	local o = btn.GetOrigin(), target = btn.GetCenter()
+	// Some buttons are only reachable in flight (fling past them and press at the top). Arm the press: the tick
+	// presses it as soon as the bot's eyes come within reach, whether it walked there or is flying by.
+	SoloUse.reach = { btn = btn, until = Time() + 20.0 }
+	if (SoloBotCanReach(btn)) { SoloBotReachPress(); return }
 	local spot = SoloSpotNear(o, [36.0, 48.0, 64.0])
-	if (spot == null) { SoloHud("봇이 버튼 앞에 설 곳이 없음", 1.5); return }
+	if (spot == null) {
+		SoloHud("봇: 버튼 근처로 날아가면 누름", 2.0); return
+	}
 	SoloLog("pedestal button " + btn + " at " + SoloVecStr(o) + " -> spot " + SoloVecStr(spot))
 	SoloHud("봇: 버튼 누르러 감", 1.0)
-	SoloBotGoThenDo(spot, "봇이 버튼까지 못 감", function() : (btn, target) {
+	SoloBotGoThenDo(spot, "봇이 버튼까지 못 감 - 근처로 날아가면 누름", function() : (btn, target) {
 		if (!btn.IsValid()) return
-		if ((Solo.bot.GetOrigin() - btn.GetOrigin()).Length() > 110) { SoloHud("봇이 버튼까지 못 감", 1.5); return }
+		if ((Solo.bot.GetOrigin() - btn.GetOrigin()).Length() > 110) { SoloHud("봇이 버튼까지 못 감 - 근처로 날아가면 누름", 1.5); return }
+		SoloUse.reach = null
 		SoloBotFace(target)
 		SoloLater(0.2, function() : (btn) {
 			if (!btn.IsValid()) return
@@ -363,4 +379,31 @@
 Solo.tickFns.append(SoloUseTick)
 
 // A new user command cancels waiting at a door and scheduled steps of an older command
+// (not the armed button press: getting the bot into flight takes portal pings and moves, which cancel - it times out,
+// or a stop / move / other ping clears it)
 ::SoloUseCancel <- function() { SoloUse.wait = null; SoloUse.later = [] }
+
+// ---------------------------------------------------------------- pressing a button in flight
+::SOLO_REACH <- 96.0
+::SoloBotCanReach <- function(btn) {
+	local eye = Solo.bot.EyePosition(), c = btn.GetCenter()
+	if ((c - eye).Length() > SOLO_REACH) return false
+	local tr = SoloTrace(eye, c, Solo.bot)
+	return !tr.hit || (tr.pos - c).Length() < 24
+}
+::SoloBotReachPress <- function() {
+	local r = SoloUse.reach
+	SoloUse.reach = null
+	if (r == null || !r.btn.IsValid()) return
+	SoloBotFace(r.btn.GetCenter())
+	EntFireByHandle(r.btn, "Press", "", 0, Solo.bot, Solo.bot)
+	SoloLog("bot pressed " + r.btn + " (within reach" + (SoloOnGround(Solo.bot) ? "" : ", in the air") + ")")
+	SoloHud("봇: 버튼 누름", 1.0)
+}
+::SoloReachTick <- function(t) {
+	local r = SoloUse.reach
+	if (r == null || !Solo.ready) return
+	if (!r.btn.IsValid() || t > r.until) { SoloUse.reach = null; return }
+	if (SoloBotCanReach(r.btn)) SoloBotReachPress()
+}
+Solo.tickFns.append(SoloReachTick)

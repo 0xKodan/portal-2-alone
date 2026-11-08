@@ -11,5 +11,6 @@ if (("Entities" in getroottable()) && GetMapName().find("mp_coop_") != null)
 	// solo/test_config only exists in test deploys (defines SOLO_TEST); a missing include must not
 	// abort mapspawn before the mod itself is loaded.
 	try { IncludeScript("solo/test_config") } catch (e) {}
+	try { IncludeScript("solo/options") } catch (e) {}   // optional local switches (not shipped)
 	IncludeScript("solo/main")
 }

@@ -8,6 +8,7 @@
 	move = null      // { target, t0, lastCheckT, lastCheckPos, jumped, stuckChecks }
 	act = null       // { kind="fire", idx, pos, normal, phase, t }
 	pending = null   // deferred GoTo while the bot is parented
+	doorWait = null  // { door, dest, until }: waiting at a closed door to re-plan once it opens
 	lastFaceT = 0.0
 }
 
@@ -28,6 +29,9 @@
 	SoloPathCancel()
 	try { SoloUseCancel() } catch (e) {}
 	SoloBot.pending = null
+	SoloBot.doorWait = null
+	if ("SoloFling" in getroottable()) SoloFling.s = null
+	if ("SoloExitLift" in getroottable()) SoloExitLift.target = null
 	SoloBot.move = null
 	SoloBot.act = null
 	local v = Solo.bot.GetVelocity()
@@ -78,6 +82,16 @@
 	SoloBot.act = { kind = "fire", idx = idx, pos = ping.pos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = null, firedAt = 0.0 }
 }
 
+// Crouch-jump: duck right away (the hull shrinks to 36u in the air), stand up again a little after
+::SoloBotDuckJump <- function() {
+	if (!SoloOnGround(Solo.bot)) return
+	SoloLog("bot crouch-jump at " + SoloVecStr(Solo.bot.GetOrigin()))
+	SoloBotCmd("+duck")
+	local v = Solo.bot.GetVelocity()
+	Solo.bot.SetVelocity(Vector(v.x, v.y, SOLO_JUMP_SPEED))
+	SoloLater(0.9, function() { SoloBotCmd("-duck") })
+}
+
 ::SoloBotJump <- function() {
 	if (!SoloOnGround(Solo.bot)) return
 	local v = Solo.bot.GetVelocity()
@@ -124,23 +138,83 @@
 	local finish = function(path) : (tail, dest, onDone) {
 		if (tail != null) foreach (w in tail) path.append(w)
 		SoloBotFollow(path, dest, onDone)
+		// how to start this whole move over (re-plan after the bot got stuck, with the stuck spots marked)
+		if (SoloBot.move != null) SoloBot.move.retry <- function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }
 	}
 	if (SoloWalkableWide(from, dest)) { finish([{ pos = from, type = "walk", portal = null }, { pos = dest, type = "walk", portal = null }]); SoloHud("봇: 이동", 0.8); return }
 	SoloHud("봇: 경로 계산 중...", 1.0)
 	SoloPathStart(from, dest, function(path, partial) : (finish, dest, tail, onDone) {
 		if (path != null) { finish(path); SoloHud("봇: 이동 (" + path.len() + "개 지점)", 1.0) }
 		else if (tail != null) {
-			// a follow-up (e.g. entering a portal) only makes sense from the real destination
+			// a follow-up (e.g. entering a portal / an exit tube) only makes sense from the real destination - but a
+			// closed door on the way is waited for, then the whole move is tried again
+			local last = partial[partial.len() - 1].pos
+			local door = onDone != SoloDoorFrontDone ? SoloClosedDoorBetween(last, dest) : null
+			if (door != null) { SoloBotWaitAtDoor(door, partial, last, dest, function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }); return }
 			SoloHud("봇이 그곳까지 갈 경로를 못 찾음", 1.5)
 			if (onDone != null) onDone(false)
 		} else {
 			local last = partial[partial.len() - 1].pos
+			// the way ends at a closed door with the goal behind it (hub course doors open when someone comes
+			// close): walk up to it, wait, and plan again once it opens
+			local door = SoloClosedDoorBetween(last, dest)
+			if (door != null) { SoloBotWaitAtDoor(door, partial, last, dest, function() : (dest) { SoloBotGoToThen(dest, null, null) }); return }
 			if ((last - Solo.bot.GetOrigin()).Length() < 40) { SoloHud("봇: 길이 막혀 있음 (닫힌 문일 수 있음)", 1.8); return }
 			SoloHud("경로를 못 찾음 - 가장 가까운 곳까지 이동", 1.5)
 			SoloBotFollow(partial, dest, null)
 		}
 	})
 }
+
+// Walk up to a closed door (the first floor outside its frame-sized box, on our side), wait there, and run
+// `retry` once it opens. (the search stopped wherever was closest, e.g. below the door's stairs)
+::SoloDoorFrontDone <- function(ok) {}
+::SoloBotWaitAtDoor <- function(door, partial, last, dest, retry) {
+	SoloLog("partial path ends at closed door " + door + " - wait there, re-plan when it opens")
+	SoloHud("봇: 문 앞에서 대기 - 열리면 이동", 1.5)
+	SoloBot.doorWait = { door = door, dest = dest, until = Time() + 40.0, retry = retry }
+	// on OUR side of the door: along the door's own front/back axis, on the side where the search stopped
+	local c = door.GetOrigin(), ax = SoloNorm(SoloFlat(door.GetForwardVector()))
+	if (ax.Length() < 0.5) ax = SoloNorm(SoloFlat(c - last))
+	if (SoloDot(SoloFlat(last - c), ax) > 0) ax = ax * -1   // ax now points from our side into the door
+	local dir = ax
+	local front = null
+	SoloRefreshObstacles()
+	for (local d = 48.0; d <= 240.0; d += 24.0) {
+		local f = SoloFindFloor(c.x - dir.x * d, c.y - dir.y * d, c.z + 64, c.z - 96)
+		if (f != null && !SoloInObstacle(f + Vector(0, 0, 20))) { front = f; break }
+	}
+	if (front != null) SoloBotGoToThen(front, [], SoloDoorFrontDone)   // (SoloDoorFrontDone: no door handling again)
+	else if ((last - Solo.bot.GetOrigin()).Length() >= 40) SoloBotFollow(partial, last, null)
+}
+
+// A tracked closed door near `from` that stands between it and `goal`
+::SoloClosedDoorBetween <- function(from, goal) {
+	// the search got about there (the goal may sit inside a closed door's frame-sized box): no door to wait for
+	if (SoloFlat(goal - from).Length() < 96 && fabs(goal.z - from.z) < 48) return null
+	SoloDoorsScan()
+	local best = null, bestD = 160.0
+	foreach (door, open in SoloDoors) {
+		if (open || !door.IsValid()) continue
+		local c = door.GetCenter()
+		local d = SoloFlat(c - from).Length()
+		if (d > bestD || fabs(c.z - from.z) > 200) continue
+		if ((goal - c).Length() >= (goal - from).Length()) continue   // not on the way to the goal
+		bestD = d; best = door
+	}
+	return best
+}
+
+::SoloBotDoorWaitTick <- function(t) {
+	local w = SoloBot.doorWait
+	if (w == null) return
+	if (!w.door.IsValid() || t > w.until) { SoloBot.doorWait = null; SoloHud("문이 안 열림 - 대기 취소", 1.5); return }
+	if (!(w.door in SoloDoors) || !SoloDoors[w.door] || SoloBot.move != null || SoloPath.search != null) return
+	SoloBot.doorWait = null
+	SoloLog("door opened -> re-plan to " + SoloVecStr(w.dest))
+	if ("retry" in w && w.retry != null) w.retry(); else SoloBotGoToThen(w.dest, null, null)
+}
+Solo.tickFns.append(SoloBotDoorWaitTick)
 
 // Kept for direct, no-pathfinding moves (tests / internal)
 ::SoloBotMoveTo <- function(pos) {
@@ -183,6 +257,13 @@
 	if (m == null || !("viaPortal" in m) || !m.viaPortal) Solo.bot.SetVelocity(Vector(0, 0, v.z))
 	if (msg != "") SoloHud(msg, 1.2)
 	if (m != null && m.onDone != null) m.onDone(ok)
+}
+
+// Is the human's body right in front of the bot (on its way to `to`)?
+::SoloHumanInTheWay <- function(o, to) {
+	local h = Solo.human.GetOrigin(), d = SoloFlat(h - o)
+	if (d.Length() > 56 || fabs(h.z - o.z) > 48) return false
+	return SoloDot(SoloNorm(d), SoloNorm(SoloFlat(to - o))) > 0.3
 }
 
 // What is in front of a stuck bot (for the log)
@@ -234,6 +315,10 @@
 		local j = m.k
 		while (j < m.path.len() && m.path[j].type != "portal") j++
 		SoloLog("bot teleported " + SoloVecStr(m.lastOrg) + " -> " + SoloVecStr(o) + (j < m.path.len() ? " (portal " + m.path[j].portal + ")" : " (unplanned)"))
+		// came out falling (a floor portal under a ceiling portal = an infinite fall): drop straight down - the
+		// walking speed it went in with would carry it a bit sideways on every pass until it fell out of the loop
+		local nv = bot.GetVelocity()
+		if (nv.z < -50) bot.SetVelocity(Vector(0, 0, nv.z))
 		m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t
 		if (j >= m.path.len()) { m.viaPortal <- true; SoloBotMoveDone(m.onDone == null, m.onDone == null ? "봇: 포탈로 다른 곳에 나옴" : ""); return }
 		m.k = j + 1
@@ -277,7 +362,10 @@
 	local leap = wp.type == "leap" || wp.type == "leapjump"
 	if (wp.type == "drop" || leap) {
 		local onGround = SoloOnGround(bot)
-		if (fabs(o.z - wp.pos.z) < 40 && onGround && (!leap || SoloFlat(wp.pos - o).Length() < 48)) {
+		// (a leap that landed - possibly on a moving platform at another height - counts once we are over the landing)
+		local landed = leap && ("leapJumped" in m) && m.leapJumped && onGround && SoloFlat(wp.pos - o).Length() < 64
+		if (landed || (fabs(o.z - wp.pos.z) < 40 && onGround && (!leap || SoloFlat(wp.pos - o).Length() < 48))) {
+			if ("leapJumped" in m) m.leapJumped = false
 			m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
 			if (m.k >= m.path.len()) { SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
 			return
@@ -290,7 +378,10 @@
 		local aim = wp.pos + dir * 32
 		local want = SoloNorm(SoloFlat(aim - o)) * SOLO_WALK_SPEED
 		// leapjump: jump at the edge (no floor a body-half ahead)
-		if (wp.type == "leapjump" && SoloOnGround(bot) && SoloFindFloor(o.x + dir.x * 18, o.y + dir.y * 18, o.z + 4, o.z - SOLO_STEP_UP - 4) == null) {
+		// (once per waypoint: on a rising platform there is "no floor ahead" all the way up - it jumped again and again)
+		if (wp.type == "leapjump" && !(("leapJumped" in m) && m.leapJumped) && SoloOnGround(bot) &&
+			SoloFindFloor(o.x + dir.x * 18, o.y + dir.y * 18, o.z + 4, o.z - SOLO_STEP_UP - 4) == null) {
+			m.leapJumped <- true
 			SoloLog("leap: jump at the edge " + SoloVecStr(o))
 			bot.SetVelocity(Vector(want.x, want.y, SOLO_JUMP_SPEED))
 			m.lastCheckT = t; m.lastCheckPos = o
@@ -307,9 +398,12 @@
 				SoloLog("bot can't get off the ledge at " + SoloVecStr(o) + " toward " + SoloVecStr(wp.pos) + SoloStuckWhy(o, wp.pos))
 				// an invisible clip usually runs along a whole stretch of the edge: mark it wide and try elsewhere
 				local sd = Vector(-dir.y, dir.x, 0)
-				foreach (k in [0.0, 1.0, -1.0]) SoloMarkBlocked(o + dir * 24 + sd * (56 * k))
+				foreach (k in [0.0, 1.0, -1.0]) SoloMarkBlockedLedge(o + dir * 24 + sd * (56 * k))
 				if (!("ledgeTries" in SoloBot)) SoloBot.ledgeTries <- 0
-				if (m.onDone == null && SoloBot.ledgeTries < 3) { SoloBot.ledgeTries++; SoloBotGoTo(m.goal) }
+				if (SoloBot.ledgeTries < 3 && (m.onDone == null || "retry" in m)) {
+					SoloBot.ledgeTries++
+					if (m.onDone == null) SoloBotGoTo(m.goal); else m.retry()
+				}
 				else SoloBotMoveDone(false, "봇: 길이 막혀 있음 (닫힌 문일 수 있음)")
 				return
 			}
@@ -335,7 +429,13 @@
 	if (t - m.t0 > 45.0 || t - m.wpT0 > 8.0) { SoloBotMoveDone(false, "봇 이동 시간 초과"); return }
 
 	// jump edges: jump when close to the step
-	if (wp.type == "jump" && !m.jumped && dist < 44 && SoloOnGround(bot)) { m.jumped = true; SoloBotJump() }
+	if (wp.type == "jump" && !m.jumped && dist < 44 && SoloOnGround(bot)) {
+		m.jumped = true
+		// something low overhead (a light bridge: an entity floor 40-140u above us): jump crouched (36u hull)
+		local low = SoloEntFloorZ(o.x, o.y, o.z + 140, o.z + 40) != null || SoloEntFloorZ(wp.pos.x, wp.pos.y, wp.pos.z + 120, wp.pos.z + 30) != null
+		if (low) SoloBotDuckJump(); else SoloBotJump()
+		v = bot.GetVelocity()   // keep the jump: the steering below writes v.z back
+	}
 
 	local speed = (last && dist < 48) ? SOLO_WALK_SPEED * (0.35 + 0.65 * dist / 48) : SOLO_WALK_SPEED
 	local want = SoloNorm(d) * speed
@@ -363,12 +463,25 @@
 	else if (t - m.lastCheckT > 0.5) {
 		local progressed = (SoloFlat(o - m.lastCheckPos)).Length()
 		m.lastCheckT = t; m.lastCheckPos = o
-		if (progressed < 6.0) {
+		// right at the opening of the bot's exit tube: no jumping - the exit-lift tick puts it inside instead
+		local atTube = ("SoloExitLift" in getroottable()) && SoloExitLift.target != null
+			&& SoloFlat(o - SoloExitLift.target.floor).Length() < 100
+		if (progressed < 6.0 && atTube) { /* wait for SoloExitLiftTick */ }
+		else if (progressed < 6.0) {
 			if (!m.jumped) { m.jumped = true; SoloBotJump(); SoloLog("bot stuck -> jump") }
+			else if (wp.type == "jump" && !("duckTried" in m)) { m.duckTried <- true; SoloBotDuckJump() }
 			else if (last && wp.type == "walk" && dist < 40 && fabs(wp.pos.z - o.z) < 24) {
 				// pressed against an invisible clip/edge right next to the destination: that is "arrived"
 				SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "")
 				return
+			}
+			else if (SoloHumanInTheWay(o, wp.pos)) {
+				// the human is standing in the way: not an obstacle to plan around - ask them to step aside and keep
+				// trying (give up only after ~15 s)
+				if (!("humanT" in m)) m.humanT <- t
+				if (t - m.humanT > 15.0) { SoloBotMoveDone(false, "봇: 앞이 막혀서 포기"); return }
+				SoloHud("봇이 지나가게 비켜 주세요", 1.0)
+				m.jumped = true; m.stuckChecks = 0
 			}
 			else if (++m.stuckChecks >= 2) {
 				SoloLog("bot stuck at " + SoloVecStr(o) + " heading to wp " + m.k + " " + SoloVecStr(wp.pos) + " (" + wp.type + ")" + SoloStuckWhy(o, wp.pos))
@@ -377,10 +490,9 @@
 				// (carrying a cube: the cube itself is what usually catches - mark just the one spot)
 				local wide = SoloUse.held == null ? [0.0, 1.0, -1.0] : [0.0]
 				foreach (k in wide) SoloMarkBlocked(o + fw * 24 + side * (56 * k))
-				if (::SoloReplanBudget > 0 && m.onDone == null) {   // re-plan from where we are (limited)
+				if (::SoloReplanBudget > 0 && (m.onDone == null || "retry" in m)) {   // re-plan from where we are (limited)
 					::SoloReplanBudget--
-					local goal = m.goal
-					SoloBotGoTo(goal)
+					if (m.onDone == null) SoloBotGoTo(m.goal); else m.retry()
 				} else SoloBotMoveDone(false, "봇: 길이 막혀 있음 (닫힌 문일 수 있음)")
 			}
 		} else m.stuckChecks = 0
@@ -394,6 +506,7 @@
 		local gun = SoloGunOf(Solo.bot)
 		SoloLog(format("bot fire #%d: eye=%s ang=%s target=%s", a.idx, SoloVecStr(Solo.bot.EyePosition()), SoloVecStr(SoloEyeAngles("bot")), SoloVecStr(a.pos)))
 		SoloPortalExpect(Solo.bot, a.idx)
+		a.eye <- Solo.bot.EyePosition()
 		EntFireByHandle(gun, a.idx == 0 ? "FirePortal1" : "FirePortal2", "", 0, null, null)
 		a.firedAt = t
 		if (a.back != null) { a.phase = "return"; a.t = t + 0.1 }
@@ -422,7 +535,15 @@
 			&& (p.GetOrigin() - a.pos).Length() < 256
 		// re-shooting onto the spot the portal already occupies produces no "moved" event
 		if (!ok && p != null && SoloPortal.info[p].open && (p.GetOrigin() - a.pos).Length() < 48) ok = true
-		SoloHud(ok ? "포탈 " + (a.idx + 1) + " 생성" : "포탈을 놓을 수 없는 표면", 1.2)
+		local msg = "포탈 " + (a.idx + 1) + " 생성"
+		if (!ok) {
+			// tell "something is in the way" (glass between rooms ...) apart from "this surface takes no portals"
+			local eye = ("eye" in a) ? a.eye : Solo.bot.EyePosition()
+			local tr = SoloTrace(eye, a.pos, Solo.bot)
+			local blocked = tr.hit && (tr.pos - a.pos).Length() > 24
+			msg = blocked ? "봇 위치에서 그곳이 막혀 있음 (유리·벽)" : "포탈을 놓을 수 없는 표면"
+		}
+		SoloHud(msg, 1.5)
 		SoloLog("bot fire #" + a.idx + " ok=" + ok + (p ? " portal@" + SoloVecStr(p.GetOrigin()) : ""))
 		if (ok) ::SoloLastSlotFired = a.idx
 		SoloBot.act = null

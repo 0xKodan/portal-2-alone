@@ -169,3 +169,53 @@
 		if (t - SoloPortal.unmatched[i].t > 1.0) { SoloLog("portal moved without a known shot: " + SoloPortal.unmatched[i].portal); SoloPortal.unmatched.remove(i) }
 }
 Solo.tickFns.append(SoloPortalsTick)
+
+// ---------------------------------------------------------------- fizzler safety net
+// Crossing a fizzler must clear the crossing player's portals. It sometimes did not happen for the bot (cause
+// unknown - e.g. portals whose firer is the other entity after swaps), so the mod enforces it for fizzlers that
+// are always on (tools/brushfloors.py: never toggled by the map, not starting disabled -> SoloStaticCleansers).
+// Only thin fields count: big trigger_portal_cleanser volumes are scripted "no portals here" zones.
+::SoloCleansers <- { list = null, inside = {} }
+
+::SoloCleanserList <- function() {
+	local out = []
+	if (!("SoloStaticCleansers" in getroottable())) return out
+	local models = {}
+	foreach (m in SoloStaticCleansers) models[m] <- true
+	local e = null
+	while ((e = Entities.FindByClassname(e, "trigger_portal_cleanser")) != null) {
+		if (!(e.GetModelName() in models)) continue
+		local o = e.GetOrigin(), mins = o + e.GetBoundingMins(), maxs = o + e.GetBoundingMaxs()
+		local ext = maxs - mins
+		if (ext.x > 48 && ext.y > 48 && ext.z > 48) continue
+		out.append({ ent = e, mins = mins, maxs = maxs })
+	}
+	return out
+}
+
+::SoloCleanserTick <- function(t) {
+	if (!Solo.ready) return
+	if (SoloCleansers.list == null) {
+		SoloCleansers.list = SoloCleanserList()
+		SoloLog("fizzler safety net: " + SoloCleansers.list.len() + " always-on fizzlers")
+	}
+	foreach (p in [Solo.human, Solo.bot]) {
+		local c = p.GetCenter(), hit = null
+		foreach (cl in SoloCleansers.list) {
+			if (c.x > cl.mins.x - 16 && c.x < cl.maxs.x + 16 && c.y > cl.mins.y - 16 && c.y < cl.maxs.y + 16 &&
+				c.z > cl.mins.z - 36 && c.z < cl.maxs.z + 36) { hit = cl; break }
+		}
+		local was = p in SoloCleansers.inside
+		if (hit != null && !was) {
+			SoloCleansers.inside[p] <- true
+			local group = SoloLinkageOf(p), n = 0
+			foreach (portal, k in SoloPortal.info) {
+				if (!k.open || k.group != group || !portal.IsValid()) continue
+				EntFireByHandle(portal, "Fizzle", "", 0.05, null, null)
+				n++
+			}
+			if (n > 0) SoloLog("fizzler crossed by " + p + " (group " + group + "): fizzle " + n + " portal(s)")
+		} else if (hit == null && was) delete SoloCleansers.inside[p]
+	}
+}
+Solo.tickFns.append(SoloCleanserTick)

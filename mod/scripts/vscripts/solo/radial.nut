@@ -108,9 +108,12 @@
 	return SoloPortal.info[p0].placedAt <= SoloPortal.info[p1].placedAt ? 0 : 1
 }
 
+::SoloRadialOverride <- null   // map fixes: function(sig) -> true when it handled the ping
 ::SoloRadialDispatch <- function(sig) {
+	if (::SoloRadialOverride != null && ::SoloRadialOverride(sig)) return
 	local ping = SoloSigPing(sig)
 	if (sig.cmd != "look") SoloUseCancel()
+	if (sig.cmd != "look" && sig.cmd.find("portal") != 0) SoloUse.reach = null   // a button ping re-arms below
 	if (sig.cmd.find("button") == 0) {   // button_press, button_tall_press ...
 		local btn = SoloSigEntity(sig, SOLO_PEDESTAL_CLASSES, 96)
 		if (btn == null) btn = SoloSigEntity(sig, SOLO_FLOOR_BUTTON_CLASSES, 96)
@@ -121,6 +124,15 @@
 	switch (sig.cmd) {
 	case "move_here":
 		if (fabs(sig.pos.x) > 65536 || fabs(sig.pos.z) > 65536) { SoloHud("가리킨 곳을 알 수 없음", 1.0); break }
+		// "move here" on a floor button = stand on it (its centre)
+		local fbtn = SoloSigEntity(sig, SOLO_FLOOR_BUTTON_CLASSES, 48)
+		if (fbtn != null) {
+			local o = fbtn.GetOrigin(), f = SoloFindFloor(o.x, o.y, o.z + 40, o.z - 40)
+			SoloLog("move ping on floor button " + fbtn + " -> stand on its centre")
+			SoloBotCommandMove(f ? f : o, null)
+			SoloHud("봇: 버튼 위에 서기", 1.0)
+			break
+		}
 		ping = SoloPingThroughHole(ping)
 		local dest = SoloPingFloorPoint(ping)
 		SoloBotCommandMove(dest, sig.pos)
@@ -136,8 +148,9 @@
 		local portal = SoloEntByIndex(sig.ent, "prop_portal")
 		if (portal == null) portal = SoloPortalAlongAim()
 		if (portal == null) { SoloHud("가리킨 포탈을 찾지 못함", 1.2); break }
-		SoloLog("portal_enter -> " + portal + " (signify ent " + sig.ent + ")")
-		SoloBotEnterPortal(portal)
+		SoloLog(sig.cmd + " -> " + portal + " (signify ent " + sig.ent + ")")
+		// portal_exit ("fly"): jump straight in from up high, keeping the fall speed (flings); portal_enter: walk in
+		if (sig.cmd == "portal_exit") SoloBotFlyIntoPortal(portal); else SoloBotEnterPortal(portal)
 		break
 	case "box_pickup":
 		local cube = SoloSigEntity(sig, SOLO_CUBE_CLASSES, 96)

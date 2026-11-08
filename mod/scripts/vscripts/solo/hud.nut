@@ -1,6 +1,12 @@
 // On-screen text (game_text) + ping marker
 
+// Off for recording: ::SOLO_HUD_OFF <- true in the local solo/options.nut (kept by deploy), or live with
+//   script SoloCmd_Hud(0)  /  script SoloCmd_Hud(1)
+::SoloHudOff <- ("SOLO_HUD_OFF" in getroottable()) && ::SOLO_HUD_OFF
+::SoloCmd_Hud <- function(on) { ::SoloHudOff = !on; SoloLog("hud " + (on ? "on" : "off")) }
+
 ::SoloHud <- function(msg, hold) {
+	if (::SoloHudOff) { SoloLog("hud (off): " + msg); return }
 	local e = Entities.FindByName(null, "solo_hud")
 	if (e == null) {
 		e = Entities.CreateByClassname("game_text")

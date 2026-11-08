@@ -1,0 +1,7 @@
+UnlitGeneric
+{
+	$basetexture "vgui/solo/selbg_icon"
+	$vertexcolor 1
+	$vertexalpha 1
+	$ignorez 1
+}
