@@ -1,0 +1,1024 @@
+"VGUI_Screens"
+{
+	// This name here can be referenced from within a 
+	// vgui_screen entity to select this vgui panel
+	"teleport_countdown_screen"
+	{
+		// Defined in c_info_teleporter_countdown.cpp
+		"type"			"teleport_countdown_screen"
+
+		// These describe the dimensions of the screen *in pixels*
+		"pixelswide"	480
+		"pixelshigh"	240
+
+		// This is the name of the .res file to load up and apply to the vgui panel
+		"resfile"		"scripts/screens/teleport_countdown_screen.res"
+	}
+
+	"slideshow_display_screen"
+	{
+		"type"		"slideshow_display_screen"
+		"pixelswide"	256
+		"pixelshigh"	128
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/slideshow_display_screen.res"
+	}
+
+	"neurotoxin_countdown_screen"
+	{
+		"type"		"neurotoxin_countdown_screen"
+		"pixelswide"	256
+		"pixelshigh"	128
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/neurotoxin_countdown_screen.res"
+	}
+
+	"portal_stats_display_screen"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	512
+		"pixelshigh"	256
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/portal_stats_display_screen.res"
+	}
+	
+	"movie_display_screen"
+	{
+		"type"		"movie_display_screen"
+		"pixelswide"	256
+		"pixelshigh"	128
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/movie_display_screen.res"
+	}
+
+	"indicator_panel"
+	{
+		"type"		"indicator_panel"
+		"pixelswide"	32
+		"pixelshigh"	32
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/indicator_panel.res"
+	}
+
+	"level_placard_screen"
+	{
+		"type"		"level_placard_screen"
+		"pixelswide"	94
+		"pixelshigh"	190
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/level_placard_screen.res"
+	}
+
+	//"mp_lobby_screen"
+	//{
+	//	"type"		"mp_lobby_screen"
+	//	"pixelswide"	380
+	//	"pixelshigh"	184
+	//	"acceptsinput"  1
+	//	"resfile"	"scripts/screens/mp_lobby_screen.res"
+	//}
+
+	"mp_lobby_screen1"
+	{
+		"type"		"mp_lobby_screen1"
+		"pixelswide"	800
+		"pixelshigh"	320
+		"resfile"	"scripts/screens/mp_lobby_screen1.res"
+	}
+	"mp_lobby_screen2"
+	{
+		"type"		"mp_lobby_screen2"
+		"pixelswide"	800
+		"pixelshigh"	320
+		"resfile"	"scripts/screens/mp_lobby_screen2.res"
+	}
+	"mp_lobby_screen3"
+	{
+		"type"		"mp_lobby_screen3"
+		"pixelswide"	800
+		"pixelshigh"	320
+		"resfile"	"scripts/screens/mp_lobby_screen3.res"
+	}
+	"mp_lobby_screen4"
+	{
+		"type"		"mp_lobby_screen4"
+		"pixelswide"	800
+		"pixelshigh"	320
+		"resfile"	"scripts/screens/mp_lobby_screen4.res"
+	}
+	"mp_lobby_screen5"
+	{
+		"type"		"mp_lobby_screen5"
+		"pixelswide"	800
+		"pixelshigh"	320
+		"resfile"	"scripts/screens/mp_lobby_screen5.res"
+	}
+	"mp_lobby_screen6"
+	{
+		"type"		"mp_lobby_screen6"
+		"pixelswide"	800
+		"pixelshigh"	320
+		"resfile"	"scripts/screens/mp_lobby_screen6.res"
+	}
+	
+	"mp_progress_sign"
+	{
+		"type"		"mp_progress_sign"
+		"pixelswide"	400
+		"pixelshigh"	808
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_progress_sign.res"
+	}
+	
+	"mp_select_screen_branch_1"
+	{
+		"type"		"mp_select_screen_branch_1"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_select_screen_branch_1.res"
+	}
+	"mp_select_screen_branch_2"
+	{
+		"type"		"mp_select_screen_branch_2"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_select_screen_branch_2.res"
+	}
+	"mp_select_screen_branch_3"
+	{
+		"type"		"mp_select_screen_branch_3"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_select_screen_branch_3.res"
+	}
+	"mp_select_screen_branch_4"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_select_screen_branch_4.res"
+	}
+	"mp_select_screen_branch_5"
+	{
+		"type"		"mp_select_screen_branch_5"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_select_screen_branch_5.res"
+	}
+	"mp_select_screen_branch_6"
+	{
+		"type"		"mp_select_screen_branch_6"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_select_screen_branch_6.res"
+	}
+	"mp_select_screen_branch_dlc"
+	{
+		"type"		"mp_select_screen_branch_dlc"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_select_screen_branch_dlc.res"
+	}
+
+	
+	"mp_hub_screen_branch_1"
+	{
+		"type"		"mp_hub_screen_branch_1"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_hub_screen_branch_1.res"
+	}
+	
+	"mp_hub_screen_branch_2"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_hub_screen_branch_2.res"
+	}
+	
+	"mp_hub_screen_branch_3"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_hub_screen_branch_3.res"
+	}
+	
+	"mp_hub_screen_branch_4"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_hub_screen_branch_4.res"
+	}
+	
+	"mp_hub_screen_branch_5"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_hub_screen_branch_5.res"
+	}
+	
+	"mp_hub_screen_branch_6"
+	{
+		"type"		"mp_hub_screen_branch_6"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_hub_screen_branch_6.res"
+	}
+
+	"mp_coop_credits_screen"
+	{
+		"type"		"mp_coop_credits_screen"
+		"pixelswide"	1254
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/mp_coop_credits_screen.res"
+	}
+	
+	"sp_progress_sign"
+	{
+		"type"		"sp_progress_sign"
+		"pixelswide"	400
+		"pixelshigh"	808
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/sp_progress_sign.res"
+	}
+
+	// ---- solo co-op mod: hub course boards (tools/hubboards.py) ----
+	"solo_hub_b1_L"
+	{
+		"type"		"mp_hub_screen_branch_1"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b1_L.res"
+	}
+	"solo_hub_b1_0"
+	{
+		"type"		"mp_hub_screen_branch_1"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b1_0.res"
+	}
+	"solo_hub_b1_1"
+	{
+		"type"		"mp_hub_screen_branch_1"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b1_1.res"
+	}
+	"solo_hub_b1_2"
+	{
+		"type"		"mp_hub_screen_branch_1"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b1_2.res"
+	}
+	"solo_hub_b1_3"
+	{
+		"type"		"mp_hub_screen_branch_1"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b1_3.res"
+	}
+	"solo_hub_b1_4"
+	{
+		"type"		"mp_hub_screen_branch_1"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b1_4.res"
+	}
+	"solo_hub_b1_5"
+	{
+		"type"		"mp_hub_screen_branch_1"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b1_5.res"
+	}
+	"solo_hub_b1_6"
+	{
+		"type"		"mp_hub_screen_branch_1"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b1_6.res"
+	}
+	"solo_hub_b2_L"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b2_L.res"
+	}
+	"solo_hub_b2_0"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b2_0.res"
+	}
+	"solo_hub_b2_1"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b2_1.res"
+	}
+	"solo_hub_b2_2"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b2_2.res"
+	}
+	"solo_hub_b2_3"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b2_3.res"
+	}
+	"solo_hub_b2_4"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b2_4.res"
+	}
+	"solo_hub_b2_5"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b2_5.res"
+	}
+	"solo_hub_b2_6"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b2_6.res"
+	}
+	"solo_hub_b2_7"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b2_7.res"
+	}
+	"solo_hub_b2_8"
+	{
+		"type"		"mp_hub_screen_branch_2"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b2_8.res"
+	}
+	"solo_hub_b3_L"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b3_L.res"
+	}
+	"solo_hub_b3_0"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b3_0.res"
+	}
+	"solo_hub_b3_1"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b3_1.res"
+	}
+	"solo_hub_b3_2"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b3_2.res"
+	}
+	"solo_hub_b3_3"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b3_3.res"
+	}
+	"solo_hub_b3_4"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b3_4.res"
+	}
+	"solo_hub_b3_5"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b3_5.res"
+	}
+	"solo_hub_b3_6"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b3_6.res"
+	}
+	"solo_hub_b3_7"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b3_7.res"
+	}
+	"solo_hub_b3_8"
+	{
+		"type"		"mp_hub_screen_branch_3"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b3_8.res"
+	}
+	"solo_hub_b4_L"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_L.res"
+	}
+	"solo_hub_b4_0"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_0.res"
+	}
+	"solo_hub_b4_1"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_1.res"
+	}
+	"solo_hub_b4_2"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_2.res"
+	}
+	"solo_hub_b4_3"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_3.res"
+	}
+	"solo_hub_b4_4"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_4.res"
+	}
+	"solo_hub_b4_5"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_5.res"
+	}
+	"solo_hub_b4_6"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_6.res"
+	}
+	"solo_hub_b4_7"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_7.res"
+	}
+	"solo_hub_b4_8"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_8.res"
+	}
+	"solo_hub_b4_9"
+	{
+		"type"		"mp_hub_screen_branch_4"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b4_9.res"
+	}
+	"solo_hub_b5_L"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b5_L.res"
+	}
+	"solo_hub_b5_0"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b5_0.res"
+	}
+	"solo_hub_b5_1"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b5_1.res"
+	}
+	"solo_hub_b5_2"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b5_2.res"
+	}
+	"solo_hub_b5_3"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b5_3.res"
+	}
+	"solo_hub_b5_4"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b5_4.res"
+	}
+	"solo_hub_b5_5"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b5_5.res"
+	}
+	"solo_hub_b5_6"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b5_6.res"
+	}
+	"solo_hub_b5_7"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b5_7.res"
+	}
+	"solo_hub_b5_8"
+	{
+		"type"		"mp_hub_screen_branch_5"
+		"pixelswide"	480
+		"pixelshigh"	192
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_hub_b5_8.res"
+	}
+	"solo_sel_b1_d0"
+	{
+		"type"		"mp_select_screen_branch_1"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b1_d0.res"
+	}
+	"solo_sel_b1_d1"
+	{
+		"type"		"mp_select_screen_branch_1"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b1_d1.res"
+	}
+	"solo_sel_b1_d2"
+	{
+		"type"		"mp_select_screen_branch_1"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b1_d2.res"
+	}
+	"solo_sel_b1_d3"
+	{
+		"type"		"mp_select_screen_branch_1"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b1_d3.res"
+	}
+	"solo_sel_b1_d4"
+	{
+		"type"		"mp_select_screen_branch_1"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b1_d4.res"
+	}
+	"solo_sel_b1_d5"
+	{
+		"type"		"mp_select_screen_branch_1"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b1_d5.res"
+	}
+	"solo_sel_b1_d6"
+	{
+		"type"		"mp_select_screen_branch_1"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b1_d6.res"
+	}
+	"solo_sel_b2_d0"
+	{
+		"type"		"mp_select_screen_branch_2"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b2_d0.res"
+	}
+	"solo_sel_b2_d1"
+	{
+		"type"		"mp_select_screen_branch_2"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b2_d1.res"
+	}
+	"solo_sel_b2_d2"
+	{
+		"type"		"mp_select_screen_branch_2"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b2_d2.res"
+	}
+	"solo_sel_b2_d3"
+	{
+		"type"		"mp_select_screen_branch_2"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b2_d3.res"
+	}
+	"solo_sel_b2_d4"
+	{
+		"type"		"mp_select_screen_branch_2"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b2_d4.res"
+	}
+	"solo_sel_b2_d5"
+	{
+		"type"		"mp_select_screen_branch_2"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b2_d5.res"
+	}
+	"solo_sel_b2_d6"
+	{
+		"type"		"mp_select_screen_branch_2"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b2_d6.res"
+	}
+	"solo_sel_b2_d7"
+	{
+		"type"		"mp_select_screen_branch_2"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b2_d7.res"
+	}
+	"solo_sel_b2_d8"
+	{
+		"type"		"mp_select_screen_branch_2"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b2_d8.res"
+	}
+	"solo_sel_b3_d0"
+	{
+		"type"		"mp_select_screen_branch_3"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b3_d0.res"
+	}
+	"solo_sel_b3_d1"
+	{
+		"type"		"mp_select_screen_branch_3"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b3_d1.res"
+	}
+	"solo_sel_b3_d2"
+	{
+		"type"		"mp_select_screen_branch_3"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b3_d2.res"
+	}
+	"solo_sel_b3_d3"
+	{
+		"type"		"mp_select_screen_branch_3"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b3_d3.res"
+	}
+	"solo_sel_b3_d4"
+	{
+		"type"		"mp_select_screen_branch_3"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b3_d4.res"
+	}
+	"solo_sel_b3_d5"
+	{
+		"type"		"mp_select_screen_branch_3"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b3_d5.res"
+	}
+	"solo_sel_b3_d6"
+	{
+		"type"		"mp_select_screen_branch_3"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b3_d6.res"
+	}
+	"solo_sel_b3_d7"
+	{
+		"type"		"mp_select_screen_branch_3"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b3_d7.res"
+	}
+	"solo_sel_b3_d8"
+	{
+		"type"		"mp_select_screen_branch_3"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b3_d8.res"
+	}
+	"solo_sel_b4_d0"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b4_d0.res"
+	}
+	"solo_sel_b4_d1"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b4_d1.res"
+	}
+	"solo_sel_b4_d2"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b4_d2.res"
+	}
+	"solo_sel_b4_d3"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b4_d3.res"
+	}
+	"solo_sel_b4_d4"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b4_d4.res"
+	}
+	"solo_sel_b4_d5"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b4_d5.res"
+	}
+	"solo_sel_b4_d6"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b4_d6.res"
+	}
+	"solo_sel_b4_d7"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b4_d7.res"
+	}
+	"solo_sel_b4_d8"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b4_d8.res"
+	}
+	"solo_sel_b4_d9"
+	{
+		"type"		"mp_select_screen_branch_4"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b4_d9.res"
+	}
+	"solo_sel_b5_d0"
+	{
+		"type"		"mp_select_screen_branch_5"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b5_d0.res"
+	}
+	"solo_sel_b5_d1"
+	{
+		"type"		"mp_select_screen_branch_5"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b5_d1.res"
+	}
+	"solo_sel_b5_d2"
+	{
+		"type"		"mp_select_screen_branch_5"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b5_d2.res"
+	}
+	"solo_sel_b5_d3"
+	{
+		"type"		"mp_select_screen_branch_5"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b5_d3.res"
+	}
+	"solo_sel_b5_d4"
+	{
+		"type"		"mp_select_screen_branch_5"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b5_d4.res"
+	}
+	"solo_sel_b5_d5"
+	{
+		"type"		"mp_select_screen_branch_5"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b5_d5.res"
+	}
+	"solo_sel_b5_d6"
+	{
+		"type"		"mp_select_screen_branch_5"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b5_d6.res"
+	}
+	"solo_sel_b5_d7"
+	{
+		"type"		"mp_select_screen_branch_5"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b5_d7.res"
+	}
+	"solo_sel_b5_d8"
+	{
+		"type"		"mp_select_screen_branch_5"
+		"pixelswide"	854
+		"pixelshigh"	534
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_sel_b5_d8.res"
+	}
+	"solo_selicon_both"
+	{
+		"type"		"vgui_screen_panel"
+		"pixelswide"	150
+		"pixelshigh"	150
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_selicon_both.res"
+	}
+	"solo_selicon_none"
+	{
+		"type"		"vgui_screen_panel"
+		"pixelswide"	150
+		"pixelshigh"	150
+		"acceptsinput"  0
+		"resfile"	"scripts/screens/solo_selicon_none.res"
+	}
+}

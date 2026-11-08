@@ -2,18 +2,26 @@
 param(
     [Parameter(Mandatory)][string]$Name,         # tests/<Name>.nut
     [string]$Map = 'mp_coop_doors',
-    [int]$TimeoutSec = 240
+    [int]$TimeoutSec = 240,
+    [string[]]$Extra = @()     # extra launch arguments (e.g. '+ss_pipsplit','1')
 )
 . "$PSScriptRoot\common.ps1"
 
 if (Get-Process portal2 -ErrorAction SilentlyContinue) { throw 'Portal 2 is already running - close it first.' }
+
+# tests must never change the player's real course progress (plugin store) - back it up and restore it
+$progress = Join-Path $GameDir 'portal2\SAVE\solo_coop_progress.txt'
+$progressBak = if (Test-Path $progress) { Get-Content -Raw $progress } else { $null }
 
 & "$PSScriptRoot\deploy.ps1" -TestName $Name
 if (Test-Path $ConsoleLog) { Remove-Item $ConsoleLog }
 $shotDir = Join-Path $GameDir 'portal2\screenshots'
 $t0 = Get-Date
 
-& "$PSScriptRoot\launch.ps1" -Map $Map -Windowed -Wait -TimeoutSec $TimeoutSec
+& "$PSScriptRoot\launch.ps1" -Map $Map -Windowed -Wait -TimeoutSec $TimeoutSec -Extra $Extra
+
+if ($null -ne $progressBak) { Set-Content -NoNewline -Encoding ascii $progress $progressBak }
+elseif (Test-Path $progress) { Remove-Item $progress }
 
 # Normal deploy again so the test flag doesn't linger
 & "$PSScriptRoot\deploy.ps1" | Out-Null

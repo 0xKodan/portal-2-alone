@@ -34,11 +34,14 @@
 ::SoloCmd_Stop <- function() {
 	if (!SoloRequireReady()) return
 	SoloBotStop()
+	SoloUse.reach = null
 	SoloHud("봇: 정지", 0.8)
 }
 
+::SoloSwapBlock <- null   // reason text while swapping is not allowed (set by map fixes)
 ::SoloCmd_Swap <- function() {
 	if (!SoloRequireReady()) return
+	if (::SoloSwapBlock != null) { SoloHud(::SoloSwapBlock, 2.5); return }   // a map section that needs this character
 	if (!SoloSettled()) { SoloHud("스위치는 둘 다 착지한 뒤에 가능", 1.2); return }
 	SoloSwap()
 }

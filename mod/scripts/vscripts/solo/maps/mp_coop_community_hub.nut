@@ -3,3 +3,5 @@
 // wall: false when the map switches the brush on/off (state unknown) -> floor only
 ::SoloBrushFloorData <- {
 }
+// always-on fizzlers (trigger_portal_cleanser models)
+::SoloStaticCleansers <- []

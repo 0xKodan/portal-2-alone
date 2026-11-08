@@ -20,6 +20,10 @@ if ((Test-Path (Join-Path $ModDir 'scripts\vscripts\mapspawn.nut')) -and -not (T
     throw 'update\scripts\vscripts\mapspawn.nut exists but is not ours (no solo\ next to it) - refusing to overwrite'
 }
 
+# local switches (solo/options.nut, e.g. ::SOLO_HUD_OFF <- true) are the player's own: keep them across deploys
+$optionsFile = Join-Path $ModDir 'scripts\vscripts\solo\options.nut'
+$options = if (Test-Path $optionsFile) { Get-Content -Raw $optionsFile } else { $null }
+
 Remove-Owned
 if ($Uninstall) { "Uninstalled from $ModDir"; return }
 
@@ -28,7 +32,18 @@ New-Item -ItemType Directory -Force (Join-Path $ModDir 'scripts\vscripts') | Out
 New-Item -ItemType Directory -Force (Join-Path $ModDir 'cfg') | Out-Null
 Copy-Item (Join-Path $src 'scripts\vscripts\mapspawn.nut') (Join-Path $ModDir 'scripts\vscripts\mapspawn.nut')
 Copy-Item -Recurse (Join-Path $src 'scripts\vscripts\solo') (Join-Path $ModDir 'scripts\vscripts\solo')
+if ($null -ne $options) { Set-Content -NoNewline -Encoding ascii $optionsFile $options }
 Get-ChildItem (Join-Path $src 'cfg') -Filter 'solo*.cfg' | Copy-Item -Destination (Join-Path $ModDir 'cfg')
+Copy-Item (Join-Path $src 'scripts\vgui_screens.txt') (Join-Path $ModDir 'scripts\vgui_screens.txt')
+Copy-Item (Join-Path $src 'scripts\mod_lessons.txt') (Join-Path $ModDir 'scripts\mod_lessons.txt')   # partner-view hint shows TAB (+solo_peek)
+Copy-Item -Recurse (Join-Path $src 'scripts\screens') (Join-Path $ModDir 'scripts\screens')
+New-Item -ItemType Directory -Force (Join-Path $ModDir 'materials\vgui') | Out-Null
+Copy-Item -Recurse (Join-Path $src 'materials\vgui\solo') (Join-Path $ModDir 'materials\vgui\solo')
+# menu overrides must be inside a VPK (any VPK beats loose files): update/pak02_dir.vpk, built by tools/makevpk.py
+try { Copy-Item (Join-Path $src 'pak02_dir.vpk') (Join-Path $ModDir 'pak02_dir.vpk') -ErrorAction Stop }
+catch { Write-Warning "pak02_dir.vpk is in use (game running?) - not updated" }
+New-Item -ItemType Directory -Force (Join-Path $ModDir 'addons') | Out-Null
+Copy-Item (Join-Path $src 'addons\solo_radial.vdf') (Join-Path $ModDir 'addons\solo_radial.vdf')   # plugin loads at startup (menu button)
 $dll = Join-Path $src $PluginRel
 $dllTo = Join-Path $ModDir $PluginRel
 if (Test-Path $dll) {

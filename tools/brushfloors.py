@@ -33,6 +33,7 @@ CLASSES = {"func_brush", "func_door", "func_door_rotating", "func_movelinear", "
            "func_rot_button", "func_train", "func_water_analog"}
 
 MIN_UP = 0.7     # |normal.z| for a walkable surface
+ROTATING = {"func_door_rotating", "func_rotating", "func_platrot", "func_rot_button"}   # keep all faces (see extract)
 EPS = 0.01
 
 
@@ -153,7 +154,9 @@ def extract(src):
                     continue
                 w = base_winding((nx, ny, nz), dist)
                 for (ox, oy, oz, od) in bplanes:
-                    if (ox, oy, oz, od) == (nx, ny, nz, dist):
+                    # the same plane (also a near-duplicate: brushes carry bevel copies that differ by ~0.01, which
+                    # would cut the real face away - the come_along stair ramp lost its lower slope that way)
+                    if ox * nx + oy * ny + oz * nz > 0.9999 and abs(od - dist) < 0.1:
                         continue
                     w = clip(w, (ox, oy, oz), od)
                     if len(w) < 3:
@@ -163,11 +166,22 @@ def extract(src):
                 for p in w:
                     for k in range(3):
                         lo[k] = min(lo[k], p[k]); hi[k] = max(hi[k], p[k])
-                if nz < MIN_UP or area(w) < 64.0:   # floors: up-facing, at least 8x8
+                # floors: up-facing, at least 8x8. Rotating movers keep every face: a panel that folds down flat
+                # (hub stairs' floor flaps) has its walking face sideways in model space; the runtime picks the faces
+                # that point up after the entity's rotation.
+                if area(w) < 64.0 or (nz < MIN_UP and e.classname not in ROTATING):
                     continue
                 faces.append((nx, ny, nz, w))
         if solids:
             result[model] = {"floors": faces, "solids": solids, "wall": static, "lo": lo, "hi": hi}
+    # fizzlers that are always on (never toggled by the map's I/O, not starting disabled): crossing one must clear
+    # that player's portals, and the mod makes sure it does
+    cleansers = []
+    for e in ents:
+        if e.classname == "trigger_portal_cleanser" and e.get("model").startswith("*"):
+            if e.get("StartDisabled") != "1" and e.get("targetname").lower() not in toggled:
+                cleansers.append(e.get("model"))
+    result["__cleansers"] = sorted(set(cleansers), key=lambda m: int(m[1:]))
     return result
 
 
@@ -182,6 +196,7 @@ def write_nut(mapname, data):
              "// floors: [nx, ny, nz, [polygon xyz...]]   solids: convex brushes [nx, ny, nz, d, ...] (inside: n.p <= d)",
              "// wall: false when the map switches the brush on/off (state unknown) -> floor only",
              "::SoloBrushFloorData <- {"]
+    cleansers = data.pop("__cleansers", [])
     for model in sorted(data, key=lambda m: int(m[1:])):
         d = data[model]
         fl = []
@@ -195,6 +210,8 @@ def write_nut(mapname, data):
             model, "true" if d["wall"] else "false", d["lo"][0], d["lo"][1], d["lo"][2], d["hi"][0], d["hi"][1], d["hi"][2],
             ", ".join(fl), ", ".join(so)))   # Squirrel 2: no "key": value syntax
     lines.append("}")
+    lines.append("// always-on fizzlers (trigger_portal_cleanser models)")
+    lines.append("::SoloStaticCleansers <- [%s]" % ", ".join('"%s"' % m for m in cleansers))
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     return path
@@ -208,9 +225,10 @@ def main(argv):
             print("missing", m)
             continue
         data = extract(found[m][0])
+        ncl = len(data.get("__cleansers", []))
         path = write_nut(m, data)
         print("%-32s %3d models %4d floors %4d solids %3d walls" % (m, len(data), sum(len(v["floors"]) for v in data.values()),
-              sum(len(v["solids"]) for v in data.values()), sum(1 for v in data.values() if v["wall"])))
+              sum(len(v["solids"]) for v in data.values()), sum(1 for v in data.values() if v["wall"])) + "  %d static fizzlers" % ncl)
 
 
 if __name__ == "__main__":

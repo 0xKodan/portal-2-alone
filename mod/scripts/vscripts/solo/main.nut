@@ -84,7 +84,37 @@
 	SoloLog("ready: human=" + Solo.human + " (" + Solo.human.GetName() + ") bot=" + Solo.bot + " (" + Solo.bot.GetName() + ")")
 	SoloEyesInit()
 	SoloPortalsInit()
+	// hook the doors' open/close outputs right away: a door a player opens before the first path search would
+	// otherwise be taken for closed (doors are assumed closed when first seen)
+	SoloDoorsScan()
+	// the game's config.cfg runs after our +exec solo at launch and puts TAB back on +remote_view: bind ours again
+	SoloServerCmd("exec solo_binds")
 	SoloHud("솔로 협동 준비 완료  [V]이동 [X/G]포탈 [B]정지 [H]스위치", 4.0)
+}
+
+// Only the human's view, fullscreen. The game turns ss_force_primary_fullscreen back to 0 on its own (dying, level
+// changes), and script cannot read convars - so it is simply set again every second (setting the same value does
+// nothing). Off in test runs (screenshots show both views) and with  script ::SoloFullscreen = false
+::SoloFullscreen <- !("SOLO_TEST" in getroottable())
+::SoloFullscreenT <- 0.0
+::SoloFullscreenTick <- function(t) {
+	if (!::SoloFullscreen || t < ::SoloFullscreenT) return
+	::SoloFullscreenT = t + 1.0
+	SoloServerCmd("ss_force_primary_fullscreen 1")
+}
+
+// TAB held: see the partner (bot) - the view splits into both players' halves (splitscreen's PIP mode, ss_pipsplit,
+// does nothing in this build); fullscreen again on release
+::SoloPeek <- function(on) {
+	SoloLog("peek " + on)
+	if (on) {
+		::SoloFullscreen = false
+		SoloServerCmd("ss_force_primary_fullscreen 0")
+	} else {
+		::SoloFullscreen = !("SOLO_TEST" in getroottable())
+		::SoloFullscreenT = 0.0
+		if (::SoloFullscreen) SoloServerCmd("ss_force_primary_fullscreen 1")
+	}
 }
 
 ::SoloStartTimer <- function(interval) {
@@ -105,13 +135,20 @@ IncludeScript("solo/path")
 IncludeScript("solo/entfloor")
 IncludeScript("solo/bot")
 IncludeScript("solo/exitlift")
+IncludeScript("solo/fling")
 IncludeScript("solo/use")
 IncludeScript("solo/swap")
 IncludeScript("solo/commands")
 IncludeScript("solo/radial")
+IncludeScript("solo/progress")
+IncludeScript("solo/gesture")
+// per-map fixes (only some maps have one)
+// (a broken map fix must never stop the whole mod from loading)
+foreach (m in ["mp_coop_start"]) if (GetMapName() == m) { try { IncludeScript("solo/mapfix/" + m) } catch (e) { SoloLog("map fix " + m + " failed: " + e) } }
 
 SoloLog("main.nut loaded on " + GetMapName())
 SoloStartTimer(0.015)
+Solo.tickFns.append(SoloFullscreenTick)
 
 if ("SOLO_TEST" in getroottable()) {
 	SoloLog("test mode: " + SOLO_TEST)
