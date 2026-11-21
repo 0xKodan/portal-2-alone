@@ -10,6 +10,7 @@
 	switch (SC.stage) {
 	case 0:
 		SoloServerCmd("cmd1 god"); SoloServerCmd("cmd2 god"); SoloServerCmd("ss_force_primary_fullscreen 1"); SoloServerCmd("stopvideos")
+		foreach (n in ["spr_bot_tube", "spr_gun_O", "spr_gun_B"]) EntFire(n, "Kill")   // (gone by then in a real run)
 		SoloSwap(); SoloSwapCounted(); SCW(t, 2.0); break
 	case 1:
 		SoloTest(::SoloSwapCount == 1, "stats_calib_counted", "count " + ::SoloSwapCount)

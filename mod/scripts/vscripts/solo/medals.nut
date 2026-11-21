@@ -213,14 +213,28 @@ Solo.tickFns.append(SoloSwapCounterTick)
 ::SoloStatsSprites <- function(spot, facing, map) {
 	local sp = SOLO_STATS_SPOTS[map]
 	if (!("SoloCalibSprite" in getroottable()) || ::SoloCalibSprite == null) {
-		local g = Entities.FindByName(null, sp.sprites)
-		if (g == null) { SoloLog("stats sprite: no " + sp.sprites); return false }
+		// Which one: it must be one the map made in "world glow" mode (9) - setting the mode later does not take, and
+		// an additive one (5) shows the dark panel see-through. The arrival tube lights and the gun lights are that,
+		// but are killed before the end in a real run; the exit door's two lights are too, and the players have
+		// passed that door when the sign goes up (it loses one of its two lights). Then any other (looks washed out).
+		local g = null, e = null, spare = null
+		foreach (n in sp.sprites) if (g == null) g = Entities.FindByName(null, n)
+		while (g == null && (e = Entities.FindByClassname(e, "env_sprite")) != null) {
+			if (e.GetName().find("solo_") != 0) g = e
+		}
+		if (g == null) g = spare
+		if (g == null) { SoloLog("stats sprite: no sprite on the map"); return false }
+		SoloLog("stats sprite: using " + g + " (parent " + g.GetMoveParent() + ")")
 		g.__KeyValueFromString("targetname", "solo_stats_sprite")   // (the map's inputs miss it now)
 		::SoloCalibSprite <- g
 	}
-	local g = ::SoloCalibSprite, u = SoloNorm(SoloFlat(facing))
-	g.SetOrigin(spot); g.SetAngles(0, atan2(u.y, u.x) * 180 / PI + sp.yawOffset, 0)
+	local g = ::SoloCalibSprite, u = SoloNorm(SoloFlat(facing)), yaw = atan2(u.y, u.x) * 180 / PI + sp.yawOffset
+	EntFireByHandle(g, "ClearParent", "", 0, null, null)
+	g.SetOrigin(spot); g.SetAngles(0, yaw, 0)
+	SoloLater(0.1, function() : (g, spot, yaw) { if (g.IsValid()) { g.SetOrigin(spot); g.SetAngles(0, yaw, 0) } })   // (after the ClearParent)
 	g.__KeyValueFromString("rendermode", "2")
+	g.__KeyValueFromString("renderamt", "255")
+	g.__KeyValueFromString("HDRColorScale", "1.0")
 	g.__KeyValueFromString("framerate", "0")
 	EntFireByHandle(g, "SetScale", "0.11719", 0, null, null)
 	EntFireByHandle(g, "Color", "255 255 255", 0, null, null)
@@ -229,6 +243,7 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	// picture there made the game hang (the frame wrap loop)
 	EntFireByHandle(g, "ShowSprite", "", 0, null, null)
 	SoloLater(0.2, function() : (map) { SoloStatsSpritesSet(map) })
+	SoloLater(0.5, function() { local g = ::SoloCalibSprite; if (g.IsValid()) SoloLog("stats sprite: now " + g.GetModelName() + " at " + SoloVecStr(g.GetOrigin()) + " parent " + g.GetMoveParent()) })
 	SoloLog("stats sprite: at " + SoloVecStr(spot))
 	return true
 }
@@ -300,7 +315,7 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	// facing the door (further back, the gap between the stations is narrower than the sign and hides its sides); up
 	// once a player comes in through the door
 	mp_coop_start = { spot = Vector(-9784, 4200, 150), facing = Vector(0, -1, 0), near = 260, room = Vector(-9784, 3980, 100),
-		sprites = "spr_bot_tube", yawOffset = 180 }
+		sprites = ["spr_bot_tube", "spr_gun_B", "spr_gun_O", "team_door-spr_light_shadowed_4b", "team_door-spr_light_shadowed_5b"], yawOffset = 180 }
 }
 ::SoloStatsTriggerFired <- function() {
 	SoloLog("stats screen: level end trigger")
