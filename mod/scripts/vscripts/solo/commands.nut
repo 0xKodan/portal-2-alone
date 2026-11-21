@@ -35,6 +35,7 @@
 	if (!SoloRequireReady()) return
 	SoloBotStop()
 	SoloUse.reach = null
+	SoloStackClear("취소")
 	SoloHud("봇: 정지", 0.8)
 }
 

@@ -119,6 +119,10 @@
 ::SoloRadialOverride <- null   // map fixes: function(sig) -> true when it handled the ping
 ::SoloRadialDispatch <- function(sig) {
 	if (::SoloRadialOverride != null && ::SoloRadialOverride(sig)) return
+	if (SoloStackIntercept(sig)) return   // the countdown ping's action stack (stack.nut)
+	SoloRadialDo(sig)
+}
+::SoloRadialDo <- function(sig) {
 	local ping = SoloSigPing(sig)
 	if (sig.cmd != "look") SoloUseCancel()
 	if (sig.cmd != "look" && sig.cmd.find("portal") != 0) SoloUse.reach = null   // a button ping re-arms below
