@@ -42,6 +42,15 @@ static int g_cmdClient = -1;
 
 static void Log(const char* s) { if (g_Msg) g_Msg("[SOLO-PLUGIN] %s\n", s); }
 
+// IVEngineServer::PrecacheModel(const char*, bool preload) - vtable slot 5 (references "CVEngineServer::PrecacheModel:
+// '%s' overflow", tools/pe_vtable.py); returns the model index
+static int PrecacheModel(const char* name) {
+    if (!g_engine) return 0;
+    typedef int(__thiscall * Fn)(void* self, const char* s, bool preload);
+    Fn fn = (*reinterpret_cast<Fn**>(g_engine))[5];
+    return fn(g_engine, name, true);
+}
+
 // IVEngineServer::ServerCommand(const char*) - thiscall via vtable slot 37
 static void ServerCommand(const char* cmd) {
     if (!g_engine) return;
@@ -525,7 +534,20 @@ public:
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
-    virtual void LevelInit(const char*) { g_hudShow = 0; }                         // 5
+    virtual void LevelInit(const char* map) {                                      // 5
+        g_hudShow = 0;
+        // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
+        // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
+        // precache them here, while the level loads.
+        if (map && _stricmp(map, "mp_coop_start") == 0) {
+            char name[96];
+            int n = 0;
+            for (int i = 0; i < 22; i++) { _snprintf_s(name, sizeof(name), _TRUNCATE, "vgui/solo/calib_sign_%d.vmt", i); n += PrecacheModel(name) > 0; }
+            char line[96];
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "precached %d calibration sign sprites", n);
+            Log(line);
+        }
+    }
     virtual void ServerActivate(void*, int, int) {}                                // 6
     virtual void GameFrame(bool) { PerfFrame(); }                                  // 7
     virtual void LevelShutdown() { g_hudShow = 0; }                                // 8
