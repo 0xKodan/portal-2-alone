@@ -315,7 +315,18 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	// calibration: the last room (the two disassembly stations, past the exit door): between the two stations' fronts,
 	// facing the door (further back, the gap between the stations is narrower than the sign and hides its sides); up
 	// once a player comes in through the door
-	mp_coop_start = { spot = Vector(-9782, 4405, 128), facing = Vector(0, -1, 0), near = 260, room = Vector(-9784, 3980, 100),
+	mp_coop_start = { spot = null, facing = Vector(0, -1, 0), near = 260, room = Vector(-9784, 3980, 100),
+		// right in front of whatever is behind it (the pipes / back wall), measured across the panel's face
+		place = function() {
+			local best = 4470.0
+			foreach (dx in [-28, 0, 28]) foreach (dz in [-18, 0, 18]) {
+				local from = Vector(-9782 + dx, 4330, 128 + dz)
+				local d = TraceLine(from, from + Vector(0, 400, 0), null) * 400
+				if (from.y + d - 3 < best) best = from.y + d - 3
+			}
+			SoloLog("stats sprite: wall behind at y " + (best + 3))
+			return Vector(-9782, best < 4380 ? 4380 : best, 128)
+		},
 		sprites = ["spr_bot_tube", "spr_gun_B", "spr_gun_O", "team_door-spr_light_shadowed_4b", "team_door-spr_light_shadowed_5b"], yawOffset = 180 }
 }
 ::SoloStatsTriggerFired <- function() {
