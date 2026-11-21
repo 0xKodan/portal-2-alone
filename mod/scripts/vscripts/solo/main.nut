@@ -21,6 +21,14 @@
 	printl("[SOLO-TEST] " + (ok ? "PASS " : "FAIL ") + name + " :: " + detail)
 }
 ::SoloVecStr <- function(v) { return format("(%.1f %.1f %.1f)", v.x, v.y, v.z) }
+// Tests: put `player`'s portal idx (0/1) straight onto a surface point with the cheat command portal_place
+// (portal_place <linkage group> <0|1> x y z pitch yaw roll; group = the player's current set, 1 Atlas / 2 P-body),
+// no walking or aiming. Announced as that player's shot so the mod's portal tracking records it the same way.
+::SoloTestPortal <- function(player, idx, pos, normal) {
+	local n = SoloNorm(normal), a = SoloVecAng(n), p = pos + n * 0.5
+	SoloPortalExpect(player, idx)
+	SoloServerCmd(format("portal_place %d %d %.1f %.1f %.1f %.2f %.2f 0", SoloLinkageOf(player), idx, p.x, p.y, p.z, a[0], a[1]))
+}
 
 // Console command channel. SendToConsole is blocked in this build (FCVAR_SERVER_CAN_EXECUTE),
 // point_servercommand works (incl. cmd1/cmd2 prefixes for per-player commands like setang).
@@ -81,6 +89,7 @@
 }
 
 ::SoloOnReady <- function() {
+	::SoloReadyT <- Time()
 	SoloLog("ready: human=" + Solo.human + " (" + Solo.human.GetName() + ") bot=" + Solo.bot + " (" + Solo.bot.GetName() + ")")
 	SoloEyesInit()
 	SoloPortalsInit()
@@ -117,6 +126,9 @@
 	}
 }
 
+::SoloPeekOn <- function() { SoloPeek(1) }
+::SoloPeekOff <- function() { SoloPeek(0) }
+
 ::SoloStartTimer <- function(interval) {
 	local tm = Entities.CreateByClassname("logic_timer")
 	tm.__KeyValueFromString("targetname", "solo_timer")
@@ -141,6 +153,7 @@ IncludeScript("solo/swap")
 IncludeScript("solo/commands")
 IncludeScript("solo/radial")
 IncludeScript("solo/progress")
+IncludeScript("solo/medals")
 IncludeScript("solo/gesture")
 // per-map fixes (only some maps have one)
 // (a broken map fix must never stop the whole mod from loading)

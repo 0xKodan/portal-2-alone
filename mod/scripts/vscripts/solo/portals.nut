@@ -27,7 +27,19 @@
 	lastScan = -100.0
 }
 
-::SoloLinkageOf <- function(player) { return player.GetTeam() == 3 ? 1 : 2 }   // blue = 1, orange = 2
+// A gun's group is normally its player's colour (blue = 1, orange = 2), but maps change it (calibration's portal room
+// links P-body's gun to Atlas's set). Scripts cannot read a gun's linkage id, so it is learned from the portal that
+// actually moves after a shot (SoloGunGroupLearn). Our swap sets both linkages back to the colours and clears this.
+::SoloGunGroup <- {}   // player -> learned group
+::SoloLinkageOf <- function(player) {
+	if (player in SoloGunGroup) return SoloGunGroup[player]
+	return player.GetTeam() == 3 ? 1 : 2
+}
+::SoloGunGroupLearn <- function(player, group) {
+	if (SoloLinkageOf(player) == group) return
+	SoloGunGroup[player] <- group
+	SoloLog("gun of " + player + " moves portal group " + group + " (map changed its linkage)")
+}
 ::SoloPlayerOfGroup <- function(group) {
 	if (SoloLinkageOf(Solo.human) == group) return Solo.human
 	return Solo.bot
@@ -71,6 +83,10 @@
 	// the known portal of this slot moved just now?
 	local known = SoloPortalOf(shooter, idx)
 	if (known != null && now - SoloPortal.info[known].placedAt < 0.6) { SoloPortal.info[known].firer = shooter; return }
+	foreach (portal, k in SoloPortal.info) {
+		if (k.idx != idx || k.group == group || now - k.placedAt >= 0.6) continue
+		SoloGunGroupLearn(shooter, k.group); k.firer = shooter; return
+	}
 	for (local i = SoloPortal.unmatched.len() - 1; i >= 0; i--) {
 		local u = SoloPortal.unmatched[i]
 		if (now - u.t > 0.6) continue
@@ -97,7 +113,9 @@
 		k.open = true; k.placedAt = now
 		for (local i = SoloPortal.pending.len() - 1; i >= 0; i--) {
 			local p = SoloPortal.pending[i]
-			if (p.group == k.group && p.idx == k.idx) { k.firer = p.player; SoloPortal.pending.remove(i) }
+			if (p.idx != k.idx || now - p.t > 1.0) continue
+			if (p.group != k.group) SoloGunGroupLearn(p.player, k.group)
+			k.firer = p.player; SoloPortal.pending.remove(i)
 		}
 		SoloLog("portal " + portal + " = group " + k.group + " #" + k.idx + " at " + SoloVecStr(portal.GetOrigin()))
 		return
@@ -193,11 +211,32 @@ Solo.tickFns.append(SoloPortalsTick)
 	return out
 }
 
+// Any thin fizzler (also ones the map switches on and off: their touch only fires while on) clears the portals of the
+// player passing through it. The engine does that itself, but prop_portal's OnFizzle output does not reach us, so the
+// mod's record kept those portals "open" - and a character swap re-fired them (colour fix) right back into place.
+::SoloOnCleanserTouch <- function(who) {
+	if (who == null || !who.IsValid() || (who != Solo.human && who != Solo.bot)) return
+	local group = SoloLinkageOf(who), n = 0
+	foreach (portal, k in SoloPortal.info) if (k.open && k.group == group) { k.open = false; n++ }
+	if (n > 0) SoloLog("fizzler touched by " + who + ": " + n + " portal(s) of group " + group + " closed")
+}
+::SoloCleanserHookTouch <- function() {
+	local e = null, n = 0
+	while ((e = Entities.FindByClassname(e, "trigger_portal_cleanser")) != null) {
+		local ext = e.GetBoundingMaxs() - e.GetBoundingMins()
+		if (ext.x > 48 && ext.y > 48 && ext.z > 48) continue   // big "no portals here" volumes
+		// (RunScriptCode has no 'activator' here: run it on the toucher itself, whose 'self' is the player)
+		EntFireByHandle(e, "AddOutput", "OnStartTouch !activator:RunScriptCode:SoloOnCleanserTouch(self):0:-1", 0, null, null)
+		n++
+	}
+	return n
+}
+
 ::SoloCleanserTick <- function(t) {
 	if (!Solo.ready) return
 	if (SoloCleansers.list == null) {
 		SoloCleansers.list = SoloCleanserList()
-		SoloLog("fizzler safety net: " + SoloCleansers.list.len() + " always-on fizzlers")
+		SoloLog("fizzler safety net: " + SoloCleansers.list.len() + " always-on fizzlers, " + SoloCleanserHookTouch() + " fizzlers watched")
 	}
 	foreach (p in [Solo.human, Solo.bot]) {
 		local c = p.GetCenter(), hit = null
@@ -212,6 +251,7 @@ Solo.tickFns.append(SoloPortalsTick)
 			foreach (portal, k in SoloPortal.info) {
 				if (!k.open || k.group != group || !portal.IsValid()) continue
 				EntFireByHandle(portal, "Fizzle", "", 0.05, null, null)
+				k.open = false   // prop_portal's OnFizzle never arrives: a swap re-fired these "open" portals back
 				n++
 			}
 			if (n > 0) SoloLog("fizzler crossed by " + p + " (group " + group + "): fizzle " + n + " portal(s)")

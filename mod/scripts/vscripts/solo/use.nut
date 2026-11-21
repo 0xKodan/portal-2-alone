@@ -196,6 +196,111 @@
 	else go()
 }
 
+// Countdown ping (3, 2, 1 - "go" 3 s after the ping): things the two players must work at the same moment - the
+// circuit breaker levers of mp_coop_teambts (func_door_rotating "...push_button_knob": both down together open the
+// turret door) or the pedestal buttons of mp_coop_fling_crushers. The levers cannot be pinged directly. The bot takes
+// the one the human is not at (the nearest to the bot), walks up and works it when the countdown reaches zero.
+::SOLO_COUNTDOWN_SECS <- 3.0
+::SoloCountdownTargets <- function() {
+	local out = [], e = null
+	while ((e = Entities.FindByClassname(e, "func_door_rotating")) != null)
+		if (e.GetName().find("push_button_knob") != null) out.append({ ent = e, lever = true })
+	foreach (cls in SOLO_PEDESTAL_CLASSES) {
+		e = null
+		while ((e = Entities.FindByClassname(e, cls)) != null) out.append({ ent = e, lever = false })
+	}
+	return out
+}
+// A countdown ping on anything else (a portalable wall/floor): the bot fires a portal there at zero - e.g. the human
+// keeps falling through a portal loop on one side while the bot must put the exit on the other side at the right
+// moment. Fired from the bot's own spot when it sees the point (assist fire would wait for the falling human to land).
+::SoloBotCountdownFire <- function(sig) {
+	local ping = SoloSigPing(sig), go = Time() + SOLO_COUNTDOWN_SECS
+	local slot = SoloPickPortalSlot()
+	SoloBotFace(ping.pos)
+	SoloLog("countdown -> portal " + slot + " at " + SoloVecStr(ping.pos) + " in " + SOLO_COUNTDOWN_SECS + " s")
+	SoloHud("봇: 0에 포탈 " + (slot + 1) + " 발사", 1.5)
+	SoloLater(SOLO_COUNTDOWN_SECS - 0.15, function() : (slot, ping) {
+		local eye = Solo.bot.EyePosition(), aimAt = ping.pos + ping.normal * 1.5
+		local tr = SoloTrace(eye, aimAt, Solo.bot)
+		local sees = tr.frac >= 0.99 || (tr.pos - aimAt).Length() <= 8
+		local was = Solo.assist
+		if (sees) Solo.assist = false
+		SoloBotFire(slot, ping)
+		Solo.assist = was
+	})
+}
+
+::SoloBotCountdown <- function(sig) {
+	// at a lever / button (the ping lands on or next to one): work it at zero; anywhere else: a portal at zero
+	local near = false
+	foreach (c in SoloCountdownTargets()) if ((c.ent.GetCenter() - sig.pos).Length() < 160) near = true
+	if (!near) { SoloBotCountdownFire(sig); return }
+	local go = Time() + SOLO_COUNTDOWN_SECS
+	local hp = Solo.human.GetOrigin(), bp = Solo.bot.GetOrigin()
+	// the human's own: the one closest to the human, when within reach
+	local mine = null, mineD = 140.0
+	foreach (c in SoloCountdownTargets()) { local d = (c.ent.GetOrigin() - hp).Length(); if (d < mineD) { mineD = d; mine = c.ent } }
+	local pick = null, pickD = 1200.0
+	foreach (c in SoloCountdownTargets()) {
+		if (c.ent == mine) continue
+		local d = (c.ent.GetOrigin() - bp).Length()
+		if (d < pickD) { pickD = d; pick = c }
+	}
+	if (pick == null) { SoloHud("봇: 카운트다운에 맞춰 쓸 레버/버튼이 근처에 없음", 1.5); return }
+	local t = pick.ent, lever = pick.lever, target = t.GetCenter()
+	SoloLog("countdown -> " + (lever ? "lever " : "button ") + t + " (human's: " + mine + ")")
+	SoloHud(lever ? "봇: 0에 레버를 당김" : "봇: 0에 버튼을 누름", 1.5)
+	local work = function() : (t, lever, target) {
+		if (!t.IsValid()) return
+		SoloBotFace(target)
+		local fire = function() : (t, lever) {
+			if (!t.IsValid()) return
+			EntFireByHandle(t, lever ? "Use" : "Press", "", 0, Solo.bot, Solo.bot)
+			SoloLog("countdown: bot " + (lever ? "pulled " : "pressed ") + t)
+		}
+		return fire
+	}
+	local o = t.GetOrigin()
+	local near = (Solo.bot.EyePosition() - target).Length() < 80
+	local arrive = function() : (go, t, lever, target, work) {
+		if (!t.IsValid()) return
+		if ((Solo.bot.EyePosition() - target).Length() > 110) { SoloHud("봇이 레버/버튼까지 못 감", 1.5); return }
+		local fire = work()
+		local left = go - Time()
+		if (left < 0.25) left = 0.25   // late: as soon as it faces it (the lever stays down ~1 s)
+		SoloLater(left, fire)
+	}
+	if (near) { arrive(); return }
+	local spot = SoloSpotNear(Vector(o.x, o.y, o.z), [36.0, 48.0, 64.0])
+	if (spot == null) { SoloHud("봇: 레버/버튼 앞에 설 곳이 없음", 1.5); return }
+	SoloBotGoThenDo(spot, "봇이 레버/버튼까지 못 감", arrive)
+}
+
+// Look ping while the bot carries a reflection cube: turn so the cube sends the laser at the pinged point. A carried
+// cube keeps its yaw relative to the carrier's view and its beam leaves along its forward axis, but turning also swings
+// the cube around the bot - so measure and correct a few times. (The beam stays level: a carried cube does not tilt.)
+::SoloIsReflectCube <- function(e) {
+	return e != null && e.IsValid() && e.GetModelName().tolower().find("reflection") != null
+}
+::SoloYawOf <- function(v) { return atan2(v.y, v.x) * 180.0 / PI }
+::SoloBotAimCube <- function(cube, target, step) {
+	if (!cube.IsValid() || SoloUse.held != cube) return
+	local cf = SoloFlat(cube.GetForwardVector()), want = SoloFlat(target - cube.GetCenter())
+	if (want.Length() < 8 || cf.Length() < 0.1) return
+	local dy = SoloYawOf(want) - SoloYawOf(cf)
+	while (dy > 180) dy -= 360
+	while (dy < -180) dy += 360
+	if (fabs(dy) < 1.0 || step >= 5) {
+		SoloLog("laser aim: " + (fabs(dy) < 1.0 ? "on target" : "stopped") + " (off " + dy + " deg) after " + step + " turn(s)")
+		if (step > 0) SoloHud(fabs(dy) < 3.0 ? "봇: 레이저를 그쪽으로 굴절" : "봇: 레이저 조준이 안 맞음", 1.2)
+		return
+	}
+	local ea = SoloEyeAngles("bot")
+	SoloBotCmd(format("setang %.2f %.2f 0", ea.x, ea.y + dy))
+	SoloLater(0.35, function() : (cube, target, step) { SoloBotAimCube(cube, target, step + 1) })
+}
+
 // "Put down" ping: the human looks at the cube the bot carries -> drop it right there.
 // Over (or right next to) a cube button it is set down on the button's centre.
 ::SoloBotPutDownHere <- function() {

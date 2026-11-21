@@ -1021,4 +1021,2055 @@
 		"acceptsinput"  0
 		"resfile"	"scripts/screens/solo_selicon_none.res"
 	}
+
+	// ---- solo co-op mod: swap result screens (tools/statsscreens.py) ----
+	"solo_stats_live_0"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_0.res"
+	}
+	"solo_stats_live_1"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_1.res"
+	}
+	"solo_stats_live_2"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_2.res"
+	}
+	"solo_stats_live_3"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_3.res"
+	}
+	"solo_stats_live_4"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_4.res"
+	}
+	"solo_stats_live_5"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_5.res"
+	}
+	"solo_stats_live_6"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_6.res"
+	}
+	"solo_stats_live_7"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_7.res"
+	}
+	"solo_stats_live_8"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_8.res"
+	}
+	"solo_stats_live_9"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_9.res"
+	}
+	"solo_stats_live_10"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_10.res"
+	}
+	"solo_stats_live_11"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_11.res"
+	}
+	"solo_stats_live_12"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_12.res"
+	}
+	"solo_stats_live_13"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_13.res"
+	}
+	"solo_stats_live_14"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_14.res"
+	}
+	"solo_stats_live_15"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_15.res"
+	}
+	"solo_stats_live_16"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_16.res"
+	}
+	"solo_stats_live_17"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_17.res"
+	}
+	"solo_stats_live_18"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_18.res"
+	}
+	"solo_stats_live_19"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_19.res"
+	}
+	"solo_stats_live_20"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_20.res"
+	}
+	"solo_stats_live_21"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_21.res"
+	}
+	"solo_stats_live_22"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_22.res"
+	}
+	"solo_stats_live_23"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_23.res"
+	}
+	"solo_stats_live_24"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_24.res"
+	}
+	"solo_stats_live_25"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_25.res"
+	}
+	"solo_stats_live_26"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_26.res"
+	}
+	"solo_stats_live_27"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_27.res"
+	}
+	"solo_stats_live_28"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_28.res"
+	}
+	"solo_stats_live_29"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_29.res"
+	}
+	"solo_stats_live_30"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_30.res"
+	}
+	"solo_stats_live_31"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_31.res"
+	}
+	"solo_stats_live_32"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_32.res"
+	}
+	"solo_stats_live_33"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_33.res"
+	}
+	"solo_stats_live_34"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_34.res"
+	}
+	"solo_stats_live_35"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_35.res"
+	}
+	"solo_stats_live_36"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_36.res"
+	}
+	"solo_stats_live_37"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_37.res"
+	}
+	"solo_stats_live_38"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_38.res"
+	}
+	"solo_stats_live_39"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_39.res"
+	}
+	"solo_stats_live_40"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_40.res"
+	}
+	"solo_stats_live_41"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_41.res"
+	}
+	"solo_stats_live_42"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_42.res"
+	}
+	"solo_stats_live_43"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_43.res"
+	}
+	"solo_stats_live_44"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_44.res"
+	}
+	"solo_stats_live_45"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_45.res"
+	}
+	"solo_stats_live_46"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_46.res"
+	}
+	"solo_stats_live_47"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_47.res"
+	}
+	"solo_stats_live_48"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_48.res"
+	}
+	"solo_stats_live_49"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_49.res"
+	}
+	"solo_stats_live_50"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_50.res"
+	}
+	"solo_stats_live_51"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_51.res"
+	}
+	"solo_stats_live_52"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_52.res"
+	}
+	"solo_stats_live_53"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_53.res"
+	}
+	"solo_stats_live_54"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_54.res"
+	}
+	"solo_stats_live_55"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_55.res"
+	}
+	"solo_stats_live_56"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_56.res"
+	}
+	"solo_stats_live_57"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_57.res"
+	}
+	"solo_stats_live_58"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_58.res"
+	}
+	"solo_stats_live_59"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_59.res"
+	}
+	"solo_stats_live_60"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_60.res"
+	}
+	"solo_stats_live_61"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_61.res"
+	}
+	"solo_stats_live_62"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_62.res"
+	}
+	"solo_stats_live_63"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_63.res"
+	}
+	"solo_stats_live_64"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_64.res"
+	}
+	"solo_stats_live_65"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_65.res"
+	}
+	"solo_stats_live_66"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_66.res"
+	}
+	"solo_stats_live_67"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_67.res"
+	}
+	"solo_stats_live_68"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_68.res"
+	}
+	"solo_stats_live_69"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_69.res"
+	}
+	"solo_stats_live_70"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_70.res"
+	}
+	"solo_stats_live_71"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_71.res"
+	}
+	"solo_stats_live_72"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_72.res"
+	}
+	"solo_stats_live_73"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_73.res"
+	}
+	"solo_stats_live_74"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_74.res"
+	}
+	"solo_stats_live_75"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_75.res"
+	}
+	"solo_stats_live_76"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_76.res"
+	}
+	"solo_stats_live_77"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_77.res"
+	}
+	"solo_stats_live_78"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_78.res"
+	}
+	"solo_stats_live_79"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_79.res"
+	}
+	"solo_stats_live_80"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_80.res"
+	}
+	"solo_stats_live_81"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_81.res"
+	}
+	"solo_stats_live_82"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_82.res"
+	}
+	"solo_stats_live_83"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_83.res"
+	}
+	"solo_stats_live_84"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_84.res"
+	}
+	"solo_stats_live_85"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_85.res"
+	}
+	"solo_stats_live_86"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_86.res"
+	}
+	"solo_stats_live_87"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_87.res"
+	}
+	"solo_stats_live_88"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_88.res"
+	}
+	"solo_stats_live_89"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_89.res"
+	}
+	"solo_stats_live_90"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_90.res"
+	}
+	"solo_stats_live_91"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_91.res"
+	}
+	"solo_stats_live_92"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_92.res"
+	}
+	"solo_stats_live_93"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_93.res"
+	}
+	"solo_stats_live_94"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_94.res"
+	}
+	"solo_stats_live_95"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_95.res"
+	}
+	"solo_stats_live_96"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_96.res"
+	}
+	"solo_stats_live_97"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_97.res"
+	}
+	"solo_stats_live_98"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_98.res"
+	}
+	"solo_stats_live_99"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_99.res"
+	}
+	"solo_stats_live_100"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_100.res"
+	}
+	"solo_stats_live_101"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_101.res"
+	}
+	"solo_stats_live_102"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_102.res"
+	}
+	"solo_stats_live_103"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_103.res"
+	}
+	"solo_stats_live_104"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_104.res"
+	}
+	"solo_stats_live_105"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_105.res"
+	}
+	"solo_stats_live_106"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_106.res"
+	}
+	"solo_stats_live_107"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_107.res"
+	}
+	"solo_stats_live_108"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_108.res"
+	}
+	"solo_stats_live_109"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_109.res"
+	}
+	"solo_stats_live_110"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_110.res"
+	}
+	"solo_stats_live_111"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_111.res"
+	}
+	"solo_stats_live_112"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_112.res"
+	}
+	"solo_stats_live_113"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_113.res"
+	}
+	"solo_stats_live_114"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_114.res"
+	}
+	"solo_stats_live_115"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_115.res"
+	}
+	"solo_stats_live_116"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_116.res"
+	}
+	"solo_stats_live_117"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_117.res"
+	}
+	"solo_stats_live_118"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_118.res"
+	}
+	"solo_stats_live_119"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_119.res"
+	}
+	"solo_stats_live_120"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_120.res"
+	}
+	"solo_stats_live_121"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_121.res"
+	}
+	"solo_stats_live_122"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_122.res"
+	}
+	"solo_stats_live_123"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_123.res"
+	}
+	"solo_stats_live_124"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_124.res"
+	}
+	"solo_stats_live_125"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_125.res"
+	}
+	"solo_stats_live_126"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_126.res"
+	}
+	"solo_stats_live_127"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_127.res"
+	}
+	"solo_stats_live_128"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_128.res"
+	}
+	"solo_stats_live_129"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_129.res"
+	}
+	"solo_stats_live_130"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_130.res"
+	}
+	"solo_stats_live_131"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_131.res"
+	}
+	"solo_stats_live_132"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_132.res"
+	}
+	"solo_stats_live_133"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_133.res"
+	}
+	"solo_stats_live_134"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_134.res"
+	}
+	"solo_stats_live_135"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_135.res"
+	}
+	"solo_stats_live_136"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_136.res"
+	}
+	"solo_stats_live_137"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_137.res"
+	}
+	"solo_stats_live_138"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_138.res"
+	}
+	"solo_stats_live_139"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_139.res"
+	}
+	"solo_stats_live_140"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_140.res"
+	}
+	"solo_stats_live_141"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_141.res"
+	}
+	"solo_stats_live_142"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_142.res"
+	}
+	"solo_stats_live_143"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_143.res"
+	}
+	"solo_stats_live_144"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_144.res"
+	}
+	"solo_stats_live_145"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_145.res"
+	}
+	"solo_stats_live_146"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_146.res"
+	}
+	"solo_stats_live_147"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_147.res"
+	}
+	"solo_stats_live_148"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_148.res"
+	}
+	"solo_stats_live_149"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_149.res"
+	}
+	"solo_stats_live_150"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_150.res"
+	}
+	"solo_stats_live_151"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_151.res"
+	}
+	"solo_stats_live_152"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_152.res"
+	}
+	"solo_stats_live_153"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_153.res"
+	}
+	"solo_stats_live_154"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_154.res"
+	}
+	"solo_stats_live_155"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_155.res"
+	}
+	"solo_stats_live_156"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_156.res"
+	}
+	"solo_stats_live_157"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_157.res"
+	}
+	"solo_stats_live_158"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_158.res"
+	}
+	"solo_stats_live_159"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_159.res"
+	}
+	"solo_stats_live_160"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_160.res"
+	}
+	"solo_stats_live_161"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_161.res"
+	}
+	"solo_stats_live_162"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_162.res"
+	}
+	"solo_stats_live_163"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_163.res"
+	}
+	"solo_stats_live_164"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_164.res"
+	}
+	"solo_stats_live_165"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_165.res"
+	}
+	"solo_stats_live_166"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_166.res"
+	}
+	"solo_stats_live_167"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_167.res"
+	}
+	"solo_stats_live_168"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_168.res"
+	}
+	"solo_stats_live_169"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_169.res"
+	}
+	"solo_stats_live_170"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_170.res"
+	}
+	"solo_stats_live_171"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_171.res"
+	}
+	"solo_stats_live_172"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_172.res"
+	}
+	"solo_stats_live_173"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_173.res"
+	}
+	"solo_stats_live_174"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_174.res"
+	}
+	"solo_stats_live_175"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_175.res"
+	}
+	"solo_stats_live_176"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_176.res"
+	}
+	"solo_stats_live_177"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_177.res"
+	}
+	"solo_stats_live_178"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_178.res"
+	}
+	"solo_stats_live_179"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_179.res"
+	}
+	"solo_stats_live_180"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_180.res"
+	}
+	"solo_stats_live_181"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_181.res"
+	}
+	"solo_stats_live_182"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_182.res"
+	}
+	"solo_stats_live_183"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_183.res"
+	}
+	"solo_stats_live_184"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_184.res"
+	}
+	"solo_stats_live_185"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_185.res"
+	}
+	"solo_stats_live_186"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_186.res"
+	}
+	"solo_stats_live_187"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_187.res"
+	}
+	"solo_stats_live_188"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_188.res"
+	}
+	"solo_stats_live_189"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_189.res"
+	}
+	"solo_stats_live_190"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_190.res"
+	}
+	"solo_stats_live_191"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_191.res"
+	}
+	"solo_stats_live_192"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_192.res"
+	}
+	"solo_stats_live_193"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_193.res"
+	}
+	"solo_stats_live_194"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_194.res"
+	}
+	"solo_stats_live_195"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_195.res"
+	}
+	"solo_stats_live_196"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_196.res"
+	}
+	"solo_stats_live_197"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_197.res"
+	}
+	"solo_stats_live_198"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_198.res"
+	}
+	"solo_stats_live_199"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_199.res"
+	}
+	"solo_stats_live_200"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_200.res"
+	}
+	"solo_stats_live_201"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_201.res"
+	}
+	"solo_stats_live_202"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_202.res"
+	}
+	"solo_stats_live_203"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_203.res"
+	}
+	"solo_stats_live_204"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_204.res"
+	}
+	"solo_stats_live_205"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_205.res"
+	}
+	"solo_stats_live_206"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_206.res"
+	}
+	"solo_stats_live_207"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_207.res"
+	}
+	"solo_stats_live_208"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_208.res"
+	}
+	"solo_stats_live_209"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_209.res"
+	}
+	"solo_stats_live_210"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_210.res"
+	}
+	"solo_stats_live_211"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_211.res"
+	}
+	"solo_stats_live_212"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_212.res"
+	}
+	"solo_stats_live_213"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_213.res"
+	}
+	"solo_stats_live_214"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_214.res"
+	}
+	"solo_stats_live_215"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_215.res"
+	}
+	"solo_stats_live_216"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_216.res"
+	}
+	"solo_stats_live_217"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_217.res"
+	}
+	"solo_stats_live_218"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_218.res"
+	}
+	"solo_stats_live_219"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_219.res"
+	}
+	"solo_stats_live_220"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_220.res"
+	}
+	"solo_stats_live_221"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_221.res"
+	}
+	"solo_stats_live_222"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_222.res"
+	}
+	"solo_stats_live_223"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_223.res"
+	}
+	"solo_stats_live_224"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_224.res"
+	}
+	"solo_stats_live_225"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_225.res"
+	}
+	"solo_stats_live_226"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_226.res"
+	}
+	"solo_stats_live_227"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_227.res"
+	}
+	"solo_stats_live_228"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_228.res"
+	}
+	"solo_stats_live_229"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_229.res"
+	}
+	"solo_stats_live_230"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_230.res"
+	}
+	"solo_stats_live_231"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_231.res"
+	}
+	"solo_stats_live_232"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_232.res"
+	}
+	"solo_stats_live_233"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_233.res"
+	}
+	"solo_stats_live_234"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_234.res"
+	}
+	"solo_stats_live_235"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_235.res"
+	}
+	"solo_stats_live_236"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_236.res"
+	}
+	"solo_stats_live_237"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_237.res"
+	}
+	"solo_stats_live_238"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_238.res"
+	}
+	"solo_stats_live_239"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_239.res"
+	}
+	"solo_stats_live_240"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_240.res"
+	}
+	"solo_stats_live_241"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_241.res"
+	}
+	"solo_stats_live_242"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_242.res"
+	}
+	"solo_stats_live_243"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_243.res"
+	}
+	"solo_stats_live_244"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_244.res"
+	}
+	"solo_stats_live_245"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_245.res"
+	}
+	"solo_stats_live_246"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_246.res"
+	}
+	"solo_stats_live_247"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_247.res"
+	}
+	"solo_stats_live_248"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_248.res"
+	}
+	"solo_stats_live_249"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_249.res"
+	}
+	"solo_stats_live_250"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_250.res"
+	}
+	"solo_stats_live_251"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_251.res"
+	}
+	"solo_stats_live_252"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_252.res"
+	}
+	"solo_stats_live_253"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_253.res"
+	}
+	"solo_stats_live_254"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_254.res"
+	}
+	"solo_stats_live_255"
+	{
+		"type"		"portal_stats_display_screen"
+		"pixelswide"	640
+		"pixelshigh"	400
+		"acceptsinput"	0
+		"resfile"	"scripts/screens/solo_stats_live_255.res"
+	}
+	// ---- end swap result screens ----
 }

@@ -249,12 +249,48 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	})
 }
 
+// Aerial faith plates: a trigger_catapult on a faith_plate model. Returns { pos = plate top centre } or null.
+::SoloFaithPlateNear <- function(p) {
+	local e = null, best = null, bestD = 110.0
+	while ((e = Entities.FindByModel(e, "models/props/faith_plate.mdl")) != null) {
+		local o = e.GetOrigin()
+		if (fabs(o.z - p.z) > 72) continue
+		local d = SoloFlat(o - p).Length()
+		if (d < bestD) { bestD = d; best = e }
+	}
+	if (best == null) return null
+	return { ent = best, pos = best.GetOrigin() }
+}
+// Walk to the floor beside the plate (the bot's side), then straight onto its centre - the catapult does the rest.
+::SoloBotOntoFaithPlate <- function(plate) {
+	local o = plate.pos
+	local toBot = SoloNorm(SoloFlat(Solo.bot.GetOrigin() - o))
+	if (toBot.Length() < 0.5) toBot = Vector(1, 0, 0)
+	local side = Vector(-toBot.y, toBot.x, 0), entry = null
+	foreach (dist in [72.0, 88.0, 104.0]) {
+		foreach (d in [toBot, SoloNorm(toBot + side), SoloNorm(toBot - side), side, side * -1, toBot * -1]) {
+			local c = o + d * dist
+			local f = SoloFindFloor(c.x, c.y, o.z + 24, o.z - 24)
+			if (f != null && SoloClearBetween(f, Vector(o.x, o.y, f.z), 0)) { entry = f; break }
+		}
+		if (entry != null) break
+	}
+	if (entry == null) { SoloHud("봇: 발사대 옆에 설 곳이 없음", 1.5); return }
+	SoloLog("move ping at faith plate " + plate.ent + " " + SoloVecStr(o) + " -> from " + SoloVecStr(entry))
+	SoloHud("봇: 발사대 위로", 1.0)
+	::SoloReplanBudget = 1; SoloBot.ledgeTries <- 0
+	SoloBotGoToThen(entry, [{ pos = Vector(o.x, o.y, entry.z), type = "walk", portal = null, plate = true }], null)
+}
+
 ::SoloBotMoveDone <- function(ok, msg) {
 	local m = SoloBot.move
 	SoloBot.move = null
 	local v = Solo.bot.GetVelocity()
-	// out of a portal: keep the momentum (flings) - the bot comes to rest where it lands
-	if (m == null || !("viaPortal" in m) || !m.viaPortal) Solo.bot.SetVelocity(Vector(0, 0, v.z))
+	// out of a portal, or thrown by a catapult and still in the air: keep the momentum (flings) - the bot comes to
+	// rest where it lands
+	local fast = SoloFlat(v).Length() > SOLO_WALK_SPEED * 1.5
+	local flying = (!SoloOnGround(Solo.bot) && (::SoloBotFlung != 0.0 || v.z > 150)) || (fast && Time() - ::SoloBotThrowT < 5.0)
+	if (!flying && (m == null || !("viaPortal" in m) || !m.viaPortal)) Solo.bot.SetVelocity(Vector(0, 0, v.z))
 	if (msg != "") SoloHud(msg, 1.2)
 	if (m != null && m.onDone != null) m.onDone(ok)
 }
@@ -304,6 +340,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 ::SoloBotTickMove <- function(t) {
 	local m = SoloBot.move, bot = Solo.bot
 	if (bot.GetMoveParent() != null) { m.t0 = t; m.wpT0 = t; m.lastCheckT = t; m.lastOrg = bot.GetOrigin(); return }
+	if (SoloBotRideFling(t, m)) return
 	local o = bot.GetOrigin(), v = bot.GetVelocity()
 	if (m.k >= m.path.len()) { SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
 	local wp = m.path[m.k], last = m.k == m.path.len() - 1
@@ -377,6 +414,20 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if (dir.Length() < 0.5) dir = SoloNorm(SoloFlat(wp.pos - o))
 		local aim = wp.pos + dir * 32
 		local want = SoloNorm(SoloFlat(aim - o)) * SOLO_WALK_SPEED
+		// over the drop point but still standing (the box hangs on the ledge, e.g. after walking along its edge):
+		// step out toward the open side - the way with no floor and nothing in the way, closest to the planned one
+		if (wp.type == "drop" && SoloFlat(wp.pos - o).Length() < 14.0) {
+			local best = null, bestDot = -2.0
+			for (local a = 0; a < 360; a += 45) {
+				local r = a * PI / 180.0, od = Vector(cos(r), sin(r), 0)
+				local q = o + od * 28
+				if (SoloFindFloor(q.x, q.y, o.z + 4, o.z - SOLO_STEP_UP - 4) != null) continue
+				if (SoloTrace(o + Vector(0, 0, SOLO_KNEE), q + Vector(0, 0, SOLO_KNEE), SoloIgnore()).hit) continue
+				local dt = od.Dot(dir)
+				if (dt > bestDot) { bestDot = dt; best = od }
+			}
+			if (best != null) want = best * SOLO_WALK_SPEED
+		}
 		// leapjump: jump at the edge (no floor a body-half ahead)
 		// (once per waypoint: on a rising platform there is "no floor ahead" all the way up - it jumped again and again)
 		if (wp.type == "leapjump" && !(("leapJumped" in m) && m.leapJumped) && SoloOnGround(bot) &&
@@ -437,6 +488,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		v = bot.GetVelocity()   // keep the jump: the steering below writes v.z back
 	}
 
+	// stepping onto a faith plate: once it throws the bot, let go (fallback if the catapult output did not arrive)
+	if (("plate" in wp) && !SoloOnGround(bot) && v.z > 150) { SoloBotMoveDone(true, "봇: 발사대로 날아감"); return }
+	if ("plate" in wp) dist = dist > 60 ? dist : 60.0   // no slowing down on the plate: walk on over it
 	local speed = (last && dist < 48) ? SOLO_WALK_SPEED * (0.35 + 0.65 * dist / 48) : SOLO_WALK_SPEED
 	local want = SoloNorm(d) * speed
 	if (SoloOnGround(bot)) {
@@ -550,8 +604,50 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 }
 
+// Catapults (aerial faith plates and the maps' fling triggers): once one throws the bot, it rides the arc - no
+// steering toward the move's goal in the air (that bent the trajectory), no "teleported" misreading of the fast
+// flight. After landing the move goes on to its goal (re-planned from where it came down) unless it is already there.
+::SoloCatapultsHooked <- false
+::SoloBotFlung <- 0.0   // time of the last throw, while riding it
+::SoloBotThrowT <- 0.0  // time of the last throw (kept)
+::SoloBotGroundT <- 0.0 // riding: since when the bot is on the ground and slow
+::SoloOnCatapulted <- function(who) {
+	if (who != Solo.bot) return
+	::SoloBotFlung = Time(); ::SoloBotThrowT = Time(); ::SoloBotGroundT = 0.0
+	SoloLog("bot thrown by a catapult at " + SoloVecStr(Solo.bot.GetOrigin()))
+}
+::SoloHookCatapults <- function() {
+	::SoloCatapultsHooked = true
+	local e = null
+	while ((e = Entities.FindByClassname(e, "trigger_catapult")) != null)
+		EntFireByHandle(e, "AddOutput", "OnCatapulted !activator:RunScriptCode:SoloOnCatapulted(self):0:-1", 0, null, null)
+}
+// true while riding a throw: skip the move's steering this tick
+::SoloBotRideFling <- function(t, m) {
+	if (::SoloBotFlung == 0.0) return false
+	local bot = Solo.bot, o = bot.GetOrigin()
+	// landed = on the ground AND slow, for a moment: a fling passing just over a ledge (fling_crushers' plates are
+	// re-aimed in mid-air by a second catapult right above a platform) looked "on the ground" for a tick
+	local down = SoloOnGround(bot) && SoloFlat(bot.GetVelocity()).Length() < SOLO_WALK_SPEED * 1.5 && bot.GetVelocity().z > -100
+	if (!down) ::SoloBotGroundT = 0.0
+	else if (::SoloBotGroundT == 0.0) ::SoloBotGroundT = t
+	if (t - ::SoloBotFlung < 0.5 || !down || t - ::SoloBotGroundT < 0.2) {
+		m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t
+		return true
+	}
+	// landed
+	::SoloBotFlung = 0.0
+	if (("plate" in m.path[m.k < m.path.len() ? m.k : m.path.len() - 1]) || SoloFlat(m.goal - o).Length() < 48) {
+		SoloBotMoveDone(true, "봇: 발사대로 날아감"); return true
+	}
+	SoloLog("bot landed after a throw at " + SoloVecStr(o) + " - going on to " + SoloVecStr(m.goal))
+	if ("retry" in m) { m.retry(); return true }
+	SoloBotMoveDone(true, ""); return true
+}
+
 ::SoloBotTick <- function(t) {
 	if (!Solo.ready) return
+	if (!::SoloCatapultsHooked) SoloHookCatapults()
 	if (SoloBot.pending != null && SoloSettled()) {
 		local p = SoloBot.pending
 		SoloBot.pending = null

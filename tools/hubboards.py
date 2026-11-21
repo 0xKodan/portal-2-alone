@@ -77,7 +77,7 @@ def overlays(course, done):
 
 
 # ---- course-room level select screens (track<N>-vgui_screen_name, panel "mp_select_screen_branch_N", 854x534) ----
-# Geometry measured from the game's own drawing (tests/dbg_selscreen.nut): cells from x 40, gap 9, up to x 799;
+# Geometry measured from the game's own drawing (tests/dbg_selscreen.nut, dbg_selmeasure.nut): cells from x 36, gap 6.4, see sel_overlays;
 # blue row y 378-416, orange row y 426-464; the selected level has a black line above (y 366-371) and a black
 # block below (y 470-534). The big icon (15,210 150x150) shows the selected level's state.
 SEL_BLUE, SEL_ORANGE = "43 167 215 255", "213 144 27 255"
@@ -97,10 +97,14 @@ def sel_overlays(course, done):
         parts.append(block(nm, [("ControlName", "ImagePanel"), ("xpos", str(r[0])), ("ypos", str(r[1])), ("zpos", "20"),
                                 ("wide", str(r[2] - r[0])), ("tall", str(r[3] - r[1])), ("visible", "1"), ("scaleImage", "1"),
                                 ("image", img)]))
-    gap, x0, x1 = 9, 40, 799
-    w = (x1 - x0 - gap * (n - 1)) // n
+    # the game's cells (= its black marker line and thin underline): from x 36 with gaps of 6.4 at fractional widths,
+    # ending at a count-dependent x (6 levels 810, 8 levels 806, 9 levels 804) - measured on close-ups of courses 1/3/4
+    # (tests/dbg_selmeasure.nut), every measured edge within 0.3 units
+    gap, x0, end = 6.4, 36.0, {6: 810.0, 8: 806.0, 9: 804.0}[n]
+    wf = (end - x0 - gap * (n - 1)) / n
     for i in range(n):
-        x = x0 + i * (w + gap)
+        x = int(round(x0 + i * (wf + gap)))
+        w = int(round(x0 + i * (wf + gap) + wf)) - x
         if i < done:
             cols, lock = (SEL_BLUE, SEL_ORANGE), False
         elif i == done:
@@ -122,7 +126,12 @@ def sel_overlays(course, done):
 def selicon_res(both):
     body = ""
     if both:
-        body = block("Icon", [("ControlName", "ImagePanel"), ("xpos", "0"), ("ypos", "0"), ("wide", "150"), ("tall", "150"),
+        # the screen itself paints opaque black: lay the select screen's own background (the cut-out of ICON_RECT,
+        # 12,206 156x156; this screen sits at 15,210) under the icon so only the icon shows
+        body += block("Bg", [("ControlName", "ImagePanel"), ("xpos", str(ICON_RECT[0] - 15)), ("ypos", str(ICON_RECT[1] - 210)),
+                             ("wide", str(ICON_RECT[2] - ICON_RECT[0])), ("tall", str(ICON_RECT[3] - ICON_RECT[1])),
+                             ("visible", "1"), ("scaleImage", "1"), ("image", "solo/selbg_icon")])
+        body += block("Icon", [("ControlName", "ImagePanel"), ("xpos", "0"), ("ypos", "0"), ("wide", "150"), ("tall", "150"),
                               ("visible", "1"), ("scaleImage", "1"), ("image", "screens/vgui_levelselect_icon_both")])
     return '"solo_selicon"' + chr(10) + '{' + chr(10) + body + '}' + chr(10)
 
@@ -238,6 +247,12 @@ def main():
         f.write(text)
     write_bg_cutouts()
     print("wrote %d boards + vgui_screens.txt (from %s) + background cut-outs" % (len(entries), src))
+    # the swap result screens live in the same vgui_screens.txt
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("statsscreens", os.path.join(os.path.dirname(os.path.abspath(__file__)), "statsscreens.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.main()
 
 
 if __name__ == "__main__":

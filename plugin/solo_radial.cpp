@@ -21,6 +21,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 typedef void* (*CreateInterfaceFn)(const char* name, int* ret);
 typedef void (*MsgFn)(const char* fmt, ...);
@@ -178,6 +179,278 @@ static void PerfFrame() {
     g_lastFrame = now;
 }
 
+// ---- portal colour after a character swap: rewrite a portal's m_hFiredByPlayer ----
+// A portal shows the team colour of the player who fired it. After an identity swap the firer is the wrong entity.
+//   solo_setfirer <portal ent> <new firer ent> <old firer ent>   (sent by the script as a client command)
+//   -> script SoloSetFirerDone(<portal ent>, 1|0)
+// Entity pointers: edicts are one contiguous array; the command client's edict (entity 1 or 2) gives its address and
+// the element size is found by checking which neighbour holds the other player. An entity's handle comes from
+// IHandleEntity::GetRefEHandle (vtable slot 2). The field offset: every place in server.dll that points at the name
+// "m_hFiredByPlayer" (SendProp / datadesc entries) gives candidate offsets nearby; only one that holds the OLD firer's
+// handle in this portal is used (then cached). The edict is flagged FL_EDICT_CHANGED | FL_FULL_EDICT_CHANGED so the
+// new value is networked.
+static char* g_edictBase = nullptr;   // edict of entity 0
+static int g_edictSize = 0;
+static int g_firerOff = -1;
+
+static unsigned int EntHandle(void* ent) {
+    __try {
+        typedef const unsigned int*(__thiscall * Fn)(void*);
+        Fn fn = (*reinterpret_cast<Fn**>(ent))[2];
+        const unsigned int* h = fn(ent);
+        return h ? *h : 0xFFFFFFFF;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0xFFFFFFFF; }
+}
+static void* EdictEnt(char* edict) {
+    __try { return *reinterpret_cast<void**>(edict + 12); } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
+static bool HandleIs(void* ent, int idx) {
+    if (!ent) return false;
+    unsigned int h = EntHandle(ent);
+    return h != 0xFFFFFFFF && (int)(h & 0x7FF) == idx;
+}
+// learn the edict array from a command client's edict (player entity 1 or 2)
+static void LearnEdicts(void* clientEdict) {
+    if (g_edictBase || !clientEdict) return;
+    char* e = reinterpret_cast<char*>(clientEdict);
+    int self = HandleIs(EdictEnt(e), 1) ? 1 : (HandleIs(EdictEnt(e), 2) ? 2 : 0);
+    if (!self) return;
+    int other = self == 1 ? 2 : 1;
+    int sizes[] = { 16, 20, 24, 28, 32 };
+    for (int s : sizes) {
+        if (HandleIs(EdictEnt(e + (other - self) * s), other)) {
+            g_edictSize = s; g_edictBase = e - self * s;
+            char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "edicts: element size %d", s); Log(m);
+            return;
+        }
+    }
+}
+static bool Readable(char* p, char** end) {
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!VirtualQuery(p, &mbi, sizeof(mbi))) { *end = nullptr; return false; }
+    *end = reinterpret_cast<char*>(mbi.BaseAddress) + mbi.RegionSize;
+    return mbi.State == MEM_COMMIT && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD));
+}
+static void FindFirerOffsets(int* out, int* n, int max) {
+    *n = 0;
+    HMODULE sv = GetModuleHandleA("server.dll");
+    if (!sv) return;
+    __try {
+        IMAGE_DOS_HEADER* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(sv);
+        IMAGE_NT_HEADERS* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(reinterpret_cast<char*>(sv) + dos->e_lfanew);
+        char* base = reinterpret_cast<char*>(sv);
+        char* top = base + nt->OptionalHeader.SizeOfImage;
+        const char* name = "m_hFiredByPlayer";
+        size_t nl = strlen(name) + 1;
+        for (char* p = base; p && p < top; ) {
+            char* end = nullptr;
+            bool rd = Readable(p, &end);
+            if (!end) break;
+            if (end > top) end = top;
+            if (rd) for (char* q = p; q + nl <= end; q++) {
+                if (*q != 'm' || memcmp(q, name, nl) != 0) continue;
+                unsigned int target = (unsigned int)(size_t)q;
+                for (char* r = base; r && r < top; ) {
+                    char* e2 = nullptr;
+                    bool rd2 = Readable(r, &e2);
+                    if (!e2) break;
+                    if (e2 > top) e2 = top;
+                    if (rd2) for (char* w = r; w + 0x24 <= e2; w += 4) {
+                        if (*reinterpret_cast<unsigned int*>(w) != target) continue;
+                        // datadesc: offset right after the name; SendProp: 0x18 / 0x1C after it
+                        int cands[] = { 4, 0x18, 0x1C, 0x14, 0x20 };
+                        for (int c : cands) {
+                            int v = *reinterpret_cast<int*>(w + c);
+                            if (v >= 0x40 && v < 0x8000 && (v & 3) == 0 && *n < max) out[(*n)++] = v;
+                        }
+                    }
+                    r = e2;
+                }
+            }
+            p = end;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("setfirer: scan fault"); }
+}
+static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
+    if (!g_edictBase) { Log("setfirer: edicts unknown"); return false; }
+    char* pe = g_edictBase + portalIdx * g_edictSize;
+    void* portal = EdictEnt(pe);
+    void* newP = EdictEnt(g_edictBase + newIdx * g_edictSize);
+    void* oldP = EdictEnt(g_edictBase + oldIdx * g_edictSize);
+    if (!HandleIs(portal, portalIdx) || !HandleIs(newP, newIdx) || !HandleIs(oldP, oldIdx)) { Log("setfirer: bad entities"); return false; }
+    unsigned int hNew = EntHandle(newP), hOld = EntHandle(oldP);
+    __try {
+        if (g_firerOff < 0) {
+            int c[64], n = 0;
+            FindFirerOffsets(c, &n, 64);
+            for (int i = 0; i < n && g_firerOff < 0; i++)
+                if (*reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + c[i]) == hOld) g_firerOff = c[i];
+            char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "setfirer: %d candidate offsets, m_hFiredByPlayer at 0x%X", n, g_firerOff); Log(m);
+            if (g_firerOff < 0) return false;
+        }
+        unsigned int* f = reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + g_firerOff);
+        if (*f != hOld && *f != hNew) { Log("setfirer: field does not hold the old firer"); return false; }
+        *f = hNew;
+        *reinterpret_cast<int*>(pe) |= (1 << 0) | (1 << 8);   // FL_EDICT_CHANGED | FL_FULL_EDICT_CHANGED
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("setfirer: fault"); return false; }
+}
+
+// ---- swap counter on the game's own challenge-mode HUD (CHUDChallengeStats: lower right, black 0 0 0 180 box) ----
+// The element only draws on challenge maps and shows the co-op game rules' portal count (+0x70). Two patches in
+// client.dll (this build; the bytes are checked first, nothing is written if they differ):
+//   IsChallengeMap (0x103B19B0)  -> mov al, [g_hudShow]; ret
+//   OnThink count  (0x103B1E8A)  mov eax, [g_pGameRules] -> mov eax, [g_fakeRulesPtr]   (count = g_fakeRules[0x70/4])
+// The two left labels get their text here (PortalsLabel "스왑", TimeLabel "금 g  은 s  동 b"); the .res override
+// (mod/vpk/resource/ui/hud_challenge_stats_panel.res) hides the time count and widens the second row.
+//   solo_hud <show 0|1> <swaps> <gold> <silver> <bronze>   (gold -1: no targets) -> script SoloHudDone(1|0)
+static unsigned char g_hudShow = 0;
+static int g_fakeRules[0x80 / 4];
+static int* g_fakeRulesPtr = g_fakeRules;
+static int g_hudState = 0;   // 0 untried, 1 patched, -1 failed
+static char* g_client = nullptr;
+
+static bool HudBytes(char* at, const unsigned char* want, size_t n) {
+    __try { return memcmp(at, want, n) == 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static bool HudWrite(char* at, const unsigned char* with, size_t n) {
+    DWORD old;
+    if (!VirtualProtect(at, n, PAGE_EXECUTE_READWRITE, &old)) return false;
+    memcpy(at, with, n);
+    VirtualProtect(at, n, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), at, n);
+    return true;
+}
+static bool HudPatch() {
+    if (g_hudState) return g_hudState > 0;
+    g_hudState = -1;
+    g_client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+    if (!g_client) { Log("hud: client.dll missing"); return false; }
+    unsigned delta = (unsigned)(size_t)g_client - 0x10000000u;
+    char* a = g_client + 0x3B19B0;
+    char* b = g_client + 0x3B1E8A;
+    const unsigned char a0[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x53, 0x57, 0x8B, 0xF9 };
+    unsigned char b0[12] = { 0xA1, 0, 0, 0, 0, 0x85, 0xC0, 0x74, 0x05, 0x8B, 0x40, 0x70 };
+    *reinterpret_cast<unsigned*>(b0 + 1) = 0x10A0AF88u + delta;
+    if (!HudBytes(a, a0, sizeof(a0)) || !HudBytes(b, b0, sizeof(b0))) { Log("hud: client.dll bytes differ, challenge HUD not used"); return false; }
+    unsigned char a1[6] = { 0xA0, 0, 0, 0, 0, 0xC3 };
+    *reinterpret_cast<unsigned*>(a1 + 1) = (unsigned)(size_t)&g_hudShow;
+    unsigned char b1[5] = { 0xA1, 0, 0, 0, 0 };
+    *reinterpret_cast<unsigned*>(b1 + 1) = (unsigned)(size_t)&g_fakeRulesPtr;
+    // OnThink 0x103B1ED6: je over the challenge level start/end block -> jmp always (it opened the leaderboard)
+    char* c = g_client + 0x3B1ED6;
+    const unsigned char c0[] = { 0x0F, 0x84, 0x0E, 0x01, 0x00, 0x00 };
+    const unsigned char c1[] = { 0xE9, 0x0F, 0x01, 0x00, 0x00, 0x90 };
+    if (!HudBytes(c, c0, sizeof(c0))) { Log("hud: client.dll bytes differ (leaderboard skip)"); return false; }
+    if (!HudWrite(c, c1, sizeof(c1)) || !HudWrite(b, b1, sizeof(b1)) || !HudWrite(a, a1, sizeof(a1))) { Log("hud: patch write failed"); return false; }
+    g_hudState = 1;
+    Log("hud: challenge HUD patched");
+    // swap result screen (CPortalStatsDisplayScreen::ApplySchemeSettings 0x102D2A8D): the numbers' resting colour is
+    // 0 0 0 0 (Portal 1 blinked them) - make it the screen's dark ink 20 22 26 255 so the count stays readable
+    char* d = g_client + 0x2D2A8D;
+    const unsigned char d0[] = { 0xC7, 0x45, 0x08, 0x00, 0x00, 0x00, 0x00 };
+    const unsigned char d1[] = { 0xC7, 0x45, 0x08, 0x14, 0x16, 0x1A, 0xFF };
+    if (HudBytes(d, d0, sizeof(d0)) && HudWrite(d, d1, sizeof(d1))) Log("hud: stats screen number colour patched");
+    else Log("hud: stats screen number colour NOT patched (bytes differ)");
+    return true;
+}
+// CHud for the local slot (0x1012CCB0, cdecl) -> FindElement (0x1012D4C0, thiscall) -> CHUDChallengeStats
+static char* HudElem() {
+    typedef char*(__cdecl * GetHudFn)(int);
+    typedef char*(__thiscall * FindFn)(void*, const char*);
+    const unsigned char g0[] = { 0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x83, 0xF8, 0xFF };
+    const unsigned char f0[] = { 0x55, 0x8B, 0xEC, 0x53, 0x8B, 0x5D, 0x08, 0x56, 0x57, 0x8B, 0xF1 };
+    if (!g_client || !HudBytes(g_client + 0x12CCB0, g0, sizeof(g0)) || !HudBytes(g_client + 0x12D4C0, f0, sizeof(f0))) return nullptr;
+    __try {
+        char* hud = reinterpret_cast<GetHudFn>(g_client + 0x12CCB0)(-1);
+        return hud ? reinterpret_cast<FindFn>(g_client + 0x12D4C0)(hud, "CHUDChallengeStats") : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
+// vgui::Label::SetText(const char*) = vtable +0x2E0 (UTF-8 text)
+static void HudLabel(char* elem, int off, const char* text) {
+    __try {
+        void* lbl = *reinterpret_cast<void**>(elem + off);
+        if (!lbl) return;
+        typedef void(__thiscall * SetTextFn)(void*, const char*);
+        reinterpret_cast<SetTextFn>((*reinterpret_cast<void***>(lbl))[0x2E0 / 4])(lbl, text);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("hud: label fault"); }
+}
+static bool HudSet(int show, int swaps, int g, int s, int b) {
+    if (!HudPatch()) return false;
+    g_fakeRules[0x70 / 4] = swaps;
+    g_hudShow = show ? 1 : 0;
+    if (!show) return true;
+    char* e = HudElem();
+    if (!e) { Log("hud: CHUDChallengeStats not found"); return false; }
+    HudLabel(e, 0x1C8, "\xEC\x8A\xA4\xEC\x99\x91:");   // 스왑: (like Portal 2's own challenge box)
+    char row[96] = "";
+    if (g >= 0)   // 금 g  은 s  동 b
+        _snprintf_s(row, sizeof(row), _TRUNCATE, "\xEA\xB8\x88 %d   \xEC\x9D\x80 %d   \xEB\x8F\x99 %d", g, s, b);
+    HudLabel(e, 0x1CC, row);
+    return true;
+}
+
+// ---- swap result screen: feed a prop_portal_stats_display (the game's Portal 1 challenge stats screen) ----
+// The entity's fields (server.dll datadesc of CPropPortalStatsDisplay, this build): m_bEnabled 0x4B0,
+// m_iNumPortalsPlaced 0x4B4, m_iNumStepsTaken 0x4B8, m_fNumSecondsTaken 0x4BC, m_iBronzeObjective 0x4C0,
+// m_iSilverObjective 0x4C4, m_iGoldObjective 0x4C8, m_iDisplayObjective 0x58C. None is a keyvalue, so they are written
+// here. The edict is also made FL_EDICT_ALWAYS (the hidden entity is far from the players) and flagged as changed.
+//   solo_stats <ent> <enabled> <swaps> <bronze> <silver> <gold>  -> script SoloStatsDone(<ent>, 1|0)
+static bool SetStats(int idx, int enabled, int swaps, int bronze, int silver, int gold) {
+    if (!g_edictBase) { Log("stats: edicts unknown"); return false; }
+    char* pe = g_edictBase + idx * g_edictSize;
+    char* ent = reinterpret_cast<char*>(EdictEnt(pe));
+    if (!HandleIs(ent, idx)) { Log("stats: bad entity"); return false; }
+    __try {
+        *reinterpret_cast<unsigned char*>(ent + 0x4B0) = enabled ? 1 : 0;
+        *reinterpret_cast<int*>(ent + 0x4B4) = swaps;
+        *reinterpret_cast<int*>(ent + 0x4B8) = 0;
+        *reinterpret_cast<float*>(ent + 0x4BC) = 0.0f;
+        *reinterpret_cast<int*>(ent + 0x4C0) = bronze;
+        *reinterpret_cast<int*>(ent + 0x4C4) = silver;
+        *reinterpret_cast<int*>(ent + 0x4C8) = gold;
+        *reinterpret_cast<int*>(ent + 0x58C) = 0;   // objective shown: portals (= swaps)
+        *reinterpret_cast<int*>(pe) |= (1 << 0) | (1 << 3) | (1 << 8);   // CHANGED | ALWAYS | FULL_CHANGED
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stats: fault"); return false; }
+}
+
+// ---- swap result screen layout with the numbers in it ----
+// The game's own count label on the stats screen is not reliably drawn, so the layout carries the numbers as text:
+// update\scripts\screens\solo_stats_tpl<medal>.res with {N} {G} {S} {B} -> solo_stats_live_<a|b>.res (the script switches
+// the screen to that panel name right after; two names so a new layout is built each time).
+//   solo_statsres <unused> <medal 0-3> <swaps> <gold> <silver> <bronze>   (template per medal: solo_stats_tpl<medal>.res)
+static bool WriteStatsRes(const char* which, int medal, int n, int g, int s, int b) {
+    if (medal < 0 || medal > 3) return false;
+    if (!which || !which[0]) return false;
+    for (const char* c = which; *c; c++) if (*c < '0' || *c > '9') return false;   // a slot number
+    if (atoi(which) > 255) return false;
+    char dll[MAX_PATH] = {0};
+    HMODULE self = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCSTR>(&WriteStatsRes), &self);
+    GetModuleFileNameA(self, dll, MAX_PATH);
+    for (int up = 0; up < 2; up++) { char* p = strrchr(dll, '\\'); if (p) *p = 0; }   // ...\update\addons\x.dll -> ...\update
+    char tpl[MAX_PATH + 64], out[MAX_PATH + 64];
+    _snprintf_s(tpl, sizeof(tpl), _TRUNCATE, "%s\\scripts\\screens\\solo_stats_tpl%d.res", dll, medal);
+    _snprintf_s(out, sizeof(out), _TRUNCATE, "%s\\scripts\\screens\\solo_stats_live_%s.res", dll, which);
+    FILE* f = nullptr;
+    if (fopen_s(&f, tpl, "rb") != 0 || !f) { Log("statsres: template missing"); return false; }
+    static char src[64 * 1024], dst[72 * 1024];
+    size_t len = fread(src, 1, sizeof(src) - 1, f); fclose(f); src[len] = 0;
+    size_t o = 0;
+    for (size_t i = 0; i < len && o < sizeof(dst) - 16; ) {
+        if (src[i] == '{' && i + 2 < len && src[i + 2] == '}' && strchr("NGSB", src[i + 1])) {
+            int v = src[i + 1] == 'N' ? n : src[i + 1] == 'G' ? g : src[i + 1] == 'S' ? s : b;
+            o += _snprintf_s(dst + o, sizeof(dst) - o, _TRUNCATE, "%d", v);
+            i += 3;
+        } else dst[o++] = src[i++];
+    }
+    if (fopen_s(&f, out, "wb") != 0 || !f) { Log("statsres: write failed"); return false; }
+    fwrite(dst, 1, o, f); fclose(f);
+    return true;
+}
+
 class SoloRadialPlugin {
 public:
     // 0
@@ -195,10 +468,10 @@ public:
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
-    virtual void LevelInit(const char*) {}                                         // 5
+    virtual void LevelInit(const char*) { g_hudShow = 0; }                         // 5
     virtual void ServerActivate(void*, int, int) {}                                // 6
     virtual void GameFrame(bool) { PerfFrame(); }                                  // 7
-    virtual void LevelShutdown() {}                                                // 8
+    virtual void LevelShutdown() { g_hudShow = 0; }                                // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -208,6 +481,53 @@ public:
     virtual PLUGIN_RESULT ClientConnect(bool*, void*, const char*, const char*, char*, int) { return PLUGIN_CONTINUE; } // 15
     virtual PLUGIN_RESULT ClientCommand(void* edict, const CCommand& args) {      // 16
         if (args.argc <= 0 || !args.argv[0]) return PLUGIN_CONTINUE;
+        LearnEdicts(edict);
+        if (_stricmp(args.argv[0], "solo_setfirer") == 0 && args.argc >= 4) {
+            int p = atoi(args.argv[1]), nw = atoi(args.argv[2]), od = atoi(args.argv[3]);
+            bool ok = SetFirer(p, nw, od);
+            char line[128];
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloSetFirerDone\" in getroottable()) SoloSetFirerDone(%d, %d)\n", p, ok ? 1 : 0);
+            ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_statsres") == 0 && args.argc >= 7) {
+            // the slot is counted here: the plugin lives for the whole game session, as does the game's .res cache
+            static int slot = -1;
+            slot = (slot + 1) % 256;
+            char slotText[8]; _snprintf_s(slotText, sizeof(slotText), _TRUNCATE, "%d", slot);
+            bool ok = WriteStatsRes(slotText, atoi(args.argv[2]), atoi(args.argv[3]), atoi(args.argv[4]), atoi(args.argv[5]), atoi(args.argv[6]));
+            char line[128];
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloStatsResDone\" in getroottable()) SoloStatsResDone(%d, %d)\n", slot, ok ? 1 : 0);
+            ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        // solo_always <ent>: send this entity to the client wherever the players are (FL_EDICT_ALWAYS) - the moved
+        // result sign otherwise drops out at some distances (its leaf is not in the viewer's PVS)
+        if (_stricmp(args.argv[0], "solo_always") == 0 && args.argc >= 2) {
+            int e = atoi(args.argv[1]);
+            if (g_edictBase && e > 0 && e < 2048) {
+                char* pe = g_edictBase + e * g_edictSize;
+                if (HandleIs(EdictEnt(pe), e)) {
+                    __try { *reinterpret_cast<int*>(pe) |= (1 << 0) | (1 << 3) | (1 << 8); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+                }
+            }
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_stats") == 0 && args.argc >= 7) {
+            int e = atoi(args.argv[1]);
+            bool ok = SetStats(e, atoi(args.argv[2]), atoi(args.argv[3]), atoi(args.argv[4]), atoi(args.argv[5]), atoi(args.argv[6]));
+            char line[128];
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloStatsDone\" in getroottable()) SoloStatsDone(%d, %d)\n", e, ok ? 1 : 0);
+            ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_hud") == 0 && args.argc >= 6) {
+            bool ok = HudSet(atoi(args.argv[1]), atoi(args.argv[2]), atoi(args.argv[3]), atoi(args.argv[4]), atoi(args.argv[5]));
+            char line[128];
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloHudDone\" in getroottable()) SoloHudDone(%d)\n", ok ? 1 : 0);
+            ServerCommand(line);
+            return PLUGIN_STOP;
+        }
         if (_stricmp(args.argv[0], "solo_progress_get") == 0) { ProgressGet(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_perf_begin") == 0) { g_perfMax = g_perfSum = 0; g_perfN = g_perfSlow = 0; g_perfOn = true; return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_perf_end") == 0) {

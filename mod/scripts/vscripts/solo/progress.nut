@@ -23,6 +23,7 @@
 	loaded = false     // data arrived from the plugin
 	failed = false     // plugin never answered -> fall back to the engine's answers
 	masks = [0, 0, 0, 0, 0, 0]
+	medals = [0, 0, 0, 0, 0, 0]   // best swap medal per level, 2 bits each (solo/medals.nut)
 	tries = 0
 	nextTry = 0.0
 	waiters = []       // functions to run once loaded (or failed)
@@ -67,9 +68,11 @@ if (!("SoloNative" in getroottable())) {
 	return -1
 }
 
+// file: the six course masks, then the six medal words (older files have only the masks: no medals)
 ::SoloProgressString <- function() {
 	local s = ""
 	foreach (i, m in SoloProgress.masks) s += (i ? " " : "") + m
+	foreach (m in SoloProgress.medals) s += " " + m
 	return s
 }
 ::SoloProgressSave <- function() {
@@ -94,13 +97,20 @@ if (!("SoloNative" in getroottable())) {
 	return SoloProgressUsable() ? SoloHighestBranch() : SoloNative.GetHighestActiveBranch()
 }
 ::MarkMapComplete <- function(map) {
-	if (SoloProgressUsable()) {
+	if (SoloProgressUsable() && map == "mp_coop_start") {
+		// finishing calibration starts a fresh run, like a new single-player game: every course (and with it every
+		// gesture but the wave, solo/gesture.nut) is locked again
+		for (local i = 0; i < SoloProgress.masks.len(); i++) { SoloProgress.masks[i] = 0; SoloProgress.medals[i] = 0 }
+		SoloProgressSave()
+		SoloLog("calibration finished: course progress reset")
+	} else if (SoloProgressUsable()) {
 		local bl = SoloBranchLevel(map)
 		if (bl != null && !SoloLevelDone(bl[0], bl[1])) {
 			SoloProgress.masks[bl[0]] = SoloProgress.masks[bl[0]] | (1 << bl[1])
 			SoloProgressSave()
 		}
 	}
+	try { SoloMedalOnComplete(map) } catch (e) { SoloLog("medal error: " + e) }
 	return SoloNative.MarkMapComplete(map)
 }
 
@@ -108,6 +118,8 @@ if (!("SoloNative" in getroottable())) {
 ::SoloProgressLoaded <- function(s) {
 	local tok = split(s, " ")
 	for (local i = 0; i < SoloProgress.masks.len(); i++) SoloProgress.masks[i] = i < tok.len() ? tok[i].tointeger() : 0
+	local n = SoloProgress.masks.len()
+	for (local i = 0; i < SoloProgress.medals.len(); i++) SoloProgress.medals[i] = n + i < tok.len() ? tok[n + i].tointeger() : 0
 	local first = !SoloProgress.loaded
 	SoloProgress.loaded = true
 	SoloLog("progress loaded: [" + SoloProgressString() + "] highest branch " + SoloHighestBranch())
@@ -264,11 +276,16 @@ Solo.tickFns.append(SoloProgressTick)
 		e.SetOrigin(o)
 		e.SetAngles(panel.GetAngles().x, panel.GetAngles().y, panel.GetAngles().z)
 		EntFireByHandle(e, "SetParent", panel.GetName(), 0, null, null)
-		EntFireByHandle(e, "SetActive", "", 0, null, null)
 		SoloSelState.icon[c] <- ""
 	}
-	local want = both ? "solo_selicon_both" : "solo_selicon_none"
-	if (SoloSelState.icon[c] != want) { SoloSelState.icon[c] = want; e.__KeyValueFromString("panelname", want) }
+	// not finished: switch the little screen off - an empty vgui_screen still draws an opaque black square; the main
+	// overlay already covers the game's icon with the background cut-out (SoloBgIcon), so nothing shows through
+	local want = both ? "solo_selicon_both" : "off"
+	if (SoloSelState.icon[c] != want) {
+		SoloSelState.icon[c] = want
+		if (both) { e.__KeyValueFromString("panelname", "solo_selicon_both"); EntFireByHandle(e, "SetActive", "", 0, null, null) }
+		else EntFireByHandle(e, "SetInactive", "", 0, null, null)
+	}
 }
 
 // Console toggle for comparing with the game's own signs:  script SoloCmd_HubBoards(0)  /  script SoloCmd_HubBoards(1)

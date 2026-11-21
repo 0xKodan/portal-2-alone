@@ -453,6 +453,19 @@
 	}
 }
 
+// A drop is stepped off at the ledge's height: the player's whole box (32x32, axis-aligned) must fit there, over the
+// landing column. The path's thin body checks missed a glass panel sticking out past the ledge edge right beside
+// the drop cell (mp_coop_race_2 button ledges) - the bot was caught on it and only came down after a re-plan.
+::SoloDropRoom <- function(p, f) {
+	foreach (z in [p.z + SOLO_KNEE, p.z + SOLO_HEAD]) {
+		local c = Vector(f.x, f.y, z)
+		foreach (d in [Vector(18, 0, 0), Vector(-18, 0, 0), Vector(0, 18, 0), Vector(0, -18, 0),
+		               Vector(17, 17, 0), Vector(-17, 17, 0), Vector(17, -17, 0), Vector(-17, -17, 0)])
+			if (SoloTrace(c, c + d, SoloIgnore()).hit) return false
+	}
+	return true
+}
+
 ::SoloPathExpand <- function(s, cur) {
 	local p = cur.pos
 	foreach (i, d in SOLO_DIRS) {
@@ -464,6 +477,7 @@
 		if (dz > SOLO_JUMP_UP) continue
 		if (!SoloClearBetween(p, f, dz > 0 ? dz + 4 : 0)) continue
 		local type = dz > SOLO_STEP_UP ? "jump" : (dz < -SOLO_STEP_UP ? "drop" : "walk")
+		if (type == "drop" && !SoloDropRoom(p, f)) continue
 		local cost = len + (type == "jump" ? 40 : 0) + (type == "drop" ? 8 + (-dz) * 0.05 : 0)
 		SoloPathPush(s, cur, f, cost, type, null)
 		// a gap right in front (deep drop or nothing): try landing across it, 2-4 cells out

@@ -6,10 +6,11 @@
 //     exit opens when Atlas walks to it. Until math_ping_detect_2 hits its max.
 //  0. portal-gun pedestal room (detectors enabled 17 s after the trigger_once at -10004 -4400 32, until a gun is
 //     picked up): each colour's ping aims and fires the gun in that colour's room. Solo: a normal ping fires the
-//     human's gun, a "portal place" ping fires the bot's gun; swapping is blocked.
+//     human's gun, a "portal place" ping fires the bot's gun; swapping is blocked. Each gun stays aimable until
+//     its own colour picks it up (the bot may take its gun first - the human's gun must keep firing).
 // While the human plays the wrong colour: on-screen hint to swap with H.
 
-::SoloCalib <- { need = 0, hooked = false, gunRoom = false }   // need: 0 none, 1 blue, 2 orange
+::SoloCalib <- { need = 0, hooked = false, gunRoom = false, taken = {} }   // need: 0 none, 1 blue, 2 orange
 
 ::SoloCalibNeed <- function(n) {
 	SoloCalib.need = n
@@ -34,7 +35,7 @@
 	EntFire("math_ping_detect_2", "AddOutput", "OnHitMax @glados:RunScriptCode:SoloCalibNeed(0):0:1")
 	local gt = Entities.FindByClassnameNearest("trigger_once", Vector(-10004, -4400, 32), 24)
 	if (gt != null) EntFireByHandle(gt, "AddOutput", "OnTrigger @glados:RunScriptCode:SoloCalibGunRoom(1):17.1:1", 0, null, null)
-	foreach (g in ["portalgun_blue", "portalgun_orange"]) EntFire(g, "AddOutput", "OnPlayerPickup @glados:RunScriptCode:SoloCalibGunRoom(0):0:1")
+	foreach (c in ["blue", "orange"]) EntFire("portalgun_" + c, "AddOutput", "OnPlayerPickup @glados:RunScriptCode:SoloCalibGunTaken(\"" + c + "\"):0:1")
 	SoloLog("calibration hooks: gun room trigger " + (gt != null))
 	SoloLog("calibration hooks: ping test " + (sc != null) + ", portal room trigger " + (tr != null))
 }
@@ -54,12 +55,18 @@
 		::SoloSwapBlock = null
 	}
 }
+// a colour's gun was picked up: that gun is done; the room ends once both are taken
+::SoloCalibGunTaken <- function(color) {
+	SoloCalib.taken[color] <- true
+	SoloLog("gun room: " + color + " gun picked up")
+	if ("blue" in SoloCalib.taken && "orange" in SoloCalib.taken) SoloCalibGunRoom(0)
+}
 // normal ping ("look") -> the human's colour's gun, portal-place ping -> the bot's colour's gun
 ::SoloCalibGunPing <- function(sig) {
 	local mine = SoloPlayerColor(Solo.human), other = mine == "blue" ? "orange" : "blue", color = null
 	if (sig.cmd == "look") color = mine
 	else if (sig.cmd.find("portal_place") == 0) color = other
-	if (color == null) return false
+	if (color == null || color in SoloCalib.taken) return false
 	if (fabs(sig.pos.x) > 65536 || fabs(sig.pos.y) > 65536 || fabs(sig.pos.z) > 65536) return true
 	local tank = Entities.FindByName(null, "tank_portalgun_" + color)
 	if (tank == null) return false   // gun already taken: normal handling
@@ -108,8 +115,10 @@
 	if (!SoloCalib.hooked) { SoloCalib.hooked = true; SoloCalibHook() }
 	if (!Solo.ready) return
 	if (SoloCalib.gunRoom) {
-		::SoloSwapBlock = "지금은 스왑할 수 없어요 - 포탈 배치 핑으로 봇 방의 포탈건을 쏘세요"
-		SoloCalibShow("gun")
+		local botGun = SoloPlayerColor(Solo.human) == "blue" ? "orange" : "blue"
+		local botTaken = botGun in SoloCalib.taken
+		::SoloSwapBlock = botTaken ? "지금은 스왑할 수 없어요 - 핑으로 내 방의 포탈건을 쏘세요" : "지금은 스왑할 수 없어요 - 포탈 배치 핑으로 봇 방의 포탈건을 쏘세요"
+		SoloCalibShow(botTaken ? "" : "gun")
 		return
 	}
 	local n = SoloCalib.need
