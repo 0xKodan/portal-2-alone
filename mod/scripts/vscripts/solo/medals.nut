@@ -1,11 +1,13 @@
 // Swap medals: the mod is meant to be played with as few character swaps as possible, but some sections need one.
 // Each map has a gold target (its fewest swaps); silver = gold + 1, bronze = gold + 3 (unless a map sets its own).
-// Swaps done by the player are counted per map load (calibration is exempt); finishing the map shows the medal and
+// Swaps done by the player are counted per map load; finishing the map shows the medal and
 // keeps the best one per level in the progress file (2 bits per level: 0 none, 1 bronze, 2 silver, 3 gold).
 // Shown with its own game_text, also when the mod's HUD is off (recording): it is part of the game.
 
 // gold target per map (from the designer); a map missing here shows the swap count but no medal
 ::SOLO_MEDAL_GOLD <- {
+	// calibration: two forced swaps (Atlas pings first, then P-body, then Atlas again past the glass corridor)
+	mp_coop_start = 2,
 	// course 1
 	mp_coop_doors = 0, mp_coop_race_2 = 0, mp_coop_laser_2 = 0, mp_coop_rat_maze = 0, mp_coop_laser_crusher = 0,
 	mp_coop_teambts = 0
@@ -58,8 +60,6 @@
 
 // a swap the player made
 ::SoloSwapCounted <- function() {
-	local map = GetMapName()
-	if (map == "mp_coop_start") return
 	if (SoloStatsState.shown) return   // the result sign is up: the players are in the last room, the count is final
 	::SoloSwapCount++
 	::SoloSwapCounterT = 0.0; ::SoloHudSentT = 0.0   // redraw the corner counter now
@@ -81,7 +81,7 @@
 	if (!Solo.ready || t < ::SoloSwapCounterT) return
 	::SoloSwapCounterT = t + 0.5
 	local map = GetMapName()
-	local show = map != "mp_coop_start" && SoloBranchLevel(map) != null
+	local show = map == "mp_coop_start" || SoloBranchLevel(map) != null
 	local lim = show ? SoloMedalLimits(map) : null, m = show ? SoloMedalFor(map, ::SoloSwapCount) : null
 	if (::SoloHudOK == null && ::SoloHudAskT > 0 && t > ::SoloHudAskT + 3.0) SoloHudDone(0)   // no plugin answer
 	if (::SoloHudOK != false) {
@@ -150,6 +150,7 @@ Solo.tickFns.append(SoloSwapCounterTick)
 ::SoloStatsShow <- function(spot, facing, map) {
 	if (!(map in SOLO_MEDAL_GOLD)) return false
 	local lim = SoloMedalLimits(map), g = lim[0] < 0 ? 0 : (lim[0] > 20 ? 20 : lim[0])
+	if ((map in SOLO_STATS_SPOTS) && "sprites" in SOLO_STATS_SPOTS[map]) return SoloStatsSprites(spot, facing, map)
 	// A vgui_screen made by script is never drawn; one the map spawned is, also when moved. The level's entrance
 	// placard (…vgui_screen_name, the "01" sign at the start - nobody sees it again) is moved here and switched to the
 	// result panel. Measured on that sign: origin = lower left, width along forward (the viewer's right), height along
@@ -178,28 +179,62 @@ Solo.tickFns.append(SoloSwapCounterTick)
 		// would stand there showing its old picture
 		::SoloStatsPlace <- { spot = spot, facing = facing }
 	}
-	local prop = Entities.FindByName(null, "solo_stats_prop")
-	if (prop == null) {
-		prop = Entities.CreateByClassname("prop_portal_stats_display")
-		prop.__KeyValueFromString("targetname", "solo_stats_prop")
-		// the screen hides itself unless the client has an enabled stats display: keep the entity near the players
-		// (networked), up under the ceiling, never drawn
-		local up = TraceLine(spot, spot + Vector(0, 0, 2000), null) * 2000
-		prop.SetOrigin(spot + Vector(0, 0, up > 260 ? up - 200 : 60))
-		// not EF_NODRAW (DisableDraw): that stops it (and the screen parented to it) from being sent to the client
-		prop.__KeyValueFromString("rendermode", "10")
-		prop.__KeyValueFromString("renderamt", "0")
-	}
+	SoloStatsProp(spot)
 	SoloStatsUpdate(map)
 	return true
+}
+::SoloStatsProp <- function(spot) {
+	local prop = Entities.FindByName(null, "solo_stats_prop")
+	if (prop != null) return prop
+	prop = Entities.CreateByClassname("prop_portal_stats_display")
+	prop.__KeyValueFromString("targetname", "solo_stats_prop")
+	// the screen hides itself unless the client has an enabled stats display: keep the entity near the players
+	// (networked), up under the ceiling, never drawn
+	local up = TraceLine(spot, spot + Vector(0, 0, 2000), null) * 2000
+	prop.SetOrigin(spot + Vector(0, 0, up > 260 ? up - 200 : 60))
+	// not EF_NODRAW (DisableDraw): that stops it (and the screen parented to it) from being sent to the client
+	prop.__KeyValueFromString("rendermode", "10")
+	prop.__KeyValueFromString("renderamt", "0")
+	return prop
 }
 // the numbers: the plugin writes the layout with them (solo_statsres -> SoloStatsResDone, then the screen is switched
 // to it) and feeds the game's stats entity (solo_stats: medal, arrow, the count-up)
 ::SoloStatsUpdate <- function(map) {
+	if ((map in SOLO_STATS_SPOTS) && "sprites" in SOLO_STATS_SPOTS[map]) { SoloStatsSpritesSet(map); return }
 	local prop = Entities.FindByName(null, "solo_stats_prop"), lim = SoloMedalLimits(map)
 	local m = SoloMedalFor(map, ::SoloSwapCount)
 	SoloServerCmd(format("cmd1 solo_statsres 0 %d %d %d %d %d", m == null ? 0 : m, ::SoloSwapCount, lim[0], lim[1], lim[2]))
 	if (prop != null) SoloServerCmd(format("cmd1 solo_stats %d 1 %d %d %d %d", prop.entindex(), ::SoloSwapCount, lim[2], lim[1], lim[0]))
+}
+// Calibration (no vgui_screen at all on the map, and script-made screens / sprites are never drawn - they are not
+// spawned): one of the map's own sprites (an arrival tube light, done with by then) is taken and given the panel
+// picture for the swap count (tools/calibsign.py: calib_sign_<n>, the medal drawn in). The plugin precaches those
+// pictures when the map loads.
+::SoloStatsSprites <- function(spot, facing, map) {
+	local sp = SOLO_STATS_SPOTS[map]
+	if (!("SoloCalibSprite" in getroottable()) || ::SoloCalibSprite == null) {
+		local g = Entities.FindByName(null, sp.sprites)
+		if (g == null) { SoloLog("stats sprite: no " + sp.sprites); return false }
+		g.__KeyValueFromString("targetname", "solo_stats_sprite")   // (the map's inputs miss it now)
+		::SoloCalibSprite <- g
+	}
+	local g = ::SoloCalibSprite, u = SoloNorm(SoloFlat(facing))
+	g.SetOrigin(spot); g.SetAngles(0, atan2(u.y, u.x) * 180 / PI + sp.yawOffset, 0)
+	g.__KeyValueFromString("rendermode", "2")
+	g.__KeyValueFromString("framerate", "0")
+	EntFireByHandle(g, "SetScale", "0.11719", 0, null, null)
+	EntFireByHandle(g, "Color", "255 255 255", 0, null, null)
+	EntFireByHandle(g, "Alpha", "255", 0, null, null)
+	// switched on while it still has its own (stock) picture: switching on reads the frame count, and a one-frame
+	// picture there made the game hang (the frame wrap loop)
+	EntFireByHandle(g, "ShowSprite", "", 0, null, null)
+	SoloLater(0.2, function() : (map) { SoloStatsSpritesSet(map) })
+	SoloLog("stats sprite: at " + SoloVecStr(spot))
+	return true
+}
+::SoloStatsSpritesSet <- function(map) {
+	if (!("SoloCalibSprite" in getroottable()) || ::SoloCalibSprite == null || !::SoloCalibSprite.IsValid()) return
+	::SoloCalibSprite.SetModel("vgui/solo/calib_sign_" + (::SoloSwapCount > 20 ? 21 : ::SoloSwapCount) + ".vmt")
 }
 ::SoloStatsResDone <- function(which, ok) {
 	if (!ok) { SoloLog("stats screen: layout write FAILED"); return }
@@ -261,6 +296,11 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	// (taken at +1.1 s, once the first radar film is on the big screen - earlier, it showed black for a moment)
 	mp_coop_teambts = { spot = Vector(1342, -3236, 5700), facing = Vector(-0.998, -0.07, 0), borrow = "insert_disk_movie",
 		trigger = "disk_loaded_relay", delay = 1.1 }
+	// calibration: the last room (the two disassembly stations, past the exit door): between the two stations' fronts,
+	// facing the door (further back, the gap between the stations is narrower than the sign and hides its sides); up
+	// once a player comes in through the door
+	mp_coop_start = { spot = Vector(-9784, 4200, 150), facing = Vector(0, -1, 0), near = 260, room = Vector(-9784, 3980, 100),
+		sprites = "spr_bot_tube", yawOffset = 180 }
 }
 ::SoloStatsTriggerFired <- function() {
 	SoloLog("stats screen: level end trigger")
@@ -273,7 +313,7 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	if (!Solo.ready || t < SoloStatsState.t) return
 	SoloStatsState.t = t + 0.5
 	local map = GetMapName()
-	if (map == "mp_coop_start" || SoloBranchLevel(map) == null || !(map in SOLO_MEDAL_GOLD)) return
+	if ((map != "mp_coop_start" && SoloBranchLevel(map) == null) || !(map in SOLO_MEDAL_GOLD)) return
 	if (SoloStatsState.shown) {
 		// keep the sign sent to the client from anywhere (it drops out at some distances otherwise)
 		if ("SoloStatsScreen" in getroottable() && ::SoloStatsScreen != null && ::SoloStatsScreen.IsValid()) {
@@ -312,10 +352,15 @@ Solo.tickFns.append(SoloSwapCounterTick)
 				} else SoloLog("stats screen: trigger " + sp.trigger + " not found")
 			}
 			near = SoloStatsState.fired
-		} else foreach (p in [Solo.human, Solo.bot]) if (SoloFlat(p.GetOrigin() - sp.spot).Length() < sp.near && fabs(p.GetOrigin().z - sp.spot.z) < 200) near = true
+		} else {
+			local at = "room" in sp ? sp.room : sp.spot
+			foreach (p in [Solo.human, Solo.bot]) if (SoloFlat(p.GetOrigin() - at).Length() < sp.near && fabs(p.GetOrigin().z - at.z) < 200) near = true
+		}
 		if (!near) return
-		if (SoloStatsShow(sp.spot, sp.facing, map)) { SoloStatsState.shown = true; SoloStatsState.swaps = ::SoloSwapCount }
-		else SoloStatsState.t = t + 100000.0
+		if (sp.spot == null && "place" in sp) sp.spot = sp.place()
+		local ok = SoloStatsShow(sp.spot, sp.facing, map)
+		if (ok == true) { SoloStatsState.shown = true; SoloStatsState.swaps = ::SoloSwapCount }
+		else if (ok == false) SoloStatsState.t = t + 100000.0
 		return
 	}
 	if (SoloStatsState.room == null) { SoloStatsState.room = SoloStatsRoom(); if (SoloStatsState.room == null) { SoloStatsState.t = t + 5.0; return } }

@@ -11,6 +11,13 @@
 // While the human plays the wrong colour: on-screen hint to swap with H.
 
 ::SoloCalib <- { need = 0, hooked = false, gunRoom = false, taken = {} }   // need: 0 none, 1 blue, 2 orange
+// places where the course can only go on as one colour: while the human stands there as the other one, the swap hint
+// is up (centre, radius, the colour that has to play there)
+::SOLO_CALIB_SWAP_ZONES <- [
+	// the room after the two-button room: P-body is stuck in the glass corridor upstairs, Atlas has to go on below
+	// (F8 report from the player, 2026-11-21: P-body at -10126 -364 140, Atlas at -9789 -996 8)
+	{ centre = Vector(-10126, -364, 140), radius = 220.0, want = "blue" }
+]
 
 ::SoloCalibNeed <- function(n) {
 	SoloCalib.need = n
@@ -61,6 +68,26 @@
 	SoloLog("gun room: " + color + " gun picked up")
 	if ("blue" in SoloCalib.taken && "orange" in SoloCalib.taken) SoloCalibGunRoom(0)
 }
+// Tutorial in the bot's room, one step after the other: fire its gun (portal place ping) -> once a portal is open in
+// that room, send the bot through (portal enter ping) -> once it has gone through one, walk it (move ping) to its gun.
+// Guns: orange at x -10215, blue at x -9808 (the rooms split at x -10011).
+::SoloCalib.gunStep <- 0
+::SoloCalib.botLast <- null
+::SoloCalibGunStep <- function() {
+	local botWest = SoloPlayerColor(Solo.bot) == "orange"
+	if (SoloCalib.gunStep == 0) {
+		local e = null
+		while ((e = Entities.FindByClassname(e, "prop_portal")) != null) {
+			local o = e.GetOrigin()
+			if ((o.x < -10011) == botWest && o.y > -4900 && o.y < -2900 && fabs(o.x + 10011) < 700) { SoloCalib.gunStep = 1; SoloLog("gun room: a portal is open in the bot's room"); break }
+		}
+	}
+	local b = Solo.bot.GetOrigin()
+	if (SoloCalib.gunStep == 1 && SoloCalib.botLast != null && (b - SoloCalib.botLast).Length() > 96) { SoloCalib.gunStep = 2; SoloLog("gun room: the bot went through a portal") }
+	SoloCalib.botLast = b
+	return ["gun", "enter_ping", "walk_ping"][SoloCalib.gunStep]
+}
+
 // normal ping ("look") -> the human's colour's gun, portal-place ping -> the bot's colour's gun
 ::SoloCalibGunPing <- function(sig) {
 	local mine = SoloPlayerColor(Solo.human), other = mine == "blue" ? "orange" : "blue", color = null
@@ -85,8 +112,8 @@
 		e.__KeyValueFromString("targetname", name)
 		e.__KeyValueFromString("hint_caption", caption)
 		e.__KeyValueFromString("hint_activator_caption", caption)
-		e.__KeyValueFromString("hint_binding", binding)
-		e.__KeyValueFromString("hint_icon_onscreen", "use_binding")
+		if (binding != null) e.__KeyValueFromString("hint_binding", binding)
+		e.__KeyValueFromString("hint_icon_onscreen", binding != null ? "use_binding" : "icon_tip")
 		e.__KeyValueFromString("hint_icon_offscreen", "icon_tip")
 		e.__KeyValueFromString("hint_color", "255 255 255")
 		e.__KeyValueFromString("hint_static", "1")
@@ -101,14 +128,70 @@
 	if (e != null) EntFireByHandle(e, "EndHint", "", 0, Solo.human, Solo.human)
 }
 
-::SoloCalib.shown <- ""   // which hint is up: "", "swap", "gun"
+// hint name -> [caption, key binding (null: a plain tip)]
+::SOLO_CALIB_HINTS <- {
+	swap = ["캐릭터 스왑", "solo_swap"]
+	gun = ["포탈 배치 핑: 봇 방의 포탈건이 쏩니다", "+mouse_menu"]
+	stand_ping = ["버튼 보고 서 있기 핑: 버튼 위에 서 있기", "+mouse_menu"]
+	press_ping = ["버튼 보고 누르기 핑: 버튼 누르기", "+mouse_menu"]
+	pickup_ping = ["큐브 보고 집기 핑: 큐브 집기", "+mouse_menu"]
+	enter_ping = ["포탈 보고 들어가기 핑: 포탈 들어가기", "+mouse_menu"]
+	walk_ping = ["바닥 보고 걷기 핑: 그곳으로 걸어가기", "+mouse_menu"]
+	place_ping = ["버튼 보고 누르기 핑: 버튼 위에 큐브 놓기", "+mouse_menu"]
+}
+::SoloCalib.shown <- ""   // which hint is up ("" none, else a key of SOLO_CALIB_HINTS)
 ::SoloCalibShow <- function(which) {
 	if (SoloCalib.shown == which) return
-	if (SoloCalib.shown == "swap") SoloHintEnd("solo_hint_swap")
-	if (SoloCalib.shown == "gun") SoloHintEnd("solo_hint_gun")
+	if (SoloCalib.shown != "") SoloHintEnd("solo_hint_" + SoloCalib.shown)
 	SoloCalib.shown = which
-	if (which == "swap") SoloHint("solo_hint_swap", "캐릭터 스왑", "solo_swap")
-	if (which == "gun") SoloHint("solo_hint_gun", "포탈 배치 핑: 봇 방의 포탈건이 쏩니다", "+mouse_menu")
+	if (which != "") SoloHint("solo_hint_" + which, SOLO_CALIB_HINTS[which][0], SOLO_CALIB_HINTS[which][1])
+}
+
+// ---- tutorial hints for the bot's part in two rooms
+// Two-button rooms: in room 1 (y -2300..-1500) Atlas stands on the button in the glass cell (it opens P-body's door,
+// orange_door_2), in room 2 (y -1500..-900) P-body stands on its button (it opens Atlas's door, blue_door_2).
+// The human sees "ping the bot onto the button" when the bot has to stand (nothing when it is their own turn).
+::SOLO_CALIB_STAND <- [
+	{ btn = Vector(-10136, -2008, 144), stander = "blue", walker = "orange", yMin = -2350, yMax = -1500 },
+	{ btn = Vector(-10136, -1144, 144), stander = "orange", walker = "blue", yMin = -1500, yMax = -900 }
+]
+// Cube room (y 40..900, one lane each, split at x -10008): the pedestal button drops the lane's cube, which goes on the
+// lane's cube button. Hints walk the human through the bot's lane: press -> pick up the cube -> put it on the button.
+::SOLO_CALIB_CUBE_LANES <- [
+	{ west = true, press = Vector(-10136, 420, 144), cube = "cube_dropper_1-cube_dropper_box", btn = Vector(-10136, 520, 142) },
+	{ west = false, press = Vector(-9880, 420, 144), cube = "cube_dropper_2-cube_dropper_box", btn = Vector(-9880, 520, 142) }
+]
+::SoloOnSpot <- function(p, at, r) {
+	local o = p.GetOrigin()
+	return fabs(o.z - at.z) < 40 && (Vector(o.x, o.y, 0) - Vector(at.x, at.y, 0)).Length() < r
+}
+::SoloCalibTutorial <- function() {
+	local me = SoloPlayerColor(Solo.human), h = Solo.human.GetOrigin(), b = Solo.bot.GetOrigin()
+	local of = function(c) { return SoloPlayerColor(Solo.human) == c ? Solo.human : Solo.bot }
+	// two-button rooms: the walker is still in the room and nobody stands on the button yet
+	foreach (r in SOLO_CALIB_STAND) {
+		local w = of(r.walker).GetOrigin()
+		if (w.y < r.yMin || w.y > r.yMax || h.y < -2350 || h.y > -900) continue
+		if (SoloOnSpot(Solo.human, r.btn, 40) || SoloOnSpot(Solo.bot, r.btn, 40)) return ""
+		return me == r.stander ? "" : "stand_ping"
+	}
+	// cube room: the bot's lane
+	// (the human alone in the room is enough: the bot's lane is the other one, wherever the bot is yet)
+	if (h.y > 40 && h.y < 900 && fabs(h.x + 10008) < 400) {
+		foreach (l in SOLO_CALIB_CUBE_LANES) {
+			if ((h.x < -10008) == l.west) continue
+			// the lowest cube of that name: once one drops, the dropper makes the next (same name) up in the dropper
+			local cube = null, e = null
+			while ((e = Entities.FindByName(e, l.cube)) != null) if (cube == null || e.GetOrigin().z < cube.GetOrigin().z) cube = e
+			// waiting in the dropper (it sits at about z 350, the room floor is at 142)
+			if (cube == null || (cube.GetOrigin().z > l.btn.z + 120 && !SoloHolding(cube))) return "press_ping"
+			if (SoloHolding(cube)) return "place_ping"
+			local c = cube.GetOrigin()
+			if ((Vector(c.x, c.y, 0) - Vector(l.btn.x, l.btn.y, 0)).Length() < 40 && fabs(c.z - l.btn.z) < 40) return ""   // done
+			return "pickup_ping"
+		}
+	}
+	return ""
 }
 
 ::SoloCalibTick <- function(t) {
@@ -118,11 +201,18 @@
 		local botGun = SoloPlayerColor(Solo.human) == "blue" ? "orange" : "blue"
 		local botTaken = botGun in SoloCalib.taken
 		::SoloSwapBlock = botTaken ? "지금은 스왑할 수 없어요 - 핑으로 내 방의 포탈건을 쏘세요" : "지금은 스왑할 수 없어요 - 포탈 배치 핑으로 봇 방의 포탈건을 쏘세요"
-		SoloCalibShow(botTaken ? "" : "gun")
+		SoloCalibShow(botTaken ? "" : SoloCalibGunStep())
 		return
 	}
 	local n = SoloCalib.need
-	if (n == 0) { SoloCalibShow(""); return }
+	if (n == 0) {
+		// rooms where only the other colour can go on (a swap is forced there): the same swap hint
+		local me = SoloPlayerColor(Solo.human), o = Solo.human.GetOrigin(), z = null
+		foreach (zone in SOLO_CALIB_SWAP_ZONES)
+			if (zone.want != me && (o - zone.centre).Length() < zone.radius) { z = zone; break }
+		SoloCalibShow(z != null ? "swap" : SoloCalibTutorial())
+		return
+	}
 	local want = n == 2 ? "orange" : "blue", me = SoloPlayerColor(Solo.human)
 	if (want != me) { ::SoloSwapBlock = null; SoloCalibShow("swap"); return }
 	SoloCalibShow("")

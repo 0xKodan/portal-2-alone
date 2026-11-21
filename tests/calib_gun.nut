@@ -54,6 +54,14 @@
 			}
 			SoloTest(true, G.cmd == "look" ? "calib_gun_normal_ping_fires_own_gun" : "calib_gun_portal_ping_fires_bot_gun", G.color + " gun -> " + SoloVecStr(G.cur))
 			if (G.cmd == "look") { G.stage = 3; break }
+			// tutorial: a portal is open in the bot's room -> "portal enter" hint; the bot goes through one -> "walk" hint
+			if (!("tut" in G)) {
+				G.tut <- 1
+				SoloTest(SoloCalib.shown == "enter_ping", "calib_gun_tut_enter", "shown '" + SoloCalib.shown + "' step " + SoloCalib.gunStep)
+				Solo.bot.SetOrigin(Solo.bot.GetOrigin() + Vector(0, 200, 0))   // (as if through a portal)
+				G.until = t + 1.0; break
+			}
+			SoloTest(SoloCalib.shown == "walk_ping", "calib_gun_tut_walk", "shown '" + SoloCalib.shown + "' step " + SoloCalib.gunStep)
 			SoloCalibGunTaken(G.color)   // the bot takes its gun first: the human's gun must still fire on a normal ping
 			G.color = SoloPlayerColor(Solo.human); G.cmd = "look"; G.di = 0; G.cur = null
 			break

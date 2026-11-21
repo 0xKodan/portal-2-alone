@@ -1,0 +1,6 @@
+Sprite
+{
+	$basetexture "vgui/solo/calib_sign_1"
+	$spriteorientation "oriented"
+	$spriteorigin "[ 0.50 0.50 ]"
+}
