@@ -42,6 +42,8 @@ Copy-Item -Recurse (Join-Path $src 'materials\vgui\solo') (Join-Path $ModDir 'ma
 # menu overrides must be inside a VPK (any VPK beats loose files): update/pak02_dir.vpk, built by tools/makevpk.py
 try { Copy-Item (Join-Path $src 'pak02_dir.vpk') (Join-Path $ModDir 'pak02_dir.vpk') -ErrorAction Stop }
 catch { Write-Warning "pak02_dir.vpk is in use (game running?) - not updated" }
+New-Item -ItemType Directory -Force (Join-Path $ModDir 'resource') | Out-Null
+Copy-Item -Recurse (Join-Path $src 'resource\solo') (Join-Path $ModDir 'resource\solo')   # Pretendard (+ its licence)
 New-Item -ItemType Directory -Force (Join-Path $ModDir 'addons') | Out-Null
 Copy-Item (Join-Path $src 'addons\solo_radial.vdf') (Join-Path $ModDir 'addons\solo_radial.vdf')   # plugin loads at startup (menu button)
 $dll = Join-Path $src $PluginRel
