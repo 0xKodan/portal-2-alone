@@ -187,6 +187,12 @@ Scheme
 	//////////////////////// FONTS /////////////////////////////
 	//
 	// describes all the fonts
+	// solo co-op: Pretendard ships with the mod (loose, resource/solo/ - the font file has to be a real file on disk)
+	CustomFontFiles
+	{
+		"1"		"resource/solo/Pretendard-Regular.otf"
+	}
+
 	Fonts
 	{
 		// solo co-op: swap result screen (tools/statsscreens.py): Pretendard, one entry with no range (with a Latin range
