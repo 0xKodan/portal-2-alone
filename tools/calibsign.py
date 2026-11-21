@@ -52,8 +52,22 @@ def write_vtf_dxt5(im, path):
         f.write(hdr + bytes(80 - len(hdr)) + data)
 
 
+# The sprite's size in the world is its picture's pixels x its scale, and the scale only goes in steps of 0.25 (the
+# game sends it with 8 bits up to 64, rounded up): 0.25 is the smallest. So the size is set by the picture: the panel
+# drawn at 1024 wide is shrunk to PANEL_PX and centred on a 512 x 512 picture -> PANEL_PX / 4 units wide.
+OUT_W, OUT_H = 512, 512
+PANEL_PX = 480                        # 120 units
+
+
 def sprite_material(name, im):
-    write_vtf_dxt5(im, os.path.join(ss.MATS, name + ".vtf"))
+    from PIL import Image
+    pw = PANEL_PX
+    ph = round(pw * ss.H / ss.W)
+    panel_only = im.crop((OX, 0, OX + round(ss.W * K), TH)).resize((pw, ph), Image.LANCZOS)
+    im = Image.new("RGBA", (OUT_W, OUT_H), (0, 0, 0, 0))
+    im.alpha_composite(panel_only, ((OUT_W - pw) // 2, (OUT_H - ph) // 2))
+    # uncompressed (2 MB each, 44 MB in all): DXT5 left the medal coins' edges blocky
+    ss.write_vtf_rgba(im, os.path.join(ss.MATS, name + ".vtf"))
     vmt = ["Sprite", "{", '\t$basetexture "vgui/solo/%s"' % name, '\t$spriteorientation "oriented"',
            '\t$spriteorigin "[ 0.50 0.50 ]"', "}", ""]
     with open(os.path.join(ss.MATS, name + ".vmt"), "w", newline="") as f:
@@ -114,7 +128,7 @@ def main():
             os.remove(os.path.join(ss.MATS, f))
     for n in range(22):
         panel(n)
-    print("sprite scale %.5f" % (96 / (ss.W * K)))
+    print("panel %.0f x %.0f units at the sprite scale 0.25" % (PANEL_PX / 4, PANEL_PX / 4 * ss.H / ss.W))
 
 
 if __name__ == "__main__":
