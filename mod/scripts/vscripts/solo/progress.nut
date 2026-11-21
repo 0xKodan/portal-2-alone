@@ -222,6 +222,47 @@ Solo.tickFns.append(SoloProgressTick)
 
 // Hub course signs (vgui_screen panel_1..5): the game draws their level bars from the save file. Switch each to the
 // mod's own board for its state (mod/scripts/screens/solo_hub_b<course>_<done|L>.res, tools/hubboards.py).
+// Medals on the hub boards and level select screens: a finished level's cell carries its swap medal. The screen is a
+// template with {i} = level i's medal material, filled in by the plugin into a live slot (solo_fillres ->
+// SoloFillResDone, then the panel is switched to it). Without any medal on the course the plain screen is used.
+::SOLO_MEDAL_MATS <- ["vgui/solo/stats_medal_empty", "vgui/solo/stats_medal_bronze", "vgui/solo/stats_medal_silver", "vgui/solo/stats_medal_gold"]
+::SoloMedalString <- function(c, done) {
+	local s = ""
+	if (!("SoloMedalOfLevel" in getroottable())) return s
+	for (local l = 0; l < done; l++) s += SoloMedalOfLevel(c - 1, l)
+	return s
+}
+::SoloFillWait <- {}
+::SoloMedalFill <- function(panel, tpl, prefix, c, done) {
+	if (done < 1 || !("SoloMedalOfLevel" in getroottable())) return false
+	local any = false, vals = ""
+	for (local l = 0; l < done; l++) {
+		local m = SoloMedalOfLevel(c - 1, l)
+		if (m > 0) any = true
+		vals += " " + SOLO_MEDAL_MATS[m]
+	}
+	if (!any) return false
+	SoloFillWait[prefix] <- panel
+	SoloServerCmd("cmd1 solo_fillres " + tpl + " " + prefix + " 32" + vals)
+	// no answer (an older plugin): the plain screen for this progress
+	local plain = tpl.find("solo_hubt_") == 0 ? "solo_hub_" + tpl.slice(10) : "solo_sel_" + tpl.slice(10)
+	SoloLater(2.0, function() : (prefix, panel, plain) {
+		if (!(prefix in SoloFillWait) || SoloFillWait[prefix] != panel) return
+		delete SoloFillWait[prefix]
+		if (panel.IsValid()) panel.__KeyValueFromString("panelname", plain)
+		SoloLog("medal screen " + prefix + ": no plugin answer, " + plain)
+	})
+	return true
+}
+::SoloFillResDone <- function(prefix, slot, ok) {
+	if (!(prefix in SoloFillWait)) return
+	local panel = SoloFillWait[prefix]
+	delete SoloFillWait[prefix]
+	if (!ok || panel == null || !panel.IsValid()) { SoloLog("medal screen " + prefix + ": fill FAILED"); return }
+	panel.__KeyValueFromString("panelname", prefix + "_" + slot)
+	SoloLog("medal screen -> " + prefix + "_" + slot)
+}
+
 ::SoloHubBoards <- function() {
 	if ("SOLO_HUB_BOARDS_OFF" in getroottable() && ::SOLO_HUB_BOARDS_OFF) { SoloLog("hub boards: game originals (option)"); return }
 	local open = SoloHighestBranch()
@@ -231,6 +272,7 @@ Solo.tickFns.append(SoloProgressTick)
 		local done = 0
 		for (local l = 0; l < SOLO_BRANCH_MAPS[c - 1].len(); l++) if (SoloLevelDone(c - 1, l)) done++
 		local name = c > open ? "solo_hub_b" + c + "_L" : "solo_hub_b" + c + "_" + done
+		if (c <= open && SoloMedalFill(panel, "solo_hubt_b" + c + "_" + done, "solo_hubm_b" + c, c, done)) continue
 		panel.__KeyValueFromString("panelname", name)
 		SoloLog("hub board " + c + " -> " + name)
 	}
@@ -249,10 +291,13 @@ Solo.tickFns.append(SoloProgressTick)
 	local n = SOLO_BRANCH_MAPS[c - 1].len(), done = 0
 	while (done < n && SoloLevelDone(c - 1, done)) done++   // the finished run from level 1 (levels open in order)
 	local name = "solo_sel_b" + c + "_d" + done
-	if (!(c in SoloSelState.name) || SoloSelState.name[c] != name) {
-		SoloSelState.name[c] <- name
-		panel.__KeyValueFromString("panelname", name)
-		SoloLog("level select screen " + c + " -> " + name)
+	local key = name + ":" + SoloMedalString(c, done)
+	if (!(c in SoloSelState.name) || SoloSelState.name[c] != key) {
+		SoloSelState.name[c] <- key
+		if (!SoloMedalFill(panel, "solo_selt_b" + c + "_d" + done, "solo_selm_b" + c, c, done)) {
+			panel.__KeyValueFromString("panelname", name)
+			SoloLog("level select screen " + c + " -> " + name)
+		}
 	}
 	local sel = 1
 	try { sel = GetCoopBranchLevelIndex(c) } catch (e) {}

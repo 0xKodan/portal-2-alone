@@ -1,0 +1,411 @@
+"mp_select_screen_branch_1.res"
+{	
+	"BackgroundTop"
+	{
+		"ControlName"	"MaterialImage"
+		"fieldName"		"BackgroundTop"
+		"xpos"			"96"
+		"ypos"			"0"
+		"zpos"			"-2"
+		"wide"			"384"
+		"tall"			"96"
+		"visible"		"1"
+
+		"material"		"vgui/white"
+	}
+
+	"BackgroundNumber"
+	{
+		"ControlName"	"MaterialImage"
+		"fieldName"		"Background"
+		"xpos"			"-1"
+		"ypos"			"-1"
+		"zpos"			"-2"
+		"wide"			"98"
+		"tall"			"98"
+		"visible"		"1"
+
+		"material"		"vgui/screens/vgui_signage_blank_bg"
+	}
+	
+	"BackgroundNumber2"
+	{
+		"ControlName"	"MaterialImage"
+		"fieldName"		"Background"
+		"xpos"			"-1"
+		"ypos"			"95"
+		"zpos"			"-2"
+		"wide"			"98"
+		"tall"			"98"
+		"visible"		"1"
+
+		"material"		"vgui/screens/vgui_signage_blank_bg"
+	}
+	
+	"BackgroundNumber3"
+	{
+		"ControlName"	"MaterialImage"
+		"fieldName"		"Background"
+		"xpos"			"96"
+		"ypos"			"-1"
+		"zpos"			"-2"
+		"wide"			"392"
+		"tall"			"98"
+		"visible"		"1"
+
+		"material"		"vgui/screens/vgui_signage_blank_bg_wide"
+	}
+		
+	"LockIcon" 
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"			"LockIcon"
+		"xpos"			"-2"
+		"ypos"			"-2"
+		"wide"			"98"
+		"tall"			"98"
+		"visible"		"1"
+		"scaleImage"	"1"
+		"image"		"screens/vgui_levelselect_icon_lock"
+	}
+		
+	"SplitBarVertical"
+	{
+		"ControlName"	"MaterialImage"
+		"fieldName"		"SplitBar"
+		"xpos"			"94"
+		"ypos"			"0"
+		"zpos"			"0"
+		"wide"			"2"
+		"tall"			"96"
+		"visible"		"1"
+
+		"material"		"vgui/black"
+	}
+	
+	"SplitBarHorizontal"
+	{
+		"ControlName"	"MaterialImage"
+		"fieldName"		"SplitBar"
+		"xpos"			"0"
+		"ypos"			"94"
+		"zpos"			"0"
+		"wide"			"480"
+		"tall"			"2"
+		"visible"		"1"
+
+		"material"		"vgui/black"
+	}
+		
+	"BranchTitle"
+	{
+		"ControlName"	"Label"
+		"fieldName"		"BranchTitle"
+		"xpos"			"108"
+		"ypos"			"109"
+		"wide"			"480"
+		"tall"			"64"
+		"textcolor"		"White"
+		"autoResize"	"0"
+		"pinCorner"		"0"
+		"visible"		"1"
+		"enabled"		"1"
+		"tabPosition"	"0"
+		"labelText"		"TEMP TITLE"
+		"textAlignment"	"north-west"
+
+		"font"			"CoopHubTrackScreenFont"
+	}
+
+	"CourseNumberTitle"
+	{
+		"ControlName"	"Label"
+		"fieldName"		"CourseNumberTitle"
+		"xpos"			"10"
+		"ypos"			"104"
+		"wide"			"88"
+		"tall"			"88" [!$OSX]
+		"tall"			"110" [$OSX]
+		"textcolor"		"Black"
+		"visible"		"1"
+		"enabled"		"1"
+		"labelText"		"None"
+		"textAlignment"	"south-west"
+
+		"font"			"CoopHubTrackScreenFont_Bold"
+	}	
+
+	"Precache01"
+	{
+		"ControlName"	"ImagePanel"
+		"fieldName"		"Precache01"
+		"visible"		"0"
+		
+		"image"		"screens/vgui_levelselect_icon_both"
+	}
+	"Precache02"
+	{
+		"ControlName"	"ImagePanel"
+		"fieldName"		"Precache02"
+		"visible"		"0"
+		
+		"image"		"screens/vgui_levelselect_icon_blue_only"
+	}
+	"Precache03"
+	{
+		"ControlName"	"ImagePanel"
+		"fieldName"		"Precache03"
+		"visible"		"0"
+		
+		"image"		"screens/vgui_levelselect_icon_orange_only"
+	}
+	"Precache04"
+	{
+		"ControlName"	"ImagePanel"
+		"fieldName"		"Precache04"
+		"visible"		"0"
+		
+		"image"		"screens/vgui_levelselect_icon_unlock"
+	}
+
+	"Precache05"
+	{
+		"ControlName"	"ImagePanel"
+		"fieldName"		"Precache05"
+		"visible"		"0"
+		
+		"image"		"screens/vgui_signage_blank_bg"
+	}	
+	"Precache06"
+	{
+		"ControlName"	"ImagePanel"
+		"fieldName"		"Precache06"
+		"visible"		"0"
+		
+		"image"		"screens/vgui_signage_blank_bg_wide"
+	}
+
+	// ---- solo co-op mod overlays + medals (tools/hubboards.py) ----
+	"SoloIconBg"
+	{
+		"ControlName"	"MaterialImage"
+		"xpos"	"-1"
+		"ypos"	"-1"
+		"zpos"	"20"
+		"wide"	"96"
+		"tall"	"96"
+		"visible"	"1"
+		"material"	"vgui/screens/vgui_signage_blank_bg"
+	}
+	"SoloIcon"
+	{
+		"ControlName"	"ImagePanel"
+		"xpos"	"-2"
+		"ypos"	"-2"
+		"zpos"	"21"
+		"wide"	"98"
+		"tall"	"98"
+		"visible"	"1"
+		"scaleImage"	"1"
+		"image"	"screens/vgui_levelselect_icon_unlock"
+	}
+	"SoloBarBg"
+	{
+		"ControlName"	"MaterialImage"
+		"xpos"	"96"
+		"ypos"	"0"
+		"zpos"	"20"
+		"wide"	"384"
+		"tall"	"94"
+		"visible"	"1"
+		"material"	"vgui/white"
+	}
+	"SoloCell0T"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"104"
+		"ypos"	"8"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"36 152 214 255"
+	}
+	"SoloCell0B"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"104"
+		"ypos"	"48"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"222 137 40 255"
+	}
+	"SoloMedal0"
+	{
+		"ControlName"	"MaterialImage"
+		"xpos"	"113"
+		"ypos"	"27"
+		"zpos"	"22"
+		"wide"	"40"
+		"tall"	"40"
+		"visible"	"1"
+		"material"	"{0}"
+	}
+	"SoloCell1T"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"165"
+		"ypos"	"8"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"36 152 214 255"
+	}
+	"SoloCell1B"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"165"
+		"ypos"	"48"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"222 137 40 255"
+	}
+	"SoloMedal1"
+	{
+		"ControlName"	"MaterialImage"
+		"xpos"	"174"
+		"ypos"	"27"
+		"zpos"	"22"
+		"wide"	"40"
+		"tall"	"40"
+		"visible"	"1"
+		"material"	"{1}"
+	}
+	"SoloCell2T"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"226"
+		"ypos"	"8"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"36 152 214 255"
+	}
+	"SoloCell2B"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"226"
+		"ypos"	"48"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"222 137 40 255"
+	}
+	"SoloMedal2"
+	{
+		"ControlName"	"MaterialImage"
+		"xpos"	"235"
+		"ypos"	"27"
+		"zpos"	"22"
+		"wide"	"40"
+		"tall"	"40"
+		"visible"	"1"
+		"material"	"{2}"
+	}
+	"SoloCell3T"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"287"
+		"ypos"	"8"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"36 152 214 255"
+	}
+	"SoloCell3B"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"287"
+		"ypos"	"48"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"222 137 40 255"
+	}
+	"SoloMedal3"
+	{
+		"ControlName"	"MaterialImage"
+		"xpos"	"296"
+		"ypos"	"27"
+		"zpos"	"22"
+		"wide"	"40"
+		"tall"	"40"
+		"visible"	"1"
+		"material"	"{3}"
+	}
+	"SoloCell4T"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"348"
+		"ypos"	"8"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"70 74 78 255"
+	}
+	"SoloCell4B"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"348"
+		"ypos"	"48"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"70 74 78 255"
+	}
+	"SoloCell5T"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"409"
+		"ypos"	"8"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"70 74 78 255"
+	}
+	"SoloCell5B"
+	{
+		"ControlName"	"Panel"
+		"xpos"	"409"
+		"ypos"	"48"
+		"zpos"	"21"
+		"wide"	"58"
+		"tall"	"37"
+		"visible"	"1"
+		"paintbackground"	"1"
+		"bgcolor_override"	"70 74 78 255"
+	}
+}

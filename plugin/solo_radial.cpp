@@ -451,6 +451,63 @@ static bool WriteStatsRes(const char* which, int medal, int n, int g, int s, int
     return true;
 }
 
+// ---- generic screen layout fill (hub boards / level select with medals) ----
+//   solo_fillres <template> <outprefix> <slots> <v0> <v1> ...
+// reads update\scripts\screens\<template>.res, replaces {0} {1} ... with the values, writes <outprefix>_<slot>.res
+// (slot counts per prefix for the whole session: the game keeps a .res it has read) -> script SoloFillResDone("<prefix>", slot, ok)
+static bool SafeName(const char* s, bool slash) {
+    if (!s || !*s || strlen(s) > 96) return false;
+    for (const char* c = s; *c; c++)
+        if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_' || (slash && *c == '/'))) return false;
+    return true;
+}
+static int FillSlot(const char* prefix, int slots) {
+    static char names[32][100]; static int counts[32]; static int used = 0;
+    for (int i = 0; i < used; i++) if (strcmp(names[i], prefix) == 0) { counts[i] = (counts[i] + 1) % slots; return counts[i]; }
+    if (used >= 32) return 0;
+    strncpy_s(names[used], sizeof(names[used]), prefix, _TRUNCATE); counts[used] = 0;
+    return counts[used++];
+}
+static bool FillRes(const CCommand& args, int* slotOut) {
+    *slotOut = -1;
+    const char* tplName = args.argv[1]; const char* prefix = args.argv[2];
+    int slots = atoi(args.argv[3]);
+    if (!SafeName(tplName, false) || !SafeName(prefix, false) || slots < 1 || slots > 256) return false;
+    int nv = args.argc - 4;
+    for (int i = 0; i < nv; i++) if (!SafeName(args.argv[4 + i], true)) return false;
+    char dll[MAX_PATH] = {0};
+    HMODULE self = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCSTR>(&FillRes), &self);
+    GetModuleFileNameA(self, dll, MAX_PATH);
+    for (int up = 0; up < 2; up++) { char* p = strrchr(dll, '\\'); if (p) *p = 0; }
+    char tpl[MAX_PATH + 160], out[MAX_PATH + 160];
+    _snprintf_s(tpl, sizeof(tpl), _TRUNCATE, "%s\\scripts\\screens\\%s.res", dll, tplName);
+    FILE* f = nullptr;
+    if (fopen_s(&f, tpl, "rb") != 0 || !f) { Log("fillres: template missing"); return false; }
+    static char src[64 * 1024], dst[96 * 1024];
+    size_t len = fread(src, 1, sizeof(src) - 1, f); fclose(f); src[len] = 0;
+    size_t o = 0;
+    for (size_t i = 0; i < len && o < sizeof(dst) - 128; ) {
+        if (src[i] == '{' && i + 1 < len && src[i + 1] >= '0' && src[i + 1] <= '9') {
+            size_t j = i + 1; int k = 0;
+            while (j < len && src[j] >= '0' && src[j] <= '9') k = k * 10 + (src[j++] - '0');
+            if (j < len && src[j] == '}' && k < nv) {
+                o += _snprintf_s(dst + o, sizeof(dst) - o, _TRUNCATE, "%s", args.argv[4 + k]);
+                i = j + 1;
+                continue;
+            }
+        }
+        dst[o++] = src[i++];
+    }
+    int slot = FillSlot(prefix, slots);
+    _snprintf_s(out, sizeof(out), _TRUNCATE, "%s\\scripts\\screens\\%s_%d.res", dll, prefix, slot);
+    if (fopen_s(&f, out, "wb") != 0 || !f) { Log("fillres: write failed"); return false; }
+    fwrite(dst, 1, o, f); fclose(f);
+    *slotOut = slot;
+    return true;
+}
+
 class SoloRadialPlugin {
 public:
     // 0
@@ -487,6 +544,15 @@ public:
             bool ok = SetFirer(p, nw, od);
             char line[128];
             _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloSetFirerDone\" in getroottable()) SoloSetFirerDone(%d, %d)\n", p, ok ? 1 : 0);
+            ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_fillres") == 0 && args.argc >= 4) {
+            int slot = -1;
+            bool ok = FillRes(args, &slot);
+            char line[200];
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloFillResDone\" in getroottable()) SoloFillResDone(\"%s\", %d, %d)\n",
+                SafeName(args.argv[2], false) ? args.argv[2] : "", slot, ok ? 1 : 0);
             ServerCommand(line);
             return PLUGIN_STOP;
         }

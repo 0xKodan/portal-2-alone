@@ -19,6 +19,7 @@ GAME = r"C:\Program Files (x86)\Steam\steamapps\common\Portal 2"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(REPO, "mod", "scripts")
 LEVELS = [6, 8, 8, 9, 8]          # chambers per course 1..5
+MEDAL_SLOTS = 32                  # live medal screens per course and kind
 BLUE, ORANGE, EMPTY = "36 152 214 255", "222 137 40 255", "70 74 78 255"
 
 
@@ -46,7 +47,7 @@ def block(name, body):
     return '\t"%s"\n\t{\n%s\t}\n' % (name, "".join('\t\t"%s"\t"%s"\n' % kv for kv in body))
 
 
-def overlays(course, done):
+def overlays(course, done, medals=False):
     """done = None: course locked; else number of finished chambers"""
     n = LEVELS[course - 1]
     parts = []
@@ -73,6 +74,11 @@ def overlays(course, done):
                                                                 ("zpos", "21"), ("wide", str(w)), ("tall", str(hh)),
                                                                 ("visible", "1"), ("paintbackground", "1"),
                                                                 ("bgcolor_override", col)]))
+            if medals and i < done:   # the level's swap medal on the cell ({i}: filled in by the plugin)
+                m = min(w - 4, 40)
+                parts.append(block("SoloMedal%d" % i, [("ControlName", "MaterialImage"), ("xpos", str(x + (w - m) // 2)),
+                                                       ("ypos", str(y0 + (y1 - y0 - m) // 2)), ("zpos", "22"), ("wide", str(m)),
+                                                       ("tall", str(m)), ("visible", "1"), ("material", "{%d}" % i)]))
     return "".join(parts)
 
 
@@ -85,7 +91,7 @@ SEL_CURRENT, SEL_LOCKED = "158 162 165 255", "72 75 78 255"
 LOCK_TINT = "150 150 150 255"   # darkens the lock image
 
 
-def sel_overlays(course, done):
+def sel_overlays(course, done, medals=False):
     """Per progress state, not per selection: the game keeps drawing the selection marker (black line above / block
     below the selected level, sliding between levels) and the number. The mod covers the game's cells and state icon
     with cut-outs of the screen's own background and draws the cells: finished blue/orange, the current level (first
@@ -115,6 +121,11 @@ def sel_overlays(course, done):
             parts.append(block("SoloCell%d%s" % (i, half), [("ControlName", "Panel"), ("xpos", str(x)), ("ypos", str(y)), ("zpos", "21"),
                                                             ("wide", str(w)), ("tall", "38"), ("visible", "1"),
                                                             ("paintbackground", "1"), ("bgcolor_override", col)]))
+            if medals and i < done and half == "T":   # the level's swap medal over both halves ({i}: by the plugin)
+                m = 62
+                parts.append(block("SoloMedal%d" % i, [("ControlName", "MaterialImage"), ("xpos", str(x + (w - m) // 2)),
+                                                       ("ypos", str(421 - m // 2)), ("zpos", "23"), ("wide", str(m)),
+                                                       ("tall", str(m)), ("visible", "1"), ("material", "{%d}" % i)]))
             if lock:
                 parts.append(block("SoloLock%d%s" % (i, half), [("ControlName", "ImagePanel"), ("xpos", str(x + w // 2 - 15)),
                                                                 ("ypos", str(y + 4)), ("zpos", "22"), ("wide", "30"), ("tall", "30"),
@@ -229,6 +240,26 @@ def main():
         with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:
             f.write(res)
         entries.append(entry(nm, "mp_select_screen_branch_%d" % c, 854, 534))
+    # medal versions: templates (not registered; {i} = level i's medal material) the plugin fills in and writes as the
+    # live screens solo_hubm_b<c>_<slot> / solo_selm_b<c>_<slot> (the game keeps a .res it has read: a new slot each time)
+    for f in os.listdir(os.path.join(OUT, "screens")):
+        if f.startswith(("solo_hubm_", "solo_selm_", "solo_hubt_", "solo_selt_")):
+            os.remove(os.path.join(OUT, "screens", f))
+    for c in range(1, 6):
+        n = LEVELS[c - 1]
+        hub = vpk_file("scripts/screens/mp_hub_screen_branch_%d.res" % c).rstrip()[:-1].rstrip()
+        sel = vpk_file("scripts/screens/mp_select_screen_branch_%d.res" % c).rstrip()[:-1].rstrip()
+        for d in range(1, n + 1):
+            for nm, base, body in (("solo_hubt_b%d_%d" % (c, d), hub, overlays(c, d, True)),
+                                   ("solo_selt_b%d_d%d" % (c, d), sel, sel_overlays(c, d, True))):
+                with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:
+                    f.write(base + NL + NL + TB + "// ---- solo co-op mod overlays + medals (tools/hubboards.py) ----" + NL + body + "}" + NL)
+        for k in range(MEDAL_SLOTS):
+            for nm, base, body, typ, w, h in (("solo_hubm_b%d_%d" % (c, k), hub, overlays(c, 0), "mp_hub_screen_branch_%d" % c, 480, 192),
+                                              ("solo_selm_b%d_%d" % (c, k), sel, sel_overlays(c, 0), "mp_select_screen_branch_%d" % c, 854, 534)):
+                with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:
+                    f.write(base + NL + NL + TB + "// ---- live slot, written by the plugin (solo_fillres) ----" + NL + body + "}" + NL)
+                entries.append(entry(nm, typ, w, h))
     for both in (True, False):
         nm = "solo_selicon_" + ("both" if both else "none")
         with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:

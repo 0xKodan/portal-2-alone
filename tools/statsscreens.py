@@ -185,6 +185,8 @@ def textures():
     coin("stats_medal_silver", (160, 166, 174), (110, 116, 124), (62, 68, 76))
     coin("stats_medal_bronze", (166, 100, 54), (118, 66, 30), (70, 36, 12))
     coin("stats_medal_none", (70, 74, 80), (100, 106, 114), (54, 58, 64), struck=True)
+    # nothing (a finished level without a medal, on the hub screens)
+    material("stats_medal_empty", Image.new("RGBA", (16, 16), (0, 0, 0, 0)), True)
     # footer stripes: four slanted bars
     im = Image.new("RGBA", (144 * S, 44 * S), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
