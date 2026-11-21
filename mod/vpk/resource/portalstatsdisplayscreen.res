@@ -189,18 +189,11 @@ Scheme
 	// describes all the fonts
 	Fonts
 	{
-		// solo co-op: swap result screen (tools/statsscreens.py): Pretendard (installed on this PC)
+		// solo co-op: swap result screen (tools/statsscreens.py): Pretendard, one entry with no range (with a Latin range
+		// on the first entry the Hangul fell through to the game's own Korean font)
 		"SoloStatsTitle"
 		{
 			"1"
-			{
-				"name"		"Pretendard"
-				"tall"		"60"
-				"weight"	"700"
-				"antialias" "1"
-				"range"		"0x0000 0x017F"
-			}
-			"2"
 			{
 				"name"		"Pretendard"
 				"tall"		"60"
@@ -216,27 +209,11 @@ Scheme
 				"tall"		"128"
 				"weight"	"600"
 				"antialias" "1"
-				"range"		"0x0000 0x017F"
-			}
-			"2"
-			{
-				"name"		"Pretendard"
-				"tall"		"128"
-				"weight"	"600"
-				"antialias" "1"
 			}
 		}
 		"SoloStatsRow"
 		{
 			"1"
-			{
-				"name"		"Pretendard"
-				"tall"		"68"
-				"weight"	"600"
-				"antialias" "1"
-				"range"		"0x0000 0x017F"
-			}
-			"2"
 			{
 				"name"		"Pretendard"
 				"tall"		"68"
@@ -252,14 +229,6 @@ Scheme
 				"tall"		"30"
 				"weight"	"600"
 				"antialias" "1"
-				"range"		"0x0000 0x017F"
-			}
-			"2"
-			{
-				"name"		"Pretendard"
-				"tall"		"30"
-				"weight"	"600"
-				"antialias" "1"
 			}
 		}
 		"SoloStatsLabel"
@@ -270,27 +239,11 @@ Scheme
 				"tall"		"32"
 				"weight"	"700"
 				"antialias" "1"
-				"range"		"0x0000 0x017F"
-			}
-			"2"
-			{
-				"name"		"Pretendard"
-				"tall"		"32"
-				"weight"	"700"
-				"antialias" "1"
 			}
 		}
 		"SoloStatsTiny"
 		{
 			"1"
-			{
-				"name"		"Pretendard"
-				"tall"		"22"
-				"weight"	"500"
-				"antialias" "1"
-				"range"		"0x0000 0x017F"
-			}
-			"2"
 			{
 				"name"		"Pretendard"
 				"tall"		"22"
