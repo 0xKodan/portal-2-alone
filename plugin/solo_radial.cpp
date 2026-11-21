@@ -93,6 +93,31 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
     g_origPostMessage(self, target, kv, from, delay);
 }
 
+// Korean (an "Asian" language to vgui): a scheme font that is not on vguimatsurface's short list of Asian-capable
+// fonts gets only Latin-1 from itself and everything else from the fallback (Tahoma -> Windows' Korean font, wide
+// spaced). The list is { "Marlett", NULL } (RVA 0x1364E4, read by the inlined stricmp loop at RVA 0x13F82): its one
+// entry is pointed at "Pretendard" so the result screen's Hangul is drawn in Pretendard too. (Marlett, a symbol font
+// whose glyphs are all in the Latin range, loses nothing.)
+static const char kPretendard[] = "Pretendard";
+static void PatchAsianFontList() {
+    HMODULE ms = GetModuleHandleA("vguimatsurface.dll");
+    if (!ms) { Log("font list: vguimatsurface.dll not loaded"); return; }
+    unsigned char* base = reinterpret_cast<unsigned char*>(ms);
+    const char** slot = reinterpret_cast<const char**>(base + 0x1364E4);
+    unsigned char* code = base + 0x13F83;   // "cmp [list], esi" (39 35 <list>): the 35 and the address
+    // the loop reads the list through an absolute address: check that it is this slot and that it holds "Marlett"
+    if (code[0] != 0x35 || *reinterpret_cast<const char***>(code + 1) != slot || IsBadReadPtr(*slot, 8) ||
+        strcmp(*slot, "Marlett") != 0) {
+        if (*slot != kPretendard) Log("font list: unexpected bytes - Hangul stays on the fallback font");
+        return;
+    }
+    DWORD old;
+    if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old)) { Log("font list: VirtualProtect failed"); return; }
+    *slot = kPretendard;
+    VirtualProtect(slot, sizeof(void*), old, &old);
+    Log("font list: Pretendard counts as an Asian-capable font");
+}
+
 static void HookMenu() {
     if (g_origPostMessage) return;
     HMODULE vg = GetModuleHandleA("vgui2.dll");
@@ -527,7 +552,7 @@ public:
         g_engine = interfaceFactory ? interfaceFactory("VEngineServer022", nullptr) : nullptr;
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
         ServerCommand("echo [SOLO-PLUGIN] servercommand ok\n");
-        if (g_engine) { HookMenu(); m_loaded = true; }
+        if (g_engine) { HookMenu(); PatchAsianFontList(); m_loaded = true; }
         return g_engine != nullptr;
     }
     virtual void Unload() { UnhookMenu(); m_loaded = false; Log("unloaded"); }                                    // 1
