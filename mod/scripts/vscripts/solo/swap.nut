@@ -9,6 +9,10 @@
 // is faded briefly so the camera jumps are not visible.
 
 ::SoloSwapped <- false
+// colour fix by portal_place (true) or by re-firing each portal from in front of it (false). portal_place keeps the
+// portal in its set but does not make the issuing player its firer: the colour (the firer's team) stayed wrong (user
+// 2026-11-20: a P-body portal showed Atlas colours). So re-firing stays the default.
+if (!("SoloSwapPlace" in getroottable())) ::SoloSwapPlace <- false
 ::SoloRefire <- { jobs = [], cur = null, until = 0.0 }
 
 ::SoloFade <- function(secs) {
@@ -50,6 +54,7 @@
 	SoloSwapGuns(a, b)
 
 	// --- guns: each now controls the group of its new identity
+	SoloGunGroup.clear()   // linkages go back to the colours below
 	SoloServerCmd("cmd1 change_portalgun_linkage_id " + SoloLinkageOf(a))
 	SoloServerCmd("cmd2 change_portalgun_linkage_id " + SoloLinkageOf(b))
 
@@ -64,14 +69,64 @@
 	}
 	SoloRefire.jobs = human
 	foreach (j in bot) SoloRefire.jobs.append(j)
-	SoloRefire.until = Time() + 0.1    // let the linkage commands run first
-	if (human.len() > 0) SoloFade(0.5)
+	// re-place them with portal_place, issued as the new owner (cmd1/cmd2) so it counts as that player's shot: no
+	// camera jumps, no fade, and it names the portal's group itself (no waiting for the linkage change to land)
+	if (::SoloSwapPlace) {
+		foreach (j in SoloRefire.jobs) {
+			local k = SoloPortal.info[j.portal], a = j.portal.GetAngles(), o = j.pos
+			SoloServerCmd(format("%s portal_place %d %d %.2f %.2f %.2f %.3f %.3f %.3f", j.shooter == Solo.human ? "cmd1" : "cmd2",
+				k.group, j.idx, o.x, o.y, o.z, a.x, a.y, a.z))
+			k.firer = j.shooter
+		}
+		SoloLog("swap: re-placed " + SoloRefire.jobs.len() + " portal(s) with portal_place")
+		SoloRefire.jobs = []
+		human = []
+	}
+	// best: have the plugin rewrite each portal's firer (solo_setfirer) - the colour follows at once, nothing moves.
+	// Portals whose firer is unknown, or when the plugin reports failure, fall back to the re-fire below.
+	if (::SoloSetFirerOK != false && !::SoloSwapPlace) {
+		local keep = []
+		foreach (j in SoloRefire.jobs) {
+			local k = SoloPortal.info[j.portal], f = k.firer
+			if (f != null && f.IsValid() && (f == Solo.human || f == Solo.bot) && f != j.shooter) {
+				SoloSetFirerWait[SoloEntIndex(j.portal)] <- j
+				SoloServerCmd(format("cmd1 solo_setfirer %d %d %d", SoloEntIndex(j.portal), SoloEntIndex(j.shooter), SoloEntIndex(f)))
+			} else keep.append(j)
+		}
+		SoloRefire.jobs = keep
+		human = []
+		foreach (j in keep) if (j.shooter == a) human.append(j)
+	}
+	// let the linkage commands land first: they travel server console -> cmd1/cmd2 -> client -> server, and 0.1 s was
+	// too short - the re-fires then moved the OTHER character's portals (Atlas's pair vanished after a swap)
+	SoloRefire.until = Time() + 0.4
+	if (human.len() > 0) SoloFade(0.8)
 
 	::SoloSwapped = !::SoloSwapped
 	SoloEyesRetarget()
 	SoloSwapCubesAfter(cubes)
 	SoloHud(::SoloSwapped ? "P-body 조종 중" : "Atlas 조종 중", 1.2)
 	SoloLog("swap -> human team " + a.GetTeam() + " model " + a.GetModelName() + ", colour re-fires: " + SoloRefire.jobs.len())
+}
+
+// plugin answer to solo_setfirer: ok -> the portal now belongs to its new owner; failed -> re-fire it after all
+::SoloSetFirerOK <- null      // null untested, true worked, false failed (re-fire only from then on)
+::SoloSetFirerWait <- {}
+::SoloSetFirerDone <- function(idx, ok) {
+	if (!(idx in SoloSetFirerWait)) return
+	local j = SoloSetFirerWait[idx]
+	delete SoloSetFirerWait[idx]
+	if (ok) {
+		::SoloSetFirerOK = true
+		if (j.portal.IsValid() && j.portal in SoloPortal.info) SoloPortal.info[j.portal].firer = j.shooter
+		SoloLog("swap: firer of " + j.portal + " set to " + j.shooter)
+		return
+	}
+	::SoloSetFirerOK = false
+	SoloLog("swap: setting the firer of " + j.portal + " failed - re-firing it")
+	SoloRefire.jobs.append(j)
+	if (SoloRefire.until < Time() + 0.1) SoloRefire.until = Time() + 0.1
+	if (j.shooter == Solo.human) SoloFade(0.8)
 }
 
 ::SoloSwapGuns <- function(a, b) {
@@ -89,6 +144,8 @@
 		if (g == null) { SoloLog("swap: gun give failed for " + to); return }
 		g.__KeyValueFromString("CanFirePortal1", "1")
 		g.__KeyValueFromString("CanFirePortal2", "1")
+		// a given gun starts with its default linkage, not the one set during the swap: set it again
+		SoloServerCmd((to == Solo.human ? "cmd1" : "cmd2") + " change_portalgun_linkage_id " + SoloLinkageOf(to))
 		SoloLog("swap: gun given to " + to)
 	})
 }

@@ -1,6 +1,7 @@
 // mp_coop_start gun pedestal room: portal-place ping -> the bot colour's pedestal gun fires there, normal ping ->
 // the human colour's gun, and swapping is blocked meanwhile. Runs the real sequence: both players are put into the
-// room (trigger_once at -10004 -4400 32), the pedestals come up 17 s later.
+// room (trigger_once at -10004 -4400 32), the pedestals come up 17 s later. The bot's gun is marked taken before the
+// normal ping (the bot may pick its gun up first).
 ::G <- { stage = 0, until = 0.0, dirs = null, di = 0, cur = null, color = "", cmd = "", hit = {} }
 ::GW <- function(t, s) { G.until = t + s; G.stage++ }
 ::GSig <- function(cmd, pos) {
@@ -45,8 +46,15 @@
 	case 2:   // fire at successive walls until a portal appears
 		if (G.cur != null && GPortalNear(G.cur) != null) {
 			G.hit[G.cmd] <- G.cur
+			// portal pings must alternate the gun's two portals (user report: "only the same colour")
+			if (G.cmd != "look" && !("p1" in G)) { G.p1 <- GPortalNear(G.cur); G.cur = null; break }
+			if (G.cmd != "look") {
+				local p2 = GPortalNear(G.cur)
+				SoloTest(p2 != G.p1, "calib_gun_portal_pings_alternate", "first " + G.p1 + " second " + p2)
+			}
 			SoloTest(true, G.cmd == "look" ? "calib_gun_normal_ping_fires_own_gun" : "calib_gun_portal_ping_fires_bot_gun", G.color + " gun -> " + SoloVecStr(G.cur))
 			if (G.cmd == "look") { G.stage = 3; break }
+			SoloCalibGunTaken(G.color)   // the bot takes its gun first: the human's gun must still fire on a normal ping
 			G.color = SoloPlayerColor(Solo.human); G.cmd = "look"; G.di = 0; G.cur = null
 			break
 		}
@@ -60,7 +68,7 @@
 	case 3:
 		SoloServerCmd("screenshot")
 		SoloCmd_Swap()
-		SoloTest(::SoloSwapBlock != null && !::SoloSwapped && SoloCalib.shown == "gun", "calib_gun_swap_blocked", "hint " + SoloCalib.shown)
+		SoloTest(::SoloSwapBlock != null && !::SoloSwapped && SoloCalib.gunRoom, "calib_gun_swap_blocked", "hint " + SoloCalib.shown)
 		G.stage = 30; break
 	case 30: SoloServerCmd("quit"); G.stage = 100; break
 	}

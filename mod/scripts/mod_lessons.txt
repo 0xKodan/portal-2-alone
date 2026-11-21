@@ -601,7 +601,7 @@
 		
 		"binding"			"+mouse_menu"
 		"onscreen_icon"		"use_binding"
-		"caption"			"#Instructor_Start_Countdown"
+		"caption"			"카운트다운 핑: 레버/버튼에 찍으면 0에 봇이 당김, 벽에 찍으면 0에 포탈 발사"
 		
 		"timeout"			"16.0"
 		

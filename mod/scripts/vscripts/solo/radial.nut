@@ -81,6 +81,14 @@
 	return null
 }
 
+// Any entity by its index
+::SoloEntAnyByIndex <- function(idx) {
+	if (idx < 0) return null
+	local e = Entities.First()
+	while (e != null) { if (SoloEntIndex(e) == idx) return e; e = Entities.Next(e) }
+	return null
+}
+
 // Open portal closest to the human's line of sight (fallback when the ping carried no entity)
 ::SoloPortalAlongAim <- function() {
 	local eye = Solo.human.EyePosition(), dir = SoloEyeDir("human")
@@ -123,6 +131,18 @@
 	}
 	switch (sig.cmd) {
 	case "move_here":
+		// "move here" on an entity (a lift platform, ...): the ping carries the entity, not a point - stand on top of it
+		if (sig.ent >= 0 && (fabs(sig.pos.x) > 65536 || fabs(sig.pos.z) > 65536)) {
+			local e = SoloEntAnyByIndex(sig.ent)
+			if (e == null) { SoloHud("가리킨 곳을 알 수 없음", 1.0); break }
+			local c = e.GetCenter(), top = e.GetOrigin().z + e.GetBoundingMaxs().z
+			local f = SoloFindFloor(c.x, c.y, top + 48, e.GetOrigin().z + e.GetBoundingMins().z - 48)
+			if (f == null) f = Vector(c.x, c.y, top)
+			SoloLog("move ping on " + e + " -> stand on it at " + SoloVecStr(f))
+			SoloBotCommandMove(f, null)
+			SoloHud("봇: 위에 올라가기", 1.0)
+			break
+		}
 		if (fabs(sig.pos.x) > 65536 || fabs(sig.pos.z) > 65536) { SoloHud("가리킨 곳을 알 수 없음", 1.0); break }
 		// "move here" on a floor button = stand on it (its centre)
 		local fbtn = SoloSigEntity(sig, SOLO_FLOOR_BUTTON_CLASSES, 48)
@@ -133,6 +153,10 @@
 			SoloHud("봇: 버튼 위에 서기", 1.0)
 			break
 		}
+		// "move here" next to an aerial faith plate = step onto it (its top is a prop: the floor search sees a hole there
+		// and the path jumped over it or stopped beside it)
+		local plate = SoloFaithPlateNear(sig.pos)
+		if (plate != null) { SoloBotOntoFaithPlate(plate); break }
 		ping = SoloPingThroughHole(ping)
 		local dest = SoloPingFloorPoint(ping)
 		SoloBotCommandMove(dest, sig.pos)
@@ -161,7 +185,18 @@
 		SoloBotPutDownHere()   // the ping is made while looking at the cube the bot carries
 		break
 	case "look":
+		// a ping on an entity (a laser catcher, ...) carries the entity instead of a point: aim at its centre
+		if (sig.ent >= 0 && (fabs(sig.pos.x) > 65536 || fabs(sig.pos.z) > 65536)) {
+			local e = SoloEntAnyByIndex(sig.ent)
+			if (e == null) { SoloHud("가리킨 곳을 알 수 없음", 1.0); break }
+			sig.pos = e.GetCenter()
+		}
+		// carrying a reflection cube: point the laser there instead of just looking
+		if (SoloIsReflectCube(SoloUse.held) && SoloHolding(SoloUse.held)) { SoloLog("look ping with a reflection cube -> aim the laser at " + SoloVecStr(sig.pos)); SoloBotAimCube(SoloUse.held, sig.pos, 0); break }
 		SoloBotFace(sig.pos)
+		break
+	case "countdown":
+		SoloBotCountdown(sig)
 		break
 	default:
 		SoloHud("아직 지원 안 하는 핑: " + sig.cmd, 1.2)

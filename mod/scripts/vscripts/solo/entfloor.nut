@@ -36,8 +36,36 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	SoloEntFloor.ents = out
 }
 
+// Light bridge (projected_wall_entity): its box was not a usable floor (the bot never walked onto bridges), so the
+// face is built from what is certain - it starts at the entity's origin, runs along its forward axis, is 64 wide
+// (32 to each side) and its walking surface is the origin plane (normal = its up axis). The length: the box's forward
+// extent when it has one, else measured by a trace along the beam to where it ends (a wall or a portal surface).
+::SoloBridgeLogged <- {}
+::SoloBridgeFace <- function(e) {
+	local f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector()
+	if (u.z < 0) u = u * -1
+	if (u.z < 0.7) return null   // a vertical bridge is a wall
+	local o = e.GetOrigin(), mins = e.GetBoundingMins(), maxs = e.GetBoundingMaxs()
+	local len = maxs.x - (mins.x < 0 ? 0 : mins.x)
+	if (len < 16) {
+		local tr = SoloTrace(o + u * 2, o + u * 2 + f * 8192, null)
+		len = (tr.pos - o).Length()
+	}
+	if (len < 16) return null
+	local c = o + f * (len * 0.5)
+	local r = fabs(f.x) * len * 0.5 + fabs(l.x) * 32, s = fabs(f.y) * len * 0.5 + fabs(l.y) * 32
+	local zr = fabs(f.z) * len * 0.5 + fabs(l.z) * 32
+	if (!(e in SoloBridgeLogged)) {
+		SoloBridgeLogged[e] <- true
+		SoloLog("light bridge " + e + " from " + SoloVecStr(o) + " dir " + SoloVecStr(f) + " len " + len + " (box " + SoloVecStr(mins) + " " + SoloVecStr(maxs) + ")")
+	}
+	return { c = c, n = u, ax = f, ex = len * 0.5, ay = l, ey = 32.0, pts = null,
+		minx = c.x - r, maxx = c.x + r, miny = c.y - s, maxy = c.y + s, zmin = c.z - zr, zmax = c.z + zr, ent = e }
+}
+
 // Top face of an entity's oriented box, if it is near-horizontal and big enough to stand on
 ::SoloEntTopFace <- function(e) {
+	if (e.GetClassname() == "projected_wall_entity") return SoloBridgeFace(e)
 	local mins = e.GetBoundingMins(), maxs = e.GetBoundingMaxs()
 	local ext = (maxs - mins) * 0.5
 	if (ext.x < 0.5 && ext.y < 0.5 && ext.z < 0.5) return null
