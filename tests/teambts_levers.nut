@@ -1,6 +1,7 @@
 // mp_coop_teambts: the two circuit breaker levers must be pulled together (logic_coop_manager coopman_turret_door1).
-// The human stands at lever 1 and gives a countdown ping; the bot (a little away) must walk to lever 2 and pull it
-// when the countdown reaches zero, the moment the human pulls lever 1.
+// The human stands at lever 1 and stacks one action (countdown ping, button ping on lever 2, countdown ping - see
+// stack.nut); the bot (a little away) must walk to lever 2 and pull it when the countdown reaches zero, the moment the
+// human pulls lever 1.
 ::TB <- { stage = 0, until = 0.0, t0 = 0.0, allTrue = false }
 ::TBOpen <- function() { TB.allTrue = true; SoloLog("TB: both levers down together") }
 ::TBStep <- function(t) {
@@ -18,14 +19,20 @@
 		Solo.bot.SetOrigin(bs); Solo.bot.SetVelocity(Vector(0, 0, 0))
 		TB.stage = 1; TB.until = t + 2.0; break
 	case 1:
-		local l1 = Entities.FindByName(null, "lever_1-push_button_knob")
+		local l1 = Entities.FindByName(null, "lever_1-push_button_knob"), l2 = Entities.FindByName(null, "lever_2-push_button_knob")
 		SoloRadialDispatch({ cmd = "countdown", ent = -1, value = 0.0, pos = l1.GetOrigin(), normal = Vector(-1, 0, 0) })
+		SoloTest(SoloStack.on, "stack_mode_on", "")
+		SoloRadialDispatch({ cmd = "button_press", ent = -1, value = 0.0, pos = l2.GetOrigin(), normal = Vector(-1, 0, 0) })
+		SoloTest(SoloStack.items.len() == 1 && SoloBot.move == null, "stack_holds_the_ping", "items " + SoloStack.items.len())
+		SoloRadialDispatch({ cmd = "countdown", ent = -1, value = 0.0, pos = l1.GetOrigin(), normal = Vector(-1, 0, 0) })
+		SoloTest(SoloStack.run != null, "stack_runs", "")
 		TB.t0 = t; TB.stage = 2; TB.until = t + 3.0; break
 	case 2:   // zero: the human pulls lever 1
 		EntFireByHandle(Entities.FindByName(null, "lever_1-push_button_knob"), "Use", "", 0, Solo.human, Solo.human)
 		SoloLog("TB: human pulls lever 1 at " + (t - TB.t0))
 		TB.stage = 3; TB.until = t + 2.5; break
 	case 3:
+		SoloTest(SoloStack.run == null && !SoloStack.on, "stack_done", "run " + SoloStack.run)
 		SoloTest(TB.allTrue, "teambts_levers_together", "both down: " + TB.allTrue + " bot " + SoloVecStr(Solo.bot.GetOrigin()))
 		SoloServerCmd("screenshot")
 		SoloServerCmdDelayed("quit", 0.5); TB.stage = 100; break
