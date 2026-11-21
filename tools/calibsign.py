@@ -16,7 +16,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import statsscreens as ss  # noqa: E402
 
 LIMITS = (2, 3, 5)                    # gold, silver, bronze (calibration)
-FONT = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts", "Pretendard-Regular.otf")
+FONTS = os.path.join(ss.ROOT, "mod", "resource", "solo")   # the Pretendard files the mod ships
+# the faces the result screen's scheme fonts use (mod/vpk/resource/portalstatsdisplayscreen.res), by font height:
+# SoloStatsTitle 60 / Label 32 Bold, Big 128 / Row 68 / Small 30 SemiBold, Tiny 22 Regular
+FACE = {60: "Bold", 32: "Bold", 128: "SemiBold", 80: "SemiBold", 68: "SemiBold", 30: "SemiBold", 22: "Regular"}
 K = 1.28                              # panel pixels -> texture pixels (640 x 400 -> 819 x 512)
 TW, TH = 1024, 512                    # panel texture (the panel centred, transparent at the sides)
 OX = (TW - round(ss.W * K)) // 2
@@ -36,7 +39,7 @@ def read_vtf(name):
 
 def font(tall):
     from PIL import ImageFont
-    return ImageFont.truetype(FONT, round(tall * 0.78 * K))
+    return ImageFont.truetype(os.path.join(FONTS, "Pretendard-%s.otf" % FACE.get(tall, "Regular")), round(tall * 0.78 * K))
 
 
 def write_vtf_dxt5(im, path):
@@ -82,7 +85,7 @@ def text(d, box, s, tall, color, align="west", bold=False):
     X, Y, Wd, Hd = OX + x * K, y * K, w * K, h * K
     px = X + (Wd - tw) / 2 - l if align == "center" else X - l
     py = Y + (Hd - th) / 2 - t
-    d.text((px, py), s, font=f, fill=rgba(color), stroke_width=1 if bold else 0, stroke_fill=rgba(color))
+    d.text((px, py), s, font=f, fill=rgba(color))
 
 
 def paste(im, src, x, y, w, h):

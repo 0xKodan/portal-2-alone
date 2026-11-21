@@ -95,27 +95,35 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
 
 // Korean (an "Asian" language to vgui): a scheme font that is not on vguimatsurface's short list of Asian-capable
 // fonts gets only Latin-1 from itself and everything else from the fallback (Tahoma -> Windows' Korean font, wide
-// spaced). The list is { "Marlett", NULL } (RVA 0x1364E4, read by the inlined stricmp loop at RVA 0x13F82): its one
-// entry is pointed at "Pretendard" so the result screen's Hangul is drawn in Pretendard too. (Marlett, a symbol font
-// whose glyphs are all in the Latin range, loses nothing.)
-static const char kPretendard[] = "Pretendard";
+// spaced). The list is { "Marlett", NULL } at RVA 0x1364E4, read by an inlined stricmp loop through four absolute
+// references (RVA 0x13F84 cmp [list],esi / 0x13F8B mov eax,list / 0x13FAB cmp [esi*4+list],0 / 0x13FB3 lea eax,
+// [esi*4+list]). They are pointed at a longer list of our own, so the result screen's Hangul is drawn in Pretendard
+// too. ("Pretendard SemiBold" is a family of its own to Windows; Pretendard Bold is "Pretendard" at weight 700.)
+static const char* g_asianFonts[] = { "Marlett", "Pretendard", "Pretendard SemiBold", nullptr };
 static void PatchAsianFontList() {
     HMODULE ms = GetModuleHandleA("vguimatsurface.dll");
     if (!ms) { Log("font list: vguimatsurface.dll not loaded"); return; }
     unsigned char* base = reinterpret_cast<unsigned char*>(ms);
-    const char** slot = reinterpret_cast<const char**>(base + 0x1364E4);
-    unsigned char* code = base + 0x13F83;   // "cmp [list], esi" (39 35 <list>): the 35 and the address
-    // the loop reads the list through an absolute address: check that it is this slot and that it holds "Marlett"
-    if (code[0] != 0x35 || *reinterpret_cast<const char***>(code + 1) != slot || IsBadReadPtr(*slot, 8) ||
-        strcmp(*slot, "Marlett") != 0) {
-        if (*slot != kPretendard) Log("font list: unexpected bytes - Hangul stays on the fallback font");
-        return;
+    const char** list = reinterpret_cast<const char**>(base + 0x1364E4);
+    static const unsigned int refs[4] = { 0x13F84, 0x13F8B, 0x13FAB, 0x13FB3 };
+    void* want = g_asianFonts;
+    int ours = 0;
+    for (unsigned int r : refs) {
+        void* v = *reinterpret_cast<void**>(base + r);
+        if (v == want) ours++;
+        else if (v != list) { Log("font list: unexpected bytes - Hangul stays on the fallback font"); return; }
     }
-    DWORD old;
-    if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old)) { Log("font list: VirtualProtect failed"); return; }
-    *slot = kPretendard;
-    VirtualProtect(slot, sizeof(void*), old, &old);
-    Log("font list: Pretendard counts as an Asian-capable font");
+    if (ours == 4) return;
+    if (IsBadReadPtr(list[0], 8) || strcmp(list[0], "Marlett") != 0) { Log("font list: unexpected list - left alone"); return; }
+    for (unsigned int r : refs) {
+        DWORD old;
+        void** at = reinterpret_cast<void**>(base + r);
+        if (!VirtualProtect(at, sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) { Log("font list: VirtualProtect failed"); return; }
+        *at = want;
+        VirtualProtect(at, sizeof(void*), old, &old);
+    }
+    FlushInstructionCache(GetCurrentProcess(), base + 0x13F80, 0x40);
+    Log("font list: Pretendard and Pretendard SemiBold count as Asian-capable fonts");
 }
 
 static void HookMenu() {

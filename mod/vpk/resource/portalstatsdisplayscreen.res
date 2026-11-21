@@ -191,11 +191,13 @@ Scheme
 	CustomFontFiles
 	{
 		"1"		"resource/solo/Pretendard-Regular.otf"
+		"2"		"resource/solo/Pretendard-Bold.otf"   // (-SemiBold.otf: only for the calibration sign's pictures)
 	}
 
 	Fonts
 	{
-		// solo co-op: swap result screen (tools/statsscreens.py): Pretendard, one entry with no range (with a Latin range
+		// solo co-op: swap result screen (tools/statsscreens.py): Pretendard ("Pretendard SemiBold" is a family of its own to
+		// Windows and its Hangul fell back to the Korean system font - the 600s stay in "Pretendard"), one entry with no range (with a Latin range
 		// on the first entry the Hangul fell through to the game's own Korean font)
 		"SoloStatsTitle"
 		{
