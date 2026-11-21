@@ -59,6 +59,10 @@
 	SoloPath.hazards = []
 	local e = null
 	while ((e = Entities.FindByClassname(e, "trigger_hurt")) != null) {
+		// a door's own hurt (between the exit doors, on only while they are shut - the doors are obstacles then
+		// anyway): it made the way to the exit tubes look blocked (mp_coop_fling_3 trigger_hurt_door; the map kills it
+		// once a player walks past, so the bot got through only when the human had walked in)
+		if (e.GetName().find("door") != null) continue
 		local o = e.GetOrigin()
 		SoloPath.hazards.append({ mins = o + e.GetBoundingMins(), maxs = o + e.GetBoundingMaxs() })
 	}
@@ -87,8 +91,8 @@
 		}
 	}
 }
-::SoloDoorState <- function(door) { SoloDoors[door] <- true }
-::SoloDoorShut <- function(door) { SoloDoors[door] <- false }
+::SoloDoorState <- function(door) { if (!(door in SoloDoors) || !SoloDoors[door]) SoloLog("door open: " + door); SoloDoors[door] <- true }
+::SoloDoorShut <- function(door) { if (!(door in SoloDoors) || SoloDoors[door]) SoloLog("door shut: " + door); SoloDoors[door] <- false }
 
 ::SoloRefreshObstacles <- function() {
 	SoloDoorsScan()

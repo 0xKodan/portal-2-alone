@@ -10,7 +10,11 @@
 	mp_coop_start = 2,
 	// course 1
 	mp_coop_doors = 0, mp_coop_race_2 = 0, mp_coop_laser_2 = 0, mp_coop_rat_maze = 0, mp_coop_laser_crusher = 0,
-	mp_coop_teambts = 0
+	mp_coop_teambts = 0,
+	// course 2 (designer, 2026-11-22; come_along and fling_crushers may go to 0 once their swap is fixed, fan may be
+	// lower)
+	mp_coop_fling_3 = 0, mp_coop_infinifling_train = 1, mp_coop_come_along = 0, mp_coop_fling_1 = 0,
+	mp_coop_catapult_1 = 0, mp_coop_multifling_1 = 0, mp_coop_fling_crushers = 1, mp_coop_fan = 3
 }
 // optional per-map overrides: map = [silver, bronze]
 ::SOLO_MEDAL_LIMITS <- {}
@@ -122,15 +126,11 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	if (m == null) return
 	// (no text on screen: the result sign in the exit room shows the medal)
 	local bl = SoloBranchLevel(map)
-	if (bl != null && SoloProgressUsable()) {
-		local old = SoloMedalOfLevel(bl[0], bl[1])
-		if (m > old) {
-			SoloProgress.medals[bl[0]] = (SoloProgress.medals[bl[0]] & ~(3 << (bl[1] * 2))) | (m << (bl[1] * 2))
-			SoloProgressSave()
-			if (old > 0) best = "  (최고 기록 갱신)"
-		} else if (old > m) best = "  (최고: " + SOLO_MEDAL_NAMES[old] + ")"
+	if (bl != null && SoloProgressUsable() && m > SoloMedalOfLevel(bl[0], bl[1])) {
+		SoloProgress.medals[bl[0]] = (SoloProgress.medals[bl[0]] & ~(3 << (bl[1] * 2))) | (m << (bl[1] * 2))
+		SoloProgressSave()
 	}
-	SoloMedalText(SOLO_MEDAL_NAMES[m] + "!   스왑 " + ::SoloSwapCount + best, SOLO_MEDAL_COLORS[m], 5.0, 0.3)
+	SoloLog("medal: " + SOLO_MEDAL_NAMES[m] + ", swaps " + ::SoloSwapCount)
 }
 
 // ---- result screen: the game's Portal 1 challenge stats screen (counts the swaps up, checks bronze / silver / gold
@@ -312,6 +312,11 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	// (taken at +1.1 s, once the first radar film is on the big screen - earlier, it showed black for a moment)
 	mp_coop_teambts = { spot = Vector(1342, -3236, 5700), facing = Vector(-0.998, -0.07, 0), borrow = "insert_disk_movie",
 		trigger = "disk_loaded_relay", delay = 1.1 }
+	// course 2 finale: the same disc room - whiteboard on the left, the blueprint screen in the middle (aperture_movie,
+	// 156 x 112 from -296 659 254, on the wall at x -296 facing +x): the sign goes on the right of it. The disc relay
+	// swaps the insert-disc film for the blueprint film on its own screen at +2 s: the insert-disc screen is free then.
+	mp_coop_fan = { spot = Vector(-295, 890, 310), facing = Vector(1, 0, 0), borrow = "insert_disk_movie",
+		trigger = "disk_loaded_relay", delay = 2.1 }
 	// calibration: the last room (the two disassembly stations, past the exit door): between the two stations' fronts,
 	// facing the door (further back, the gap between the stations is narrower than the sign and hides its sides); up
 	// once a player comes in through the door
@@ -336,6 +341,7 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	local map = GetMapName()
 	if (map in SOLO_STATS_SPOTS && "onTrigger" in SOLO_STATS_SPOTS[map]) SOLO_STATS_SPOTS[map].onTrigger()
 }
+::SoloStatsEntered <- function() { if (!SoloStatsState.entered) SoloLog("stats sign: a player came into the exit room"); SoloStatsState.entered = true }
 ::SoloStatsTick <- function(t) {
 	if (!Solo.ready || t < SoloStatsState.t) return
 	SoloStatsState.t = t + 0.5
@@ -391,7 +397,15 @@ Solo.tickFns.append(SoloSwapCounterTick)
 		return
 	}
 	if (SoloStatsState.room == null) { SoloStatsState.room = SoloStatsRoom(); if (SoloStatsState.room == null) { SoloStatsState.t = t + 5.0; return } }
-	local r = SoloStatsState.room, near = false
+	// up the moment a player comes into the exit room (the game's own trigger at its entrance; mp_coop_come_along:
+	// the human went from the door straight into the tube, never near the room's middle, and the sign only came up
+	// once the bot walked in - behind the human's back)
+	if (!("entered" in SoloStatsState)) {
+		SoloStatsState.entered <- false
+		local tr = Entities.FindByName(null, "ElevatorRoomEntranceTrigger")
+		if (tr != null) EntFireByHandle(tr, "AddOutput", "OnStartTouch !self:RunScriptCode:SoloStatsEntered():0:-1", 0, null, null)
+	}
+	local r = SoloStatsState.room, near = SoloStatsState.entered
 	foreach (p in [Solo.human, Solo.bot]) {
 		local v = p.GetOrigin() - r.room
 		if (SoloFlat(v).Length() < 260 && fabs(v.z) < 120) near = true
