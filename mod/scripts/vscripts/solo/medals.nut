@@ -236,7 +236,8 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	g.__KeyValueFromString("renderamt", "255")
 	g.__KeyValueFromString("HDRColorScale", "1.0")
 	g.__KeyValueFromString("framerate", "0")
-	EntFireByHandle(g, "SetScale", "0.11719", 0, null, null)
+	// (size: the picture sets it - tools/calibsign.py; a sprite's scale only goes in steps of 0.25, 0.25 at least)
+	EntFireByHandle(g, "SetScale", "0.25", 0, null, null)
 	EntFireByHandle(g, "Color", "255 255 255", 0, null, null)
 	EntFireByHandle(g, "Alpha", "255", 0, null, null)
 	// switched on while it still has its own (stock) picture: switching on reads the frame count, and a one-frame
@@ -314,7 +315,7 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	// calibration: the last room (the two disassembly stations, past the exit door): between the two stations' fronts,
 	// facing the door (further back, the gap between the stations is narrower than the sign and hides its sides); up
 	// once a player comes in through the door
-	mp_coop_start = { spot = Vector(-9784, 4200, 150), facing = Vector(0, -1, 0), near = 260, room = Vector(-9784, 3980, 100),
+	mp_coop_start = { spot = Vector(-9782, 4405, 128), facing = Vector(0, -1, 0), near = 260, room = Vector(-9784, 3980, 100),
 		sprites = ["spr_bot_tube", "spr_gun_B", "spr_gun_O", "team_door-spr_light_shadowed_4b", "team_door-spr_light_shadowed_5b"], yawOffset = 180 }
 }
 ::SoloStatsTriggerFired <- function() {

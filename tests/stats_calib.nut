@@ -28,7 +28,7 @@
 	case 3: SoloServerCmd("stopvideos"); SoloServerCmd("jpeg stats_calib 85"); SCW(t, 0.5); break
 	case 4:   // closer
 		local sp = SOLO_STATS_SPOTS.mp_coop_start.spot
-		if (sp != null) { local f = SoloFindFloor(sp.x, sp.y - 130, sp.z, sp.z - 200); if (f != null) SC.cam = f + Vector(0, 0, 2) }
+		if (sp != null) { local f = SoloFindFloor(sp.x, 4130, sp.z + 40, sp.z - 200); if (f != null) SC.cam = f + Vector(0, 0, 2) }
 		SCW(t, 0.5); break
 	case 5:
 		local sp = SOLO_STATS_SPOTS.mp_coop_start.spot
