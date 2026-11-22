@@ -46,8 +46,15 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	if (u.z < 0) u = u * -1
 	if (u.z < 0.7) return null   // a vertical bridge is a wall
 	local o = e.GetOrigin(), mins = e.GetBoundingMins(), maxs = e.GetBoundingMaxs()
+	// the box is world-aligned around the origin (mp_coop_wall_intro: a bridge along +y had the box x -32..32,
+	// y 0..823.7 - its x extent, taken for the length, was the width: a 32u stub nobody could walk on). The length is
+	// how far the box reaches along the beam; the local-x reading is kept for a box that is not world-aligned.
 	local len = maxs.x - (mins.x < 0 ? 0 : mins.x)
-	if (len < 16) {
+	foreach (cx in [mins.x, maxs.x]) foreach (cy in [mins.y, maxs.y]) foreach (cz in [mins.z, maxs.z]) {
+		local d = cx * f.x + cy * f.y + cz * f.z
+		if (d > len) len = d
+	}
+	if (len < 48) {
 		local tr = SoloTrace(o + u * 2, o + u * 2 + f * 8192, null)
 		len = (tr.pos - o).Length()
 	}
