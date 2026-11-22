@@ -320,7 +320,7 @@
 	SoloHud("봇: 레버 당기러 감", 1.0)
 	SoloBotGoThenDo(spot, "봇이 레버까지 못 감", pull)
 }
-// In a room with levers (two pulled together): a four-step hint while the human is near a lever, following the action
+// In a room with levers (two pulled together; the stack itself is taught in mp_coop_race_2, mapfix): a four-step hint while the human is near a lever, following the action
 // stack - countdown ping (on) -> countdown ping again (a wait) -> look ping at a lever -> run key N. Over once a stack has
 // run; a cleared stack starts it over.
 ::SoloLeverHint <- { levers = null, shown = "", done = false, next = 0.0 }
