@@ -303,9 +303,9 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	// (closer, the wall's fittings poke through the sign). Every intact exit room measures 336 here; course 3's broken
 	// ones open up behind into wreckage that traces don't see (static props) - mp_coop_wall_intro: 488, the sign stood
 	// deep in the debris. No further back than in an intact room.
-	local back = db > 90 ? db - 64 : 0
-	if (back > 272) back = 272
-	local p = tubes - out * back
+	local behind = db > 90 ? db - 64 : 0
+	if (behind > 272) behind = 272
+	local p = tubes - out * behind
 	local f = SoloFindFloor(p.x, p.y, p.z + 48, p.z - 96)
 	if (f == null) f = Vector(p.x, p.y, tubes.z)
 	SoloLog("stats sign: back wall " + db + " behind the tubes")
