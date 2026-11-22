@@ -360,6 +360,21 @@
 		"enabled"		"1"
 	}
 
+	"Sk0_9"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_9"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_lever"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk0_Done"
 	{
 		"ControlName"		"ImagePanel"
@@ -521,6 +536,21 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"hud/commands/generic_look"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_9"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_9"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_lever"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -690,6 +720,21 @@
 		"enabled"		"1"
 	}
 
+	"Sk2_9"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_9"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_lever"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk2_Done"
 	{
 		"ControlName"		"ImagePanel"
@@ -851,6 +896,21 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"hud/commands/generic_look"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_9"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_9"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_lever"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1020,6 +1080,21 @@
 		"enabled"		"1"
 	}
 
+	"Sk4_9"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_9"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_lever"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk4_Done"
 	{
 		"ControlName"		"ImagePanel"
@@ -1181,6 +1256,21 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"hud/commands/generic_look"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_9"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_9"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_lever"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1350,6 +1440,21 @@
 		"enabled"		"1"
 	}
 
+	"Sk6_9"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_9"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_lever"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk6_Done"
 	{
 		"ControlName"		"ImagePanel"
@@ -1511,6 +1616,21 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"hud/commands/generic_look"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_9"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_9"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_lever"
 		"zpos"		"2"
 		"enabled"		"1"
 	}

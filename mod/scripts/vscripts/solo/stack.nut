@@ -16,8 +16,13 @@
 	box_putdown = "큐브 내려놓기", look = "보기"
 }
 ::SoloStackName <- function(sig) {
+	if (SoloSigPullsLever(sig)) return "레버 당기기"
 	if (sig.cmd.find("button") == 0) return "버튼 누르기"
 	return sig.cmd in SOLO_STACK_NAMES ? SOLO_STACK_NAMES[sig.cmd] : sig.cmd
+}
+// a button or look ping at a lever: the bot pulls it (radial.nut)
+::SoloSigPullsLever <- function(sig) {
+	return (sig.cmd.find("button") == 0 || sig.cmd == "look") && SoloSigLever(sig) != null
 }
 
 // Called first by the radial dispatch: true when the stack took the ping
@@ -63,7 +68,11 @@
 	local first = items[0]
 	local nearButton = false
 	foreach (c in SoloCountdownTargets()) if ((c.ent.GetCenter() - first.pos).Length() < 160) nearButton = true
-	if (first.cmd.find("button") == 0 && nearButton) { SoloBotCountdown(first); SoloStackDispatched(0.6 + SOLO_COUNTDOWN_SECS) }
+	local lever = SoloSigPullsLever(first) ? SoloSigLever(first) : null
+	if ((first.cmd.find("button") == 0 || lever != null) && nearButton) {
+		::SoloCountdownForce = lever != null ? lever : SoloSigEntity(first, SOLO_PEDESTAL_CLASSES, 96)
+		SoloBotCountdown(first); SoloStackDispatched(0.6 + SOLO_COUNTDOWN_SECS)
+	}
 	else if (first.cmd.find("portal_place") == 0) { SoloBotCountdownFire(first); SoloStackDispatched(0.5 + SOLO_COUNTDOWN_SECS) }
 	SoloStackShow(true)
 }
@@ -110,6 +119,7 @@ Solo.tickFns.append(SoloStackTick)
 // ping -> icon number (tools/stackhud.py ICONS)
 ::SoloStackIcon <- function(sig) {
 	local c = sig.cmd
+	if (SoloSigPullsLever(sig)) return 9   // (the lever, tools/stackhud.py)
 	if (c.find("button") == 0) return 0
 	local m = { move_here = 1, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,
 		box_pickup = 6, box_putdown = 7, look = 8 }
