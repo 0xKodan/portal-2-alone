@@ -161,7 +161,7 @@
 ::SoloBotFunnelTick <- function(t, m, wp) {
 	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity(), w = wp.portal, c = o + Vector(0, 0, 36)
 	m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t
-	if (!("fp" in m) || m.fpK != m.k) { m.fp <- "in"; m.fpK <- m.k; m.fpT <- t; m.fpJ <- 0.0 }
+	if (!("fp" in m) || m.fpK != m.k) { m.fp <- "in"; m.fpK <- m.k; m.fpT <- t; m.fpJ <- 0.0; if ("fpA" in m) delete m.fpA }
 	local loc = SoloFunnelLocate(w.chain, c)
 	if (t - m.fpT > 25.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
 	if (m.fp == "in") {
@@ -198,11 +198,18 @@
 			SoloFunnelRev[w.chain[loc.i].ent] <- true
 			SoloLog("funnel: " + w.chain[loc.i].ent + " flows backwards - left out of plans")
 		}
-		if (loc.along >= w.a1 - 6) { m.fp = "out"; m.fpT <- t; SoloLog("funnel: out at along " + loc.along + " toward " + SoloVecStr(w.Q)) }
+		if (loc.along >= w.a1 - 6) { m.fp = "out"; m.fpT <- t; m.fpQ <- w.Q; SoloLog("funnel: out at along " + loc.along + " toward " + SoloVecStr(w.Q)); return }
+		// not getting on (mp_coop_tbeam_redirect: the beam runs through a doorway with the body's head against the lintel,
+		// and the bot hung there): get out now, toward the exit floor - it is usually right there below
+		if (!("fpA" in m) || loc.along > m.fpA + 4) { m.fpA <- loc.along; m.fpAT <- t }
+		else if (t - m.fpAT > 0.8) {
+			m.fp = "out"; m.fpT <- t; m.fpQ <- wp.pos
+			SoloLog("funnel: stuck at along " + loc.along + " (head against something?) - out toward " + SoloVecStr(wp.pos))
+		}
 		return
 	}
 	if (m.fp == "out") {
-		local d = SoloFlat(w.Q - o)
+		local d = SoloFlat(("fpQ" in m ? m.fpQ : w.Q) - o)
 		if (loc == null || loc.d > SOLO_FUNNEL_R + 2) { m.fp = "down"; return }
 		local hv = d.Length() > 1 ? SoloNorm(d) * 220.0 : Vector(0, 0, 0)
 		bot.SetVelocity(Vector(hv.x, hv.y, v.z))
