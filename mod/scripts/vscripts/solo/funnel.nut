@@ -232,6 +232,10 @@
 	if (dist < 32) return null
 	local dir = v * (1.0 / dist)
 	foreach (ch in SoloFunnelChains()) foreach (sg in ch) {
+		// the game's own ping stops on the funnel's surface (mp_coop_tbeam_redirect: the ping point was on the beam's
+		// side, normal facing out of it): the ping point itself next to an axis
+		local pa = SoloDot(sig.pos - sg.s, sg.f)
+		if (pa >= 0 && pa <= sg.len && (sig.pos - (sg.s + sg.f * pa)).Length() < SOLO_FUNNEL_R + 10) return ch
 		// closest points of the two segments (ray eye..ping, axis s..s+f*len)
 		local w0 = eye - sg.s, b = SoloDot(dir, sg.f), d = SoloDot(dir, w0), e = SoloDot(sg.f, w0)
 		local den = 1.0 - b * b
