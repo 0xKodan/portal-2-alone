@@ -98,10 +98,22 @@
 	SoloDoorsScan()
 	SoloPath.obstacles = []
 	SoloPath.obstGrid <- {}
+	local boxes = []
 	foreach (door, open in SoloDoors) {
 		if (open || !door.IsValid()) continue
-		local b = { o = door.GetOrigin(), f = door.GetForwardVector(), l = door.GetLeftVector(), u = door.GetUpVector(),
-			mins = door.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 0), maxs = door.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 0) }
+		boxes.append({ o = door.GetOrigin(), f = door.GetForwardVector(), l = door.GetLeftVector(), u = door.GetUpVector(),
+			mins = door.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 0), maxs = door.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 0) })
+	}
+	// a light bridge standing on edge is a wall (mp_coop_turret_walls: the path went straight through one and the bot
+	// stuck against it). Its box is world-aligned around its origin (entfloor.nut).
+	local e = null
+	while ((e = Entities.FindByClassname(e, "projected_wall_entity")) != null) {
+		local u = e.GetUpVector()
+		if (fabs(u.z) >= 0.65) continue   // lying flat: a floor
+		boxes.append({ o = e.GetOrigin(), f = Vector(1, 0, 0), l = Vector(0, 1, 0), u = Vector(0, 0, 1),
+			mins = e.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 8), maxs = e.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 8) })
+	}
+	foreach (b in boxes) {
 		// world bounds of the oriented box, for the grid and a cheap first test
 		local lo = Vector(999999, 999999, 999999), hi = Vector(-999999, -999999, -999999)
 		foreach (cx in [b.mins.x, b.maxs.x]) foreach (cy in [b.mins.y, b.maxs.y]) foreach (cz in [b.mins.z, b.maxs.z]) {
