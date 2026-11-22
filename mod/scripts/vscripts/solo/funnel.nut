@@ -254,11 +254,11 @@
 	// where to get in from: the floor spot closest to the bot from which the beam can be reached
 	local from = SoloBotFloor(), best = null, bd = 999999.0, base = 0.0
 	foreach (sg in chain) {
-		for (local a = 0.0; a <= sg.len; a += 32.0) {
+		for (local a = 0.0; a <= sg.len; a += 64.0) {   // (coarse: this runs in one script tick)
 			local A = sg.s + sg.f * a
 			// (under it, or on a ledge beside it - also one above it, to step off into it)
 			local offs = [Vector(0, 0, 0)]
-			foreach (r in [40.0, 80.0, 110.0]) foreach (d in SOLO_DIRS) offs.append(d * r)
+			foreach (r in [48.0, 100.0]) foreach (d in SOLO_DIRS) offs.append(d * r)
 			foreach (off in offs) {
 				local F = SoloFindFloor(A.x + off.x, A.y + off.y, A.z + 200, A.z - 200)
 				if (F == null || SoloInHazard(F) || SoloFunnelEntry(chain, F) == null) continue
