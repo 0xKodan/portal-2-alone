@@ -1,11 +1,10 @@
 // mp_coop_race_2 (course 1, map 2): the room with four timed buttons (race_buttons) - where the action stack is first
-// taught. A three-step hint while the human is in the room: countdown ping (stacking on) -> button pings (stacked) ->
-// N (run). Over once a stack has run; a cleared stack starts it over. (The lever room of mp_coop_teambts then teaches
+// taught. A three-step hint while the human is in the room: N (stacking on) -> button pings (stacked) -> N (run). Over once a stack has run; a cleared stack starts it over. (The lever room of mp_coop_teambts then teaches
 // the countdown ping as a wait, use.nut.)
 ::SoloRaceHint <- { buttons = null, shown = "", done = false, next = 0.0 }
 ::SOLO_RACE_HINT_DIST <- 520.0
 ::SOLO_RACE_HINTS <- {   // [caption, key binding]
-	on = ["카운트다운 핑: 행동 쌓기", "+mouse_menu"],
+	on = ["행동 쌓기", "solo_stack"],
 	add = ["버튼을 보고 버튼 누르기 핑: 행동 추가", "+mouse_menu"],
 	run = ["쌓은 행동 실행 (핑으로 더 쌓을 수도 있어요)", "solo_stack"]
 }

@@ -13,7 +13,7 @@
 	mp_coop_teambts = 0,
 	// course 2 (designer, 2026-11-22; come_along and fling_crushers may go to 0 once their swap is fixed, fan may be
 	// lower)
-	mp_coop_fling_3 = 0, mp_coop_infinifling_train = 1, mp_coop_come_along = 0, mp_coop_fling_1 = 0,
+	mp_coop_fling_3 = 0, mp_coop_infinifling_train = 0, mp_coop_come_along = 0, mp_coop_fling_1 = 0,
 	mp_coop_catapult_1 = 0, mp_coop_multifling_1 = 0, mp_coop_fling_crushers = 1, mp_coop_fan = 3
 }
 // optional per-map overrides: map = [silver, bronze]
@@ -352,6 +352,10 @@ Solo.tickFns.append(SoloSwapCounterTick)
 		if ("SoloStatsScreen" in getroottable() && ::SoloStatsScreen != null && ::SoloStatsScreen.IsValid()) {
 			local scr = ::SoloStatsScreen
 			SoloServerCmd("cmd1 solo_always " + scr.entindex())
+			// and the stats entity it reads its numbers from: the screen hides itself while the client has none (out of
+			// the viewer's PVS - mp_coop_come_along: up, then gone a moment later)
+			local prop = Entities.FindByName(null, "solo_stats_prop")
+			if (prop != null) SoloServerCmd("cmd1 solo_always " + prop.entindex())
 			// a character swap makes the sign disappear on the client (measured; the cause is in the engine): switching
 			// it off and on and setting its position again brings it back
 			local team = Solo.human.GetTeam()

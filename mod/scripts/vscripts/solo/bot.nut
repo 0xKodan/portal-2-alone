@@ -53,7 +53,7 @@
 ::SoloBotFire <- function(idx, ping) {
 	local bot = Solo.bot, gun = SoloGunOf(bot)
 	if (gun == null) { SoloHud("봇이 포탈건을 가지고 있지 않음", 1.5); return }
-	if (Solo.assist && !SoloSettled()) { SoloHud("보조 발사는 둘 다 착지한 뒤에 가능", 1.2); return }
+	if (Solo.assist && !SoloSettled()) { SoloHud("보조 발사는 봇이 착지한 뒤에 가능", 1.2); return }
 	if (Solo.assist) {
 		// Assist: the bot's real gun fires from the human's eye along the human's view, so the game's
 		// placement correction (helpers, bumping, surface checks) applies exactly as for a real shot.
@@ -127,7 +127,7 @@
 ::SoloBotGoToThen <- function(dest, tail, onDone) {
 	SoloPathCancel()
 	SoloBot.move = null
-	if (!SoloSettled()) {   // in a tube / elevator / drop-in window: run it once both bodies have settled
+	if (!SoloSettled()) {   // in a tube / elevator / drop-in window / mid-air: run it once settled (main.nut)
 		SoloBot.pending = { dest = dest, tail = tail, onDone = onDone }
 		SoloHud("봇: 착지하면 이동", 1.2)
 		return

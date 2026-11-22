@@ -11,6 +11,7 @@
 	bot = null           // slot-2 player entity
 	assist = false       // portal assist mode (place anywhere, no line of sight)
 	freeSince = 0.0
+	settledOnce = false
 	firstSeen = 0.0
 	seenParented = false
 	lastTick = 0.0
@@ -75,17 +76,21 @@
 	return Solo.ready && Solo.human.GetMoveParent() == null && Solo.bot.GetMoveParent() == null
 }
 
-// Both bodies free for 1.5 s in a row. At map start the players are free for a moment and only then get
-// put into their drop-in tubes; moving/teleporting them in that window breaks the drop-in sequence.
-// Anything that moves a body waits for this.
+// At map start: both bodies free for 1.5 s in a row. The players are free for a moment and only then get put into
+// their drop-in tubes; moving/teleporting them in that window breaks the drop-in sequence. Anything that moves a body
+// waits for this. Once that has been true, only the bot counts (free, standing): the human jumping, falling or riding
+// a bridge must not hold the bot's orders back.
 ::SoloSettled <- function() {
+	if (!Solo.ready) return false
+	if (Solo.settledOnce) return Solo.bot.GetMoveParent() == null && SoloOnGround(Solo.bot)
 	return SoloBodiesFree() && Solo.freeSince > 0.0 && Time() - Solo.freeSince > 1.5
 }
 ::SoloTrackFree <- function(t) {
-	if (!Solo.ready) return
+	if (!Solo.ready || Solo.settledOnce) return
 	// free AND standing (falling down the drop-in tube is "free" but not settled)
 	if (SoloBodiesFree() && SoloOnGround(Solo.human) && SoloOnGround(Solo.bot)) { if (Solo.freeSince == 0.0) Solo.freeSince = t }
 	else Solo.freeSince = 0.0
+	if (Solo.freeSince > 0.0 && t - Solo.freeSince > 1.5) { Solo.settledOnce = true; SoloLog("settled (from now on only the bot must be standing)") }
 }
 
 ::SoloOnReady <- function() {
@@ -98,7 +103,7 @@
 	SoloDoorsScan()
 	// the game's config.cfg runs after our +exec solo at launch and puts TAB back on +remote_view: bind ours again
 	SoloServerCmd("exec solo_binds")
-	SoloHud("솔로 협동 준비 완료  [V]이동 [X/G]포탈 [B]정지 [N]행동 실행 [H]스위치", 4.0)
+	SoloHud("솔로 협동 준비 완료  [V]이동 [X/G]포탈 [B]정지 [N]행동 쌓기 [H]스위치", 4.0)
 }
 
 // Only the human's view, fullscreen. The game turns ss_force_primary_fullscreen back to 0 on its own (dying, level
