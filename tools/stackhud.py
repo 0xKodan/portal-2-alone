@@ -4,7 +4,7 @@ element. Writes mod/vpk/resource/ui/hud_challenge_stats_panel.res and the key-ca
 
 The element is stretched over the bottom of the screen (no background of its own); every picture the stack box can
 show is a child here, hidden, and the plugin switches them by name (solo_stackhud, plugin/solo_radial.cpp):
-  SkBg SkTitle SkTitleRun SkCd1..3 SkEmpty SkHintCd SkHintRun SkHintKey SkHintKeyB SkHintCancel
+  SkBg SkTitle SkTitleRun SkCd1..3 SkEmpty SkHintCd SkHintCdN SkHintRun SkHintKey SkHintKeyB SkHintCancel
   SkRunKey SkRunKeyB SkRunCancel (the cancel key while running)
   Sk<slot>_<type>   one ping icon per slot and type (the game's own radial menu icons, vgui/hud/commands/*)
   Sk<slot>_Cur      the frame behind the action being done
@@ -23,7 +23,8 @@ SLOTS = 8
 # icon order = the type numbers the script sends (stack.nut SOLO_STACK_ICONS)
 ICONS = ["hud/commands/button_press", "hud/commands/move_here", "hud/commands/portal_place_floor",
          "hud/commands/portal_place_wall", "hud/commands/portal_enter_floor", "hud/commands/portal_exit_floor",
-         "hud/commands/box_pickup", "hud/commands/box_drop", "hud/commands/generic_look", "solo/cmd_lever"]
+         "hud/commands/box_pickup", "hud/commands/box_drop", "hud/commands/generic_look", "solo/cmd_lever",
+         "hud/commands/countdown"]
 PANEL_TALL = 150          # the element: the bottom 150 units of the screen, full width
 BG = "0 0 0 180"          # the swap counter's own box colour
 FONT = "GamerTag"         # the swap counter's font
@@ -142,9 +143,10 @@ def main():
         for t, icon in enumerate(ICONS):
             out.append(image("Sk%d_%d" % (i, t), x, ROW_ICONS, ICON, ICON, img=icon, z=2))
         out.append(image("Sk%d_Done" % i, x, ROW_ICONS, ICON, ICON, fill="0 0 0 160", z=3))
-    # hint row: [countdown icon] 실행   [B] 취소   (running: [B] 취소 only)
+    # hint row: [N] 실행   [B] 취소   (running: [B] 취소 only)
     hx = tx
-    out.append(image("SkHintCd", hx, ROW_HINT - 1, 15, 15, img="hud/commands/countdown", z=2))
+    out.append(image("SkHintCd", hx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
+    out.append(label("SkHintCdN", hx, ROW_HINT, 15, 13, "N", align="center", color="20 20 22 255", z=3))
     out.append(label("SkHintRun", hx + 18, ROW_HINT, 40, 13, "실행", color="210 214 220 255", z=2))
     kx = hx + 64
     out.append(image("SkHintKey", kx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
