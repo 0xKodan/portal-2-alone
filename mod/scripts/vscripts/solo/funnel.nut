@@ -1,0 +1,266 @@
+// Excursion funnels (유도 터널; the game's entities still use the development name "tractor beam").
+//
+// What the game gives (measured, mp_coop_tbeam_redirect): each beam segment is a trigger_tractorbeam whose origin is
+// where it starts, forward vector the way it is projected, box in its own axes (x 0..length, y/z -55..55 - the radius).
+// A beam through a portal goes on as another segment out of the partner portal. A player inside floats along it.
+//
+// The bot uses them three ways:
+//  - a move ping whose ray passes through a funnel: get into it (walk / jump in) and ride it
+//  - the path search: from a floor node near a funnel, get in and get out sideways further along onto a floor or
+//    ledge (also past a portal: the chained segment) - an edge like a portal pair
+//  - a path that starts inside a funnel: get out where the goal is reachable
+// The flow is taken to go the way the beam is projected; a segment seen pushing the other way (a reversed beam) is
+// remembered and left out of plans.
+
+::SOLO_FUNNEL_R <- 55.0
+::SoloFunnelRev <- {}   // segment entity -> true when it was seen flowing backwards
+
+::SoloFunnelSegs <- function() {
+	local out = [], e = null
+	while ((e = Entities.FindByClassname(e, "trigger_tractorbeam")) != null) {
+		local len = e.GetBoundingMaxs().x
+		if (len < 16) continue
+		out.append({ ent = e, s = e.GetOrigin(), f = e.GetForwardVector(), len = len, rev = (e in SoloFunnelRev) })
+	}
+	return out
+}
+
+// segments joined through portals, in flow order: [ [seg, seg ...] ]
+::SoloFunnelChains <- function() {
+	local segs = SoloFunnelSegs(), next = {}, hasPrev = {}
+	foreach (i, a in segs) {
+		local e = a.s + a.f * a.len
+		foreach (p, k in SoloPortal.info) {
+			if (!k.open || !p.IsValid() || (p.GetOrigin() - e).Length() > 48) continue
+			local q = SoloPortalOfGroup(k.group, 1 - k.idx)
+			if (q == null || !SoloPortal.info[q].open) continue
+			foreach (j, b in segs) if (j != i && (b.s - q.GetOrigin()).Length() < 48) { next[i] <- j; hasPrev[j] <- true }
+		}
+	}
+	local chains = []
+	foreach (i, a in segs) {
+		if (i in hasPrev) continue
+		local c = [], k = i, guard = 0
+		while (guard++ < 8) {
+			c.append(segs[k])
+			if (!(k in next)) break
+			k = next[k]
+		}
+		local rev = false
+		foreach (sg in c) if (sg.rev) rev = true
+		if (!rev) chains.append(c)
+	}
+	return chains
+}
+
+// where p is in a chain: { seg index, along the chain, distance from the axis }, or null if not inside any segment
+::SoloFunnelLocate <- function(chain, p) {
+	local base = 0.0, best = null
+	foreach (i, sg in chain) {
+		local a = SoloDot(p - sg.s, sg.f)
+		if (a >= -8 && a <= sg.len + 8) {
+			local d = (p - (sg.s + sg.f * a)).Length()
+			if (d < SOLO_FUNNEL_R + 4 && (best == null || d < best.d)) best = { i = i, along = base + a, d = d }
+		}
+		base += sg.len
+	}
+	return best
+}
+// the bot's body centre inside a funnel: { chain, along } or null
+::SoloFunnelInside <- function(p) {
+	local c = p.GetOrigin() + Vector(0, 0, 36)
+	foreach (ch in SoloFunnelChains()) {
+		local l = SoloFunnelLocate(ch, c)
+		if (l != null && l.d < SOLO_FUNNEL_R) return { chain = ch, along = l.along }
+	}
+	return null
+}
+::SoloFunnelPoint <- function(chain, along) {
+	local base = 0.0
+	foreach (sg in chain) {
+		if (along <= base + sg.len) return sg.s + sg.f * (along - base)
+		base += sg.len
+	}
+	local sg = chain[chain.len() - 1]
+	return sg.s + sg.f * sg.len
+}
+
+// ways out of a chain: sideways out of the beam at points along it, onto the floor below that spot
+::SoloFunnelExits <- function(chain) {
+	local out = [], base = 0.0, seen = {}
+	foreach (sg in chain) {
+		local vertical = fabs(sg.f.z) > 0.7
+		local dirs = []
+		if (vertical) dirs = SOLO_DIRS
+		else {
+			local side = SoloNorm(Vector(-sg.f.y, sg.f.x, 0))
+			if (side.Length() > 0.5) dirs = [side, side * -1]
+		}
+		for (local a = 24.0; a <= sg.len - 8; a += 40.0) {
+			local P = sg.s + sg.f * a
+			foreach (d in dirs) {
+				local Q = P + d * (SOLO_FUNNEL_R + 24) - Vector(0, 0, 36)   // (the body centre is on the axis: feet 36 lower)
+				if (SoloTrace(P, Q + Vector(0, 0, 36), SoloIgnore()).hit) continue   // a wall right beside the beam
+				local F = SoloFindFloor(Q.x, Q.y, Q.z - 2, Q.z - SOLO_MAX_DROP)   // (feet clear of the floor: moved sideways over it)
+				if (F == null || SoloInHazard(F)) continue
+				local key = SoloKey(F)
+				if (key in seen) continue
+				seen[key] <- true
+				out.append({ along = base + a, Q = Q, F = F })
+			}
+		}
+		base += sg.len
+	}
+	return out
+}
+
+::SoloFunnelEdges <- function() {
+	local out = []
+	foreach (ch in SoloFunnelChains()) out.append({ chain = ch, exits = SoloFunnelExits(ch) })
+	return out
+}
+
+// can a body standing at floor point p get into the chain? -> the along where it gets in, or null
+::SoloFunnelEntry <- function(chain, p) {
+	local c = p + Vector(0, 0, 36), base = 0.0, best = null
+	foreach (sg in chain) {
+		local a = SoloDot(c - sg.s, sg.f)
+		if (a < 0) a = 0.0
+		if (a > sg.len) a = sg.len
+		local A = sg.s + sg.f * a, v = A - c, h = SoloFlat(v).Length()
+		// walk in (the beam reaches the body) or jump up into it (it is overhead)
+		local ok = v.Length() < SOLO_FUNNEL_R + 12 || (h < SOLO_FUNNEL_R - 8 && v.z > 0 && v.z < SOLO_JUMP_UP + SOLO_FUNNEL_R - 12)
+		if (ok && (best == null || base + a < best)) best = base + a
+		base += sg.len
+	}
+	return best
+}
+
+// path search hook (path.nut SoloPathExpand): from node cur, into a funnel and out further along
+::SoloPathFunnels <- function(s, cur) {
+	if (!("funnels" in s)) return
+	foreach (fe in s.funnels) {
+		local a0 = null
+		if (cur.prev == null && "inFunnel" in s && s.inFunnel.chain[0].ent == fe.chain[0].ent) a0 = s.inFunnel.along   // (chains are rebuilt per call: compare by entity)
+		else if (fe.exits.len() > 0 && SoloFlat(cur.pos - SoloFunnelPoint(fe.chain, 0)).Length() < 4000) a0 = SoloFunnelEntry(fe.chain, cur.pos)
+		if (a0 == null) continue
+		foreach (x in fe.exits) {
+			if (x.along < a0 + 16) continue
+			local w = { funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q }
+			SoloPathPush(s, cur, x.F, (x.along - a0) * 0.8 + 40.0 + (x.Q.z - x.F.z) * 0.05, "funnel", w)
+		}
+	}
+}
+
+// ---- riding (bot.nut SoloBotTickMove hands "funnel" waypoints here). Phases: in (walk / jump into the beam), ride
+// (let it carry us to the exit point), out (push sideways out of the beam), down (fall onto the exit floor).
+// a1 null: ride to wherever it goes and stay in.
+::SoloBotFunnelTick <- function(t, m, wp) {
+	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity(), w = wp.portal, c = o + Vector(0, 0, 36)
+	m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t
+	if (!("fp" in m) || m.fpK != m.k) { m.fp <- "in"; m.fpK <- m.k; m.fpT <- t; m.fpJ <- 0.0 }
+	local loc = SoloFunnelLocate(w.chain, c)
+	if (t - m.fpT > 25.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
+	if (m.fp == "in") {
+		if (loc != null && loc.d < SOLO_FUNNEL_R - 6) {
+			m.fp = "ride"; SoloLog("funnel: in at along " + loc.along)
+			if (w.a1 == null) { SoloBotMoveDone(true, "봇: 유도 터널 탑승"); return }
+			return
+		}
+		if (t - m.fpT > 8.0) { SoloBotMoveDone(false, "봇이 유도 터널에 못 들어감"); return }
+		// head for the nearest point of the beam; jump when it is overhead
+		local best = null, bd = 999999.0
+		foreach (sg in w.chain) {
+			local a = SoloDot(c - sg.s, sg.f)
+			if (a < 0) a = 0.0
+			if (a > sg.len) a = sg.len
+			local A = sg.s + sg.f * a, d = (A - c).Length()
+			if (d < bd) { bd = d; best = A }
+		}
+		local want = SoloNorm(SoloFlat(best - c)) * SOLO_WALK_SPEED
+		if (SoloFlat(best - c).Length() < 8) want = Vector(0, 0, 0)
+		local vz = v.z
+		if (SoloOnGround(bot) && best.z - c.z > 24 && SoloFlat(best - c).Length() < SOLO_FUNNEL_R && t - m.fpJ > 0.8) {
+			m.fpJ = t; vz = SOLO_JUMP_SPEED
+		}
+		bot.SetVelocity(Vector(want.x, want.y, vz))
+		return
+	}
+	if (m.fp == "ride") {
+		if (loc == null) {   // dropped out early (a portal hop puts us at the next segment's start - located again next tick)
+			if (t - m.fpT > 1.0 && SoloOnGround(bot)) { SoloBotMoveDone(false, "봇이 유도 터널에서 떨어짐"); return }
+			return
+		}
+		if (SoloDot(v, w.chain[loc.i].f) < -40) {   // pushed the other way: a reversed beam
+			SoloFunnelRev[w.chain[loc.i].ent] <- true
+			SoloLog("funnel: " + w.chain[loc.i].ent + " flows backwards - left out of plans")
+		}
+		if (loc.along >= w.a1 - 6) { m.fp = "out"; m.fpT <- t; SoloLog("funnel: out at along " + loc.along + " toward " + SoloVecStr(w.Q)) }
+		return
+	}
+	if (m.fp == "out") {
+		local d = SoloFlat(w.Q - o)
+		if (loc == null || loc.d > SOLO_FUNNEL_R + 2) { m.fp = "down"; return }
+		local hv = d.Length() > 1 ? SoloNorm(d) * 220.0 : Vector(0, 0, 0)
+		bot.SetVelocity(Vector(hv.x, hv.y, v.z))
+		if (t - m.fpT > 4.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
+		return
+	}
+	// down: steer onto the exit floor, done once standing near it
+	if (SoloOnGround(bot) && fabs(o.z - wp.pos.z) < 40 && SoloFlat(wp.pos - o).Length() < 64) {
+		m.k++; m.wpT0 = t; m.jumped = false
+		if (m.k >= m.path.len()) SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "")
+		return
+	}
+	if (v.z < 0 && o.z - wp.pos.z > 8) {
+		local tl = SoloFallTime(v.z, o.z - wp.pos.z)
+		if (tl > 0.08) {
+			local need = SoloFlat(wp.pos - o) * (1.0 / tl)
+			if (need.Length() > 260) need = SoloNorm(need) * 260
+			bot.SetVelocity(Vector(need.x, need.y, v.z))
+		}
+	} else if (SoloOnGround(bot)) {
+		local want = SoloNorm(SoloFlat(wp.pos - o)) * SOLO_WALK_SPEED
+		bot.SetVelocity(Vector(want.x, want.y, v.z))
+	}
+}
+
+// ---- a move ping through a funnel: get in and ride it. The ping ray passes the beam (it is not solid): the point on
+// the ray closest to an axis, within the radius, before the ping point.
+::SoloPingFunnel <- function(sig) {
+	local eye = Solo.human.EyePosition(), v = sig.pos - eye, dist = v.Length()
+	if (dist < 32) return null
+	local dir = v * (1.0 / dist)
+	foreach (ch in SoloFunnelChains()) foreach (sg in ch) {
+		// closest points of the two segments (ray eye..ping, axis s..s+f*len)
+		local w0 = eye - sg.s, b = SoloDot(dir, sg.f), d = SoloDot(dir, w0), e = SoloDot(sg.f, w0)
+		local den = 1.0 - b * b
+		if (den < 0.0001) continue
+		local tr = (b * e - d) / den, ta = (e - b * d) / den
+		if (tr < 0 || tr > dist - 16 || ta < 0 || ta > sg.len) continue
+		local gap = ((eye + dir * tr) - (sg.s + sg.f * ta)).Length()
+		if (gap < SOLO_FUNNEL_R - 10) return ch
+	}
+	return null
+}
+::SoloBotRideFunnel <- function(chain) {
+	// where to get in from: the floor spot closest to the bot from which the beam can be reached
+	local from = SoloBotFloor(), best = null, bd = 999999.0, base = 0.0
+	foreach (sg in chain) {
+		for (local a = 0.0; a <= sg.len; a += 32.0) {
+			local A = sg.s + sg.f * a
+			foreach (off in [Vector(0, 0, 0), Vector(40, 0, 0), Vector(-40, 0, 0), Vector(0, 40, 0), Vector(0, -40, 0)]) {
+				local F = SoloFindFloor(A.x + off.x, A.y + off.y, A.z + 8, A.z - 200)
+				if (F == null || SoloInHazard(F) || SoloFunnelEntry(chain, F) == null) continue
+				local d = (F - from).Length()
+				if (d < bd) { bd = d; best = F }
+			}
+		}
+		base += sg.len
+	}
+	if (best == null) { SoloHud("봇: 유도 터널에 들어갈 자리를 못 찾음", 1.5); return }
+	SoloLog("funnel ping: get in from " + SoloVecStr(best))
+	SoloHud("봇: 유도 터널 타러 감", 1.2)
+	::SoloReplanBudget = 1
+	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, Q = best } }], null)
+}

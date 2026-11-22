@@ -311,9 +311,15 @@
 	SoloPath.search = {
 		goal = goal, done = done, open = [start], best = { [start.key] = start }, closed = {},
 		expanded = 0, portals = SoloPortalEdges(), nearest = start, t0 = Time(),
-		cur = null, budget = SoloPath.budget, okTicks = 0
+		cur = null, budget = SoloPath.budget, okTicks = 0, funnels = SoloFunnelEdges()
 	}
-	SoloLog(format("path search %s -> %s (%d portal edges)", SoloVecStr(from), SoloVecStr(goal), SoloPath.search.portals.len()))
+	// starting inside an excursion funnel: the way out is along it (funnel.nut)
+	local inf = Solo.ready ? SoloFunnelInside(Solo.bot) : null
+	if (inf != null && (Solo.bot.GetOrigin() - from).Length() < 96) SoloPath.search.inFunnel <- inf
+	local nx = 0
+	foreach (fe in SoloPath.search.funnels) nx += fe.exits.len()
+	SoloLog(format("path search %s -> %s (%d portal edges, %d funnels / %d exits%s)", SoloVecStr(from), SoloVecStr(goal),
+		SoloPath.search.portals.len(), SoloPath.search.funnels.len(), nx, inf != null ? ", starting inside one" : ""))
 }
 
 ::SoloPathCancel <- function() { SoloPath.search = null }
@@ -520,6 +526,7 @@
 		if (SoloFlat(e.entry - p).Length() < SOLO_CELL * 1.6 && fabs(e.entry.z - p.z) < SOLO_JUMP_UP)
 			SoloPathPush(s, cur, e.exit, 64.0, "portal", e.from)
 	}
+	SoloPathFunnels(s, cur)   // excursion funnels (funnel.nut)
 }
 
 // Merge consecutive plain-walk waypoints that are directly walkable.

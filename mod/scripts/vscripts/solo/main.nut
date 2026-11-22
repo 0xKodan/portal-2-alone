@@ -82,7 +82,7 @@
 // a bridge must not hold the bot's orders back.
 ::SoloSettled <- function() {
 	if (!Solo.ready) return false
-	if (Solo.settledOnce) return Solo.bot.GetMoveParent() == null && SoloOnGround(Solo.bot)
+	if (Solo.settledOnce) return Solo.bot.GetMoveParent() == null && (SoloOnGround(Solo.bot) || SoloFunnelInside(Solo.bot) != null)
 	return SoloBodiesFree() && Solo.freeSince > 0.0 && Time() - Solo.freeSince > 1.5
 }
 ::SoloTrackFree <- function(t) {
@@ -153,6 +153,7 @@ IncludeScript("solo/entfloor")
 IncludeScript("solo/bot")
 IncludeScript("solo/exitlift")
 IncludeScript("solo/fling")
+IncludeScript("solo/funnel")
 IncludeScript("solo/use")
 IncludeScript("solo/swap")
 IncludeScript("solo/commands")
