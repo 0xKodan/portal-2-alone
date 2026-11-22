@@ -37,6 +37,11 @@
 	if (SoloStack.items.len() >= SOLO_STACK_MAX) { SoloHud("행동은 " + SOLO_STACK_MAX + "개까지 쌓을 수 있어요", 1.5); return true }
 	local copy = {}
 	foreach (k, v in sig) copy[k] <- v
+	// a move ping through a grating: resolved now, from where the human looks (at run time the eye is elsewhere)
+	if (sig.cmd == "move_here" && fabs(sig.pos.x) < 65536) {
+		local g = SoloPingGrate(SoloSigPing(sig))
+		if ((g.pos - sig.pos).Length() > 1) { copy.pos = g.pos; copy.normal = Vector(0, 0, 1) }
+	}
 	SoloStack.items.append(copy)
 	SoloLog("stack: + " + sig.cmd + " at " + SoloVecStr(sig.pos) + " (" + SoloStack.items.len() + ")")
 	SoloStackShow(true)
