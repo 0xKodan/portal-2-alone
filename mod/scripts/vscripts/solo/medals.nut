@@ -315,8 +315,18 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	// course 2 finale: the same disc room - whiteboard on the left, the blueprint screen in the middle (aperture_movie,
 	// 156 x 112 from -296 659 254, on the wall at x -296 facing +x): the sign goes on the right of it. The disc relay
 	// swaps the insert-disc film for the blueprint film on its own screen at +2 s: the insert-disc screen is free then.
-	mp_coop_fan = { spot = Vector(-295, 890, 310), facing = Vector(1, 0, 0), borrow = "insert_disk_movie",
-		trigger = "disk_loaded_relay", delay = 2.1 }
+	// (moved, 2026-11-22: not up beside the blueprint screen but on the right-hand wall (y 1152, facing -y) above the
+	// broken copy machine (32 1125 176), turned 20 degrees towards the room's middle; 300 = above the machine)
+	mp_coop_fan = { spot = null, facing = Vector(-0.342, -0.940, 0), borrow = "insert_disk_movie",
+		trigger = "disk_loaded_relay", delay = 2.1,
+		place = function() {
+			local from = Vector(10, 1000, 300)
+			local d = TraceLine(from, from + Vector(0, 300, 0), null) * 300
+			local wall = d < 299 ? from.y + d : 1152.0
+			SoloLog("stats screen: right wall at y " + wall)
+			// the turned panel's far edge reaches 96/2 * sin 20 = 16 towards the wall
+			return Vector(10, wall - 22, 300)
+		} }
 	// calibration: the last room (the two disassembly stations, past the exit door): between the two stations' fronts,
 	// facing the door (further back, the gap between the stations is narrower than the sign and hides its sides); up
 	// once a player comes in through the door
