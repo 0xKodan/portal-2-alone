@@ -310,7 +310,7 @@
 		if (!knob.IsValid()) return
 		if ((Solo.bot.EyePosition() - target).Length() > 110) { SoloHud("봇이 레버까지 못 감", 1.5); return }
 		SoloBotFace(target)
-		SoloLater(0.2, function() : (knob) { if (knob.IsValid()) { EntFireByHandle(knob, "Use", "", 0, Solo.bot, Solo.bot); SoloLog("bot pulled " + knob) } })
+		SoloLater(0.2, function() : (knob) { if (knob.IsValid()) { EntFireByHandle(knob, "Use", "", 0, Solo.bot, Solo.bot); SoloLog("bot pulled " + knob); SoloLeverHint.done = true } })
 		SoloHud("봇: 레버 당김", 1.0)
 	}
 	if ((Solo.bot.EyePosition() - target).Length() < 80) { pull(); return }
@@ -320,6 +320,23 @@
 	SoloHud("봇: 레버 당기러 감", 1.0)
 	SoloBotGoThenDo(spot, "봇이 레버까지 못 감", pull)
 }
+// In a room with levers: a hint how to make the bot pull one (shown while the human is near a lever, until the bot has
+// pulled one on a ping)
+::SoloLeverHint <- { levers = null, shown = false, done = false, next = 0.0 }
+::SOLO_LEVER_HINT_DIST <- 420.0
+::SoloLeverHintTick <- function(t) {
+	local h = SoloLeverHint
+	if (!Solo.ready || t < h.next) return
+	h.next = t + 0.5
+	if (h.levers == null) { h.levers = []; foreach (c in SoloCountdownTargets()) if (c.lever) h.levers.append(c.ent) }
+	if (h.levers.len() == 0) return
+	local near = false
+	if (!h.done) foreach (e in h.levers) if (e.IsValid() && (e.GetCenter() - Solo.human.EyePosition()).Length() < SOLO_LEVER_HINT_DIST) near = true
+	if (near == h.shown) return
+	h.shown = near
+	if (near) SoloHint("solo_hint_lever", "레버를 보고 보기 핑: 레버 당기기", "+mouse_menu"); else SoloHintEnd("solo_hint_lever")
+}
+Solo.tickFns.append(SoloLeverHintTick)
 
 // Look ping while the bot carries a reflection cube: turn so the cube sends the laser at the pinged point. A carried
 // cube keeps its yaw relative to the carrier's view and its beam leaves along its forward axis, but turning also swings
