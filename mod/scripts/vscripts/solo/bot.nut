@@ -169,8 +169,10 @@
 // Walk up to a closed door (the first floor outside its frame-sized box, on our side), wait there, and run
 // `retry` once it opens. (the search stopped wherever was closest, e.g. below the door's stairs)
 ::SoloDoorFrontDone <- function(ok) {}
+::SoloDoorWaitSeen <- false
 ::SoloBotWaitAtDoor <- function(door, partial, last, dest, retry) {
 	SoloLog("partial path ends at closed door " + door + " - wait there, re-plan when it opens")
+	::SoloDoorWaitSeen = true   // (the closed-door hint, mapfix/mp_coop_fling_crushers.nut)
 	SoloHud("봇: 문 앞에서 대기 - 열리면 이동", 1.5)
 	SoloBot.doorWait = { door = door, dest = dest, until = Time() + 40.0, retry = retry }
 	// on OUR side of the door: along the door's own front/back axis, on the side where the search stopped
