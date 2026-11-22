@@ -39,6 +39,7 @@
 		return true
 	}
 	if (!SoloStack.on) return false
+	if (SoloStack.items.len() >= SOLO_STACK_MAX) { SoloHud("행동은 " + SOLO_STACK_MAX + "개까지 쌓을 수 있어요", 1.5); return true }
 	local copy = {}
 	foreach (k, v in sig) copy[k] <- v
 	SoloStack.items.append(copy)
@@ -50,7 +51,7 @@
 ::SoloStackClear <- function(why) {
 	local had = SoloStack.on || SoloStack.run != null
 	SoloStack.on = false; SoloStack.items = []; SoloStack.run = null
-	if (had) { SoloLog("stack: cleared (" + why + ")"); SoloStackText("행동 쌓기: " + why, 1.5, "180 190 200") }
+	if (had) { SoloLog("stack: cleared (" + why + ")"); SoloHud("행동 쌓기: " + why, 1.2); SoloStackShow(true) }
 }
 
 ::SoloStackStart <- function() {
@@ -83,7 +84,7 @@
 ::SoloStackTick <- function(t) {
 	if (!Solo.ready) return
 	local r = SoloStack.run
-	if (r == null) { if (SoloStack.on) SoloStackShow(false); return }
+	if (r == null) { SoloStackShow(false); return }
 	SoloStackShow(false)
 	if (!r.started) {   // the first action, if it had no lead-in: at zero
 		if (t < r.zero) return
@@ -95,50 +96,103 @@
 	if (!SoloStackBotIdle() && t < r.deadline) return
 	if (t >= r.deadline) SoloLog("stack: action " + (r.i + 1) + " took too long - going on")
 	r.i++
-	if (r.i >= r.items.len()) { SoloStack.run = null; SoloLog("stack: done"); SoloStackText("행동 쌓기: 모두 실행함", 1.5, "120 230 140"); return }
+	if (r.i >= r.items.len()) { SoloStack.run = null; SoloLog("stack: done"); SoloStackShow(true); return }
 	SoloLog("stack: action " + (r.i + 1) + " " + r.items[r.i].cmd)
 	SoloRadialDo(r.items[r.i])
 	SoloStackDispatched(0.5)
 }
 Solo.tickFns.append(SoloStackTick)
 
-// ---- on screen: its own text channel in the middle, below the crosshair, shown even with the mod's HUD off (it is
-// how the player knows the next pings are being stacked rather than done)
+// ---- on screen: a box in the lower left on the game's HUD (the swap counter's element, tools/stackhud.py): the
+// stacked actions as the game's own ping icons, the countdown, and the keys as icons. The plugin switches the
+// pictures (solo_stackhud). Without the plugin: a text in the middle of the screen.
+::SOLO_STACK_MAX <- 8   // icon slots in the box
+// ping -> icon number (tools/stackhud.py ICONS)
+::SoloStackIcon <- function(sig) {
+	local c = sig.cmd
+	if (c.find("button") == 0) return 0
+	local m = { move_here = 1, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,
+		box_pickup = 6, box_putdown = 7, look = 8 }
+	return c in m ? m[c] : 8
+}
+::SoloStackHudOK <- null   // null untried, true plugin box, false text fallback
+::SoloStackHudDone <- function(ok) {
+	if (::SoloStackHudOK != (ok != 0)) SoloLog("stack hud: " + (ok != 0 ? "icon box" : "plugin box failed, text"))
+	::SoloStackHudOK = ok != 0
+}
+::SoloStackSent <- ""
+::SoloStackSentT <- 0.0
 ::SoloStackShownT <- 0.0
+::SoloStackShow <- function(now) {
+	if (!now && Time() < ::SoloStackShownT) return
+	::SoloStackShownT = Time() + 0.25
+	if (::SoloStackHudOK == false) { SoloStackShowText(); return }
+	local r = SoloStack.run, on = SoloStack.on || r != null
+	local parts = ["Sk*=0"]
+	if (on) {
+		local items = r != null ? r.items : SoloStack.items
+		parts.append("SkBg=1")
+		if (r == null) {
+			parts.append("SkTitle=1"); parts.append("SkHintCd=1"); parts.append("SkHintRun=1")
+			parts.append("SkHintKey=1"); parts.append("SkHintKeyB=1"); parts.append("SkHintCancel=1")
+			if (items.len() == 0) parts.append("SkEmpty=1")
+		} else {
+			parts.append("SkTitleRun=1")
+			parts.append("SkRunKey=1"); parts.append("SkRunKeyB=1"); parts.append("SkRunCancel=1")
+			local left = r.zero - Time()
+			if (left > 0) parts.append("SkCd" + (left > 2 ? 3 : (left > 1 ? 2 : 1)) + "=1")
+		}
+		foreach (i, it in items) {
+			if (i >= SOLO_STACK_MAX) break
+			parts.append("Sk" + i + "_" + SoloStackIcon(it) + "=1")
+			if (r != null && r.zero <= Time()) {
+				if (i == r.i) parts.append("Sk" + i + "_Cur=1")
+				else if (i < r.i) parts.append("Sk" + i + "_Done=1")
+			}
+		}
+	}
+	local cmd = (on ? "1 " : "0 ")
+	foreach (i, p in parts) cmd += (i > 0 ? " " : "") + p
+	// sent when it changes, and again now and then (the HUD is rebuilt on a map load / resolution change)
+	if (cmd == ::SoloStackSent && Time() < ::SoloStackSentT + 2.0) return
+	if (!on && ::SoloStackSent == "") return
+	::SoloStackSent = on ? cmd : ""
+	::SoloStackSentT = Time()
+	SoloServerCmd("cmd1 solo_stackhud " + cmd)
+}
 ::SoloStackText <- function(msg, hold, color) {
 	local e = Entities.FindByName(null, "solo_stack_text")
 	if (e == null) {
 		e = Entities.CreateByClassname("game_text")
 		e.__KeyValueFromString("targetname", "solo_stack_text")
-		e.__KeyValueFromString("x", "-1")
-		e.__KeyValueFromString("y", "0.56")
+		e.__KeyValueFromString("x", "0.02")
+		e.__KeyValueFromString("y", "0.80")
 		e.__KeyValueFromString("channel", "5")
 		e.__KeyValueFromString("effect", "0")
 		e.__KeyValueFromString("fadein", "0")
 		e.__KeyValueFromString("fadeout", "0.2")
-		e.__KeyValueFromString("spawnflags", "0")   // the human only (the bot's half is never seen)
+		e.__KeyValueFromString("spawnflags", "0")
 	}
 	e.__KeyValueFromString("color", color)
 	e.__KeyValueFromString("message", msg)
 	e.__KeyValueFromString("holdtime", hold.tostring())
 	EntFireByHandle(e, "Display", "", 0, Solo.human, null)
 }
-::SoloStackShow <- function(now) {
-	if (!now && Time() < ::SoloStackShownT) return
-	::SoloStackShownT = Time() + 0.5
-	local r = SoloStack.run, lines = []
+// fallback without the plugin box: the same in text (lower left)
+::SoloStackShowText <- function() {
+	local r = SoloStack.run
+	if (!SoloStack.on && r == null) return
+	local lines = []
 	if (r != null) {
 		local left = r.zero - Time()
-		lines.append(left > 0 ? format("[ 행동 실행 - %d ]", ceil(left).tointeger()) : format("[ 행동 실행 중  %d / %d ]", r.i + 1, r.items.len()))
-		foreach (i, it in r.items) lines.append((i == r.i && left <= 0 ? "> " : "") + (i + 1) + ". " + SoloStackName(it) + (i < r.i ? "  (완료)" : ""))
-		lines.append("[카운트다운 핑 / B] 취소")
+		lines.append(left > 0 ? format("행동 실행 %d", ceil(left).tointeger()) : format("행동 실행 %d / %d", r.i + 1, r.items.len()))
+		foreach (i, it in r.items) lines.append((i == r.i && left <= 0 ? "> " : "") + (i + 1) + ". " + SoloStackName(it))
 	} else {
-		lines.append("[ 행동 쌓기 모드 ]")
-		if (SoloStack.items.len() == 0) lines.append("(핑으로 행동을 추가하세요)")
+		lines.append("행동 쌓기")
 		foreach (i, it in SoloStack.items) lines.append((i + 1) + ". " + SoloStackName(it))
-		lines.append("[카운트다운 핑] 실행   [B] 취소")
+		lines.append("카운트다운 핑: 실행   B: 취소")
 	}
 	local msg = ""
 	foreach (i, l in lines) msg += (i > 0 ? "\n" : "") + l
-	SoloStackText(msg, 0.7, r != null ? "255 220 120" : "120 220 255")
+	SoloStackText(msg, 0.4, r != null ? "255 220 120" : "120 220 255")
 }
