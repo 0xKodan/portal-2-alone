@@ -417,10 +417,16 @@ static void HudLabel(char* elem, int off, const char* text) {
         reinterpret_cast<SetTextFn>((*reinterpret_cast<void***>(lbl))[0x2E0 / 4])(lbl, text);
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("hud: label fault"); }
 }
+static bool g_stackOn = false;    // the action stack box is up (the element then draws even where the counter is off)
+static bool g_counterOn = true;   // the swap counter should show (solo_hud)
+static void CounterVisible(bool on);
 static bool HudSet(int show, int swaps, int g, int s, int b) {
     if (!HudPatch()) return false;
     g_fakeRules[0x70 / 4] = swaps;
-    g_hudShow = show ? 1 : 0;
+    bool was = g_counterOn;
+    g_counterOn = show != 0;
+    g_hudShow = (show || g_stackOn) ? 1 : 0;
+    if (g_stackOn && was != g_counterOn) CounterVisible(g_counterOn);
     if (!show) return true;
     char* e = HudElem();
     if (!e) { Log("hud: CHUDChallengeStats not found"); return false; }
@@ -430,6 +436,95 @@ static bool HudSet(int show, int swaps, int g, int s, int b) {
         _snprintf_s(row, sizeof(row), _TRUNCATE, "\xEA\xB8\x88 %d   \xEC\x9D\x80 %d   \xEB\x8F\x99 %d", g, s, b);
     HudLabel(e, 0x1CC, row);
     return true;
+}
+
+// ---- action stack HUD (lower left): icons on the challenge-stats element ----
+// mod/vpk/resource/ui/hud_challenge_stats_panel.res holds every picture the stack box can show (tools/stackhud.py);
+// they start hidden and are switched on by name through vgui's IPanel (VGUI_Panel009, vgui2.dll; VPanelWrapper
+// vtable: 14 SetVisible, 15 IsVisible, 17 GetChildCount, 18 GetChild, 20 GetParent, 36 GetName - each forwards to
+// VPanel, checked in the disassembly). The element's VPANEL is found under the client root
+// (VEngineVGui001 slot 1 GetPanel(PANEL_CLIENTDLL = 2)) by name.
+//   solo_stackhud <box on 0|1> <name>=<0|1> ...   (a name ending in '*' matches every child starting with it)
+static void* g_ipanel = nullptr;
+static void* g_enginevgui = nullptr;
+typedef unsigned int VPANEL;
+static bool IPanelOk() {
+    if (g_ipanel) return true;
+    HMODULE vg = GetModuleHandleA("vgui2.dll");
+    CreateInterfaceFn ci = vg ? (CreateInterfaceFn)GetProcAddress(vg, "CreateInterface") : nullptr;
+    g_ipanel = ci ? ci("VGUI_Panel009", nullptr) : nullptr;
+    return g_ipanel != nullptr && g_enginevgui != nullptr;
+}
+template <typename R, typename... A> static R IPanelCall(int idx, A... a) {
+    typedef R(__thiscall * Fn)(void*, A...);
+    return reinterpret_cast<Fn>((*reinterpret_cast<void***>(g_ipanel))[idx])(g_ipanel, a...);
+}
+static int PanelChildCount(VPANEL p) { return IPanelCall<int>(17, p); }
+static VPANEL PanelChild(VPANEL p, int i) { return IPanelCall<VPANEL>(18, p, i); }
+static const char* PanelName(VPANEL p) { return IPanelCall<const char*>(36, p); }
+static void PanelSetVisible(VPANEL p, bool v) { IPanelCall<void>(14, p, v); }
+static VPANEL ClientRoot() {
+    typedef VPANEL(__thiscall * Fn)(void*, int);
+    return reinterpret_cast<Fn>((*reinterpret_cast<void***>(g_enginevgui))[1])(g_enginevgui, 2);
+}
+// depth-first search by name (the HUD elements sit a few levels below the client root)
+static VPANEL FindPanel(VPANEL p, const char* name, int depth) {
+    const char* n = PanelName(p);
+    if (n && strcmp(n, name) == 0) return p;
+    if (depth <= 0) return 0;
+    int c = PanelChildCount(p);
+    for (int i = 0; i < c && i < 400; i++) { VPANEL r = FindPanel(PanelChild(p, i), name, depth - 1); if (r) return r; }
+    return 0;
+}
+static void DumpPanels(VPANEL p, int depth, int maxDepth) {
+    const char* n = PanelName(p);
+    char line[200];
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "vgui %*s%s (%d)", depth * 2, "", n ? n : "?", PanelChildCount(p));
+    Log(line);
+    if (depth >= maxDepth) return;
+    int c = PanelChildCount(p);
+    for (int i = 0; i < c && i < 200; i++) DumpPanels(PanelChild(p, i), depth + 1, maxDepth);
+}
+static VPANEL g_stackPanel = 0;
+// "<name>=<0|1>" (a name ending in '*' matches every child starting with it) on the element's children
+static void SetByName(VPANEL panel, const char* spec) {
+    const char* eq = strchr(spec, '=');
+    if (!eq) return;
+    size_t len = (size_t)(eq - spec);
+    bool prefix = len > 0 && spec[len - 1] == '*';
+    if (prefix) len--;
+    bool vis = eq[1] == '1';
+    int c = PanelChildCount(panel);
+    for (int i = 0; i < c; i++) {
+        VPANEL ch = PanelChild(panel, i);
+        const char* n = PanelName(ch);
+        if (!n) continue;
+        if (prefix ? strncmp(n, spec, len) == 0 : (strlen(n) == len && strncmp(n, spec, len) == 0)) PanelSetVisible(ch, vis);
+    }
+}
+static VPANEL StatsPanel() {
+    if (!IPanelOk()) return 0;
+    VPANEL root = ClientRoot();
+    return root ? FindPanel(root, "ChallengeStats", 6) : 0;   // (looked up each time: the HUD is rebuilt per map)
+}
+static void CounterVisible(bool on) {
+    __try {
+        VPANEL p = StatsPanel();
+        if (!p) return;
+        const char* spec[3] = { on ? "CounterBg=1" : "CounterBg=0", on ? "PortalsLabel=1" : "PortalsLabel=0",
+                                on ? "PortalCountLabel=1" : "PortalCountLabel=0" };
+        for (const char* sp : spec) SetByName(p, sp);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: counter fault"); }
+}
+// solo_stackhud <on 0|1> <name>=<0|1> ...
+static bool StackHud(const CCommand& args) {
+    if (!IPanelOk()) { Log("stack hud: no IPanel / engine vgui"); return false; }
+    __try {
+        g_stackPanel = StatsPanel();
+        if (!g_stackPanel) { Log("stack hud: ChallengeStats panel not found"); return false; }
+        for (int a = 2; a < args.argc; a++) SetByName(g_stackPanel, args.argv[a]);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: fault"); return false; }
 }
 
 // ---- swap result screen: feed a prop_portal_stats_display (the game's Portal 1 challenge stats screen) ----
@@ -558,6 +653,7 @@ public:
         HMODULE t0 = GetModuleHandleA("tier0.dll");
         if (t0) g_Msg = (MsgFn)GetProcAddress(t0, "Msg");
         g_engine = interfaceFactory ? interfaceFactory("VEngineServer022", nullptr) : nullptr;
+        g_enginevgui = interfaceFactory ? interfaceFactory("VEngineVGui001", nullptr) : nullptr;
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
         ServerCommand("echo [SOLO-PLUGIN] servercommand ok\n");
         if (g_engine) { HookMenu(); PatchAsianFontList(); m_loaded = true; }
@@ -568,7 +664,7 @@ public:
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
     virtual void LevelInit(const char* map) {                                      // 5
-        g_hudShow = 0;
+        g_hudShow = 0; g_stackOn = false;
         // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
         // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
         // precache them here, while the level loads.
@@ -583,7 +679,7 @@ public:
     }
     virtual void ServerActivate(void*, int, int) {}                                // 6
     virtual void GameFrame(bool) { PerfFrame(); }                                  // 7
-    virtual void LevelShutdown() { g_hudShow = 0; }                                // 8
+    virtual void LevelShutdown() { g_hudShow = 0; g_stackOn = false; }                                // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -647,6 +743,23 @@ public:
             char line[128];
             _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloHudDone\" in getroottable()) SoloHudDone(%d)\n", ok ? 1 : 0);
             ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_stackhud") == 0) {
+            if (!HudPatch() || args.argc < 2) return PLUGIN_STOP;
+            g_stackOn = atoi(args.argv[1]) != 0;
+            // the element only draws while g_hudShow is on: with the box up it stays on, the counter by its own flag
+            g_hudShow = (g_stackOn || g_counterOn) ? 1 : 0;
+            bool ok = StackHud(args);
+            if (g_stackOn) CounterVisible(g_counterOn);
+            char line[128];
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloStackHudDone\" in getroottable()) SoloStackHudDone(%d)\n", ok ? 1 : 0);
+            ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_vguidump") == 0) {
+            if (!IPanelOk()) { Log("vguidump: no IPanel"); return PLUGIN_STOP; }
+            __try { DumpPanels(ClientRoot(), 0, args.argc > 1 ? atoi(args.argv[1]) : 3); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("vguidump: fault"); }
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_progress_get") == 0) { ProgressGet(); return PLUGIN_STOP; }
