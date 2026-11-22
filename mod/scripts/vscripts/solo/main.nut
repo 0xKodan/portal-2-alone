@@ -98,7 +98,7 @@
 	SoloDoorsScan()
 	// the game's config.cfg runs after our +exec solo at launch and puts TAB back on +remote_view: bind ours again
 	SoloServerCmd("exec solo_binds")
-	SoloHud("솔로 협동 준비 완료  [V]이동 [X/G]포탈 [B]정지 [N]행동 쌓기 [H]스위치", 4.0)
+	SoloHud("솔로 협동 준비 완료  [V]이동 [X/G]포탈 [B]정지 [N]행동 실행 [H]스위치", 4.0)
 }
 
 // Only the human's view, fullscreen. The game turns ss_force_primary_fullscreen back to 0 on its own (dying, level

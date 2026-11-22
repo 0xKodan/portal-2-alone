@@ -1,13 +1,12 @@
 // Action stack ("record, then go"):
-//  1. the stack key (N, solo_stack): stack mode on (the box in the lower left, also with nothing stacked yet)
-//  2. every ping after it goes onto the stack instead of being done
-//  3. the stack key again: the bot does the first action, then the next one each time the previous one is over
-//     (walks, pickups, door waits ...); with nothing stacked it just leaves stack mode
+//  1. a countdown ping anywhere: stack mode on (the box in the lower left, also with nothing stacked yet)
+//  2. every ping after it goes onto the stack instead of being done (a countdown ping too: a wait, see below)
+//  3. the run key (N, solo_stack): the bot does the first action, then the next one each time the previous one is
+//     over (walks, pickups, door waits ...); with nothing stacked it just leaves stack mode
 // A countdown ping on the stack is a wait of SOLO_COUNTDOWN_SECS (shown as 3-2-1): portal > countdown > button opens
 // the portal and presses 3 s later. Followed by a button / lever ping the bot walks up during the wait and works it at
 // zero; followed by a portal ping it fires at zero (so the human can act on zero at the same moment).
-// The stop key (B) empties the stack and leaves stack mode, also while it runs. Outside stack mode a countdown ping
-// does what it always did (radial.nut).
+// The stop key (B) empties the stack and leaves stack mode, also while it runs.
 
 ::SoloStack <- { on = false, items = [], run = null }   // run: { i, items, waitUntil, deadline, started, cdUntil }
 ::SOLO_STACK_ITEM_SECS <- 40.0   // one action may take that long before the stack goes on without it
@@ -33,7 +32,13 @@
 		SoloHud("행동 실행 중 - 끝난 뒤에 핑하세요 (B: 취소)", 1.5)
 		return true
 	}
-	if (!SoloStack.on) return false
+	if (!SoloStack.on) {
+		if (sig.cmd != "countdown") return false
+		SoloStack.on = true; SoloStack.items = []
+		SoloLog("stack: on")
+		SoloStackShow(true)
+		return true
+	}
 	if (SoloStack.items.len() >= SOLO_STACK_MAX) { SoloHud("행동은 " + SOLO_STACK_MAX + "개까지 쌓을 수 있어요", 1.5); return true }
 	local copy = {}
 	foreach (k, v in sig) copy[k] <- v
@@ -43,16 +48,11 @@
 	return true
 }
 
-// the stack key: on -> run (nothing stacked: off)
+// the run key (nothing stacked: leave stack mode)
 ::SoloCmd_Stack <- function() {
 	if (!Solo.ready) return
 	if (SoloStack.run != null) { SoloHud("행동 실행 중 (B: 취소)", 1.2); return }
-	if (!SoloStack.on) {
-		SoloStack.on = true; SoloStack.items = []
-		SoloLog("stack: on")
-		SoloStackShow(true)
-		return
-	}
+	if (!SoloStack.on) { SoloHud("카운트다운 핑으로 행동 쌓기를 먼저 시작하세요", 1.5); return }
 	if (SoloStack.items.len() == 0) { SoloStackClear("행동 없음 - 쌓기 모드 끝"); return }
 	SoloStackStart()
 }
