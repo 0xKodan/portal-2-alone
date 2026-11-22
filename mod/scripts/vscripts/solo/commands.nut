@@ -81,6 +81,6 @@
 	}
 	printl("[SOLO-REPORT] bot move=" + (SoloBot.move ? SoloVecStr(SoloBot.move.target) : "none") + " act=" + (SoloBot.act ? SoloBot.act.phase : "none"))
 	foreach (portal, k in SoloPortal.info)
-		printl("[SOLO-REPORT] portal " + portal + " group=" + k.group + " #" + k.idx + " firer=" + k.firer + " open=" + k.open + " at " + SoloVecStr(portal.GetOrigin()))
+		printl("[SOLO-REPORT] portal " + portal + " group=" + k.group + " #" + k.idx + " firer=" + k.firer + " open=" + k.open + " at " + SoloVecStr(portal.GetOrigin()) + " normal " + SoloVecStr(portal.GetForwardVector()))
 	SoloHud("상태 덤프를 console.log에 기록함", 1.2)
 }
