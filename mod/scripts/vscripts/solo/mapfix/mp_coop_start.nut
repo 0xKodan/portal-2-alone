@@ -104,29 +104,7 @@
 	return true
 }
 
-// On-screen hints in the game's own style (instructor hint with the key icon, like "Z 핑 도구 사용")
-::SoloHint <- function(name, caption, binding) {
-	local e = Entities.FindByName(null, name)
-	if (e == null) {
-		e = Entities.CreateByClassname("env_instructor_hint")
-		e.__KeyValueFromString("targetname", name)
-		e.__KeyValueFromString("hint_caption", caption)
-		e.__KeyValueFromString("hint_activator_caption", caption)
-		if (binding != null) e.__KeyValueFromString("hint_binding", binding)
-		e.__KeyValueFromString("hint_icon_onscreen", binding != null ? "use_binding" : "icon_tip")
-		e.__KeyValueFromString("hint_icon_offscreen", "icon_tip")
-		e.__KeyValueFromString("hint_color", "255 255 255")
-		e.__KeyValueFromString("hint_static", "1")
-		e.__KeyValueFromString("hint_timeout", "0")
-		e.__KeyValueFromString("hint_local_player_only", "1")
-		e.__KeyValueFromString("hint_allow_nodraw_target", "1")
-	}
-	EntFireByHandle(e, "ShowHint", "", 0, Solo.human, Solo.human)
-}
-::SoloHintEnd <- function(name) {
-	local e = Entities.FindByName(null, name)
-	if (e != null) EntFireByHandle(e, "EndHint", "", 0, Solo.human, Solo.human)
-}
+// (SoloHint / SoloHintEnd: hud.nut)
 
 // hint name -> [caption, key binding (null: a plain tip)]
 ::SOLO_CALIB_HINTS <- {
