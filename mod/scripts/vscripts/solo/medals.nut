@@ -340,9 +340,10 @@ Solo.tickFns.append(SoloSwapCounterTick)
 			if (spot.z < 230) spot.z = 230   // (the panel is 60 tall: its bottom stays well off the floor at 188)
 			return spot
 		} }
-	// course 3 finale: where the designer looked from 1914.1 -1640.9 247 (eye +64), pitch -18.3 (up), yaw 87.2; up when
-	// a player comes near that spot
-	mp_coop_wall_5 = { spot = null, facing = Vector(-0.048, -0.999, 0), near = 500, room = Vector(1914.1, -1640.9, 247.0),
+	// course 3 finale: the disc room again (no entrance sign on this map - the insert-disc screen is borrowed, as on
+	// the other finales); where the designer looked from 1914.1 -1640.9 247 (eye +64), pitch -18.3 (up), yaw 87.2
+	mp_coop_wall_5 = { spot = null, facing = Vector(-0.048, -0.999, 0), borrow = "insert_disk_movie",
+		trigger = "disk_loaded_relay", delay = 2.1,
 		place = function() {
 			local from = Vector(1914.1, -1640.9, 311.0)
 			local p = -18.3 * PI / 180, y = 87.2 * PI / 180
