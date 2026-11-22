@@ -54,32 +54,40 @@
 	return null
 }
 
-// Best launch spot: on a floor clearly above the portal, preferably the bot's own level - and as close to the portal
-// as possible, i.e. at the edge of the ledge. A long jump from further back came up short (the launch speed is not
-// fully kept on the first frame), landed on the ledge and then just dropped in - without the fall speed. From the edge
-// a short jump carries straight in.
+// Best launch spot: on a floor clearly above the portal, at the edge of the ledge (a long jump from further back came
+// up short - the launch speed is not fully kept on the first frame - landed on the ledge and then just dropped in,
+// without the fall speed; from the edge a short jump carries straight in). Already at an edge from which the jump
+// works: right there (mp_coop_fan: the bot stood at the edge, and a spot "closer to the portal" on the far side of
+// the pit was picked - a long walk around, and stuck). Else the edge spot nearest the bot - own level first.
+// An edge: within 72u towards the portal the floor of that level ends.
+::SoloFlingAtEdge <- function(f, P) {
+	local d = SoloFlat(P - f)
+	if (d.Length() < 1) return true
+	d = SoloNorm(d)
+	foreach (k in [24.0, 40.0, 56.0, 72.0]) {
+		local c = f + d * k
+		if (SoloFindFloor(c.x, c.y, f.z + 24, f.z - 24) == null) return true
+	}
+	return false
+}
 ::SoloFlingLaunch <- function(portal) {
 	local P = portal.GetOrigin(), from = SoloBotFloor()
-	// two passes: spots on the bot's own level first (it can walk there), then any floor above the portal. Rings from
-	// the portal outwards: the first ring with a usable spot wins (the edge), in it the one nearest the bot.
+	if (SoloFlingAtEdge(from, P)) { local v = SoloFlingVelocity(from, P); if (v != null) return { pos = from, v = v } }
 	foreach (sameLevel in [true, false]) {
+		local best = null, bestD = 999999.0
 		foreach (r in [40.0, 56.0, 72.0, 88.0, 104.0, 120.0, 144.0, 176.0, 208.0, 240.0, 288.0, 336.0, 400.0]) {
-			local best = null, bestD = 999999.0
 			for (local i = 0; i < 24; i++) {
 				local a = i * 3.14159265 / 12.0, c = P + Vector(cos(a) * r, sin(a) * r, 0)
 				local f = sameLevel ? SoloFindFloor(c.x, c.y, from.z + 24, from.z - 24) : SoloFindFloor(c.x, c.y, from.z + 48, P.z + 40)
 				if (f == null || SoloInHazard(f)) continue
+				local cost = (f - from).Length() + fabs(f.z - from.z) * 2.0
+				if (cost >= bestD || !SoloFlingAtEdge(f, P)) continue
 				local fv = SoloFlingVelocity(f, P)
 				if (fv == null) continue
-				local cost = (f - from).Length() + fabs(f.z - from.z) * 2.0
-				if (cost < bestD) { bestD = cost; best = { pos = f, v = fv } }
-			}
-			if (best != null) {
-				// the bot already stands about as close: jump from right there
-				if (SoloFlat(from - P).Length() <= r + 16) { local v = SoloFlingVelocity(from, P); if (v != null) return { pos = from, v = v } }
-				return best
+				bestD = cost; best = { pos = f, v = fv }
 			}
 		}
+		if (best != null) return best
 	}
 	local v = SoloFlingVelocity(from, P)
 	return v != null ? { pos = from, v = v } : null
