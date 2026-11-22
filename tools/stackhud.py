@@ -122,13 +122,17 @@ def main():
     # the element itself: the bottom strip of the screen, no background (the boxes paint their own)
     out.append('\t"ChallengeStats"\n\t{\n\t\t"fieldName"\t\t"ChallengeStats"\n\t\t"xpos"\t\t"0"\n\t\t"ypos"\t\t"r%d"\n'
                '\t\t"wide"\t\t"f0"\n\t\t"tall"\t\t"%d"\n\t\t"paintbackground"\t\t"0"\n\t}' % (PANEL_TALL, PANEL_TALL))
-    # swap counter (lower right, where it was: 135 x 25, 5 above the bottom, 10 from the right)
-    cy = PANEL_TALL - 5 - 25
-    out.append(image("CounterBg", "r145", cy, 135, 25, fill=BG, z=0, visible="1"))
-    out.append(label("PortalsLabel", "r140", cy + 5, 98, 15, "스왑:", visible="1", z=1))
-    out.append(label("PortalCountLabel", "r52", cy + 5, 37, 15, "0", align="east", visible="1", z=1))
-    out.append(label("TimeLabel", 4000, 0, 10, 10, ""))
-    out.append(label("TimeCountLabel", 4000, 0, 10, 10, ""))
+    # The element is the game's own: single-player challenge mode uses this file too. Its default state here is the
+    # stock box (portal2_dlc1 hud_challenge_stats_panel.res + HudLayout: r145 r50, 135 x 45, "Portals" / "Time" rows);
+    # in solo co-op the plugin (solo_hud) hides the time row and the tall box and shows the one-row box (CounterBg)
+    # behind the top row, and sets the label to "스왑:".
+    sy = PANEL_TALL - 50
+    out.append(image("StockBg", "r145", sy, 135, 45, fill=BG, z=0, visible="1"))
+    out.append(image("CounterBg", "r145", sy, 135, 25, fill=BG, z=0))
+    out.append(label("PortalsLabel", "r140", sy + 5, 98, 15, "#P2ChallengeStats_Portals", visible="1", z=1))
+    out.append(label("PortalCountLabel", "r52", sy + 5, 37, 15, "0", align="east", visible="1", z=1))
+    out.append(label("TimeLabel", "r140", sy + 25, 55, 15, "#P2ChallengeStats_Time", visible="1", z=1))
+    out.append(label("TimeCountLabel", "r90", sy + 25, 75, 15, "00:00", align="east", visible="1", z=1))
     # stack box
     out.append(image("SkBg", BOX_X, BOX_Y, BOX_W, BOX_H, fill=BG, z=0))
     tx = BOX_X + PAD
