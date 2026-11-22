@@ -233,9 +233,16 @@
 			local f = SoloFindFloor(po.x + np.x * 24, po.y + np.y * 24, po.z + 8, po.z - 160)
 			if (f != null && po.z - f.z < 130) entry = f   // raised portals: the bot jumps in (bot.nut portal waypoint)
 		} else if (np.z > 0.5) entry = po   // floor portal: step onto it and fall in
-		if (fabs(nq.z) < 0.5) exit = SoloFindFloor(qo.x + nq.x * 36, qo.y + nq.y * 36, qo.z + 8, qo.z - 160)
+		// exits: a wall portal anywhere up a wall drops us onto whatever is below in front of it (no fall damage -
+		// mp_coop_wall_block: a portal high on the far wall was searched only 160u down, found nothing and the pair
+		// was left out); a slanted one facing up (a 45 degree panel) pushes us out forwards and up, landing ahead of it
+		if (fabs(nq.z) < 0.5) exit = SoloFindFloor(qo.x + nq.x * 36, qo.y + nq.y * 36, qo.z + 8, qo.z - SOLO_MAX_DROP)
 		else if (nq.z < -0.5) exit = SoloFindFloor(qo.x, qo.y, qo.z - 40, qo.z - SOLO_MAX_DROP)
-		// exit facing up (floor portal) would fling us back up into it: not a walking edge
+		else if (nq.z < 0.9) {
+			local h = SoloNorm(SoloFlat(nq))
+			exit = SoloFindFloor(qo.x + h.x * 64, qo.y + h.y * 64, qo.z + 48, qo.z - SOLO_MAX_DROP)
+		}
+		// exit facing straight up (floor portal) would fling us back up into it: not a walking edge
 		if (entry != null && exit != null) out.append({ from = p, entry = entry, exit = exit })
 	}
 	return out
