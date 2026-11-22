@@ -321,13 +321,13 @@
 	SoloBotGoThenDo(spot, "봇이 레버까지 못 감", pull)
 }
 // In a room with levers (two pulled together; the stack itself is taught in mp_coop_race_2, mapfix): a four-step hint while the human is near a lever, following the action
-// stack - countdown ping (on) -> countdown ping again (a wait) -> look ping at a lever -> run key N. Over once a stack has
+// stack - N (on) -> countdown ping (a wait) -> look ping at a lever -> N (run). Over once a stack has
 // run; a cleared stack starts it over.
 ::SoloLeverHint <- { levers = null, shown = "", done = false, next = 0.0 }
 ::SOLO_LEVER_HINT_DIST <- 420.0
 ::SOLO_LEVER_HINTS <- {   // [caption, key binding]
-	on = ["카운트다운 핑: 행동 쌓기", "+mouse_menu"],
-	cd = ["카운트다운 핑 다시: " + SOLO_COUNTDOWN_SECS.tointeger() + "초 기다리기", "+mouse_menu"],
+	on = ["행동 쌓기", "solo_stack"],
+	cd = ["카운트다운 핑: " + SOLO_COUNTDOWN_SECS.tointeger() + "초 기다리기", "+mouse_menu"],
 	lever = ["레버를 보고 보기 핑: 레버 당기기", "+mouse_menu"],
 	run = ["행동 실행", "solo_stack"]
 }
