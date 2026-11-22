@@ -343,8 +343,8 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
 // client.dll (this build; the bytes are checked first, nothing is written if they differ):
 //   IsChallengeMap (0x103B19B0)  -> mov al, [g_hudShow]; ret
 //   OnThink count  (0x103B1E8A)  mov eax, [g_pGameRules] -> mov eax, [g_fakeRulesPtr]   (count = g_fakeRules[0x70/4])
-// The two left labels get their text here (PortalsLabel "스왑", TimeLabel "금 g  은 s  동 b"); the .res override
-// (mod/vpk/resource/ui/hud_challenge_stats_panel.res) hides the time count and widens the second row.
+// The portals label gets its text here ("스왑:"). The .res (mod/vpk/resource/ui/hud_challenge_stats_panel.res, also
+// read by single-player challenge mode) defaults to the stock box; CounterVisible switches it to the co-op one.
 //   solo_hud <show 0|1> <swaps> <gold> <silver> <bronze>   (gold -1: no targets) -> script SoloHudDone(1|0)
 static unsigned char g_hudShow = 0;
 static int g_fakeRules[0x80 / 4];
@@ -423,18 +423,15 @@ static void CounterVisible(bool on);
 static bool HudSet(int show, int swaps, int g, int s, int b) {
     if (!HudPatch()) return false;
     g_fakeRules[0x70 / 4] = swaps;
-    bool was = g_counterOn;
     g_counterOn = show != 0;
     g_hudShow = (show || g_stackOn) ? 1 : 0;
-    if (g_stackOn && was != g_counterOn) CounterVisible(g_counterOn);
+    // (every time: the .res default is single-player's stock two-row box, and the HUD is rebuilt per map load)
+    CounterVisible(g_counterOn);
     if (!show) return true;
     char* e = HudElem();
     if (!e) { Log("hud: CHUDChallengeStats not found"); return false; }
     HudLabel(e, 0x1C8, "\xEC\x8A\xA4\xEC\x99\x91:");   // 스왑: (like Portal 2's own challenge box)
-    char row[96] = "";
-    if (g >= 0)   // 금 g  은 s  동 b
-        _snprintf_s(row, sizeof(row), _TRUNCATE, "\xEA\xB8\x88 %d   \xEC\x9D\x80 %d   \xEB\x8F\x99 %d", g, s, b);
-    HudLabel(e, 0x1CC, row);
+    (void)g; (void)s; (void)b;   // (the time row, where the medal targets once went, is hidden in co-op)
     return true;
 }
 
@@ -511,7 +508,9 @@ static void CounterVisible(bool on) {
     __try {
         VPANEL p = StatsPanel();
         if (!p) return;
-        const char* spec[3] = { on ? "CounterBg=1" : "CounterBg=0", on ? "PortalsLabel=1" : "PortalsLabel=0",
+        // single-player's stock box and time row (the .res default) never show in co-op
+        const char* spec[6] = { "StockBg=0", "TimeLabel=0", "TimeCountLabel=0",
+                                on ? "CounterBg=1" : "CounterBg=0", on ? "PortalsLabel=1" : "PortalsLabel=0",
                                 on ? "PortalCountLabel=1" : "PortalCountLabel=0" };
         for (const char* sp : spec) SetByName(p, sp);
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: counter fault"); }
