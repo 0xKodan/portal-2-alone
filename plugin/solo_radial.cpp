@@ -396,6 +396,20 @@ static bool HudPatch() {
     else Log("hud: stats screen number colour NOT patched (bytes differ)");
     return true;
 }
+// Off again outside co-op (the patches stay in client.dll for the whole session: single-player challenge mode after a
+// co-op session showed nothing - IsChallengeMap answered our flag, 0 there - and never opened its leaderboard)
+static void HudUnpatch() {
+    if (g_hudState != 1 || !g_client) { if (g_hudState < 0) g_hudState = 0; return; }
+    unsigned delta = (unsigned)(size_t)g_client - 0x10000000u;
+    const unsigned char a0[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
+    unsigned char b0[5] = { 0xA1, 0, 0, 0, 0 };
+    *reinterpret_cast<unsigned*>(b0 + 1) = 0x10A0AF88u + delta;
+    const unsigned char c0[6] = { 0x0F, 0x84, 0x0E, 0x01, 0x00, 0x00 };
+    bool ok = HudWrite(g_client + 0x3B19B0, a0, sizeof(a0)) && HudWrite(g_client + 0x3B1E8A, b0, sizeof(b0)) &&
+              HudWrite(g_client + 0x3B1ED6, c0, sizeof(c0));
+    g_hudState = 0;   // (patched again by the next solo_hud, on a co-op map)
+    Log(ok ? "hud: challenge HUD patches undone (not a co-op map)" : "hud: undoing the patches FAILED");
+}
 // CHud for the local slot (0x1012CCB0, cdecl) -> FindElement (0x1012D4C0, thiscall) -> CHUDChallengeStats
 static char* HudElem() {
     typedef char*(__cdecl * GetHudFn)(int);
@@ -684,7 +698,8 @@ public:
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
     virtual void LevelInit(const char* map) {                                      // 5
-        g_hudShow = 0; g_stackOn = false;
+        g_hudShow = 0; g_stackOn = false; g_counterOn = true;
+        if (!map || _strnicmp(map, "mp_coop_", 8) != 0) HudUnpatch();
         // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
         // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
         // precache them here, while the level loads.
