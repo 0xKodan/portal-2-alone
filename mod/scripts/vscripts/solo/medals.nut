@@ -340,6 +340,18 @@ Solo.tickFns.append(SoloSwapCounterTick)
 			if (spot.z < 230) spot.z = 230   // (the panel is 60 tall: its bottom stays well off the floor at 188)
 			return spot
 		} }
+	// course 3 finale: where the designer looked from 1914.1 -1640.9 247 (eye +64), pitch -18.3 (up), yaw 87.2; up when
+	// a player comes near that spot
+	mp_coop_wall_5 = { spot = null, facing = Vector(-0.048, -0.999, 0), near = 500, room = Vector(1914.1, -1640.9, 247.0),
+		place = function() {
+			local from = Vector(1914.1, -1640.9, 311.0)
+			local p = -18.3 * PI / 180, y = 87.2 * PI / 180
+			local dir = Vector(cos(p) * cos(y), cos(p) * sin(y), -sin(p))
+			local d = TraceLine(from, from + dir * 3000, null) * 3000
+			local hit = from + dir * d
+			SoloLog("stats screen: gaze meets the wall at " + SoloVecStr(hit) + " (" + d + "u)")
+			return hit - dir * 4
+		} }
 	// calibration: the last room (the two disassembly stations, past the exit door): between the two stations' fronts,
 	// facing the door (further back, the gap between the stations is narrower than the sign and hides its sides); up
 	// once a player comes in through the door

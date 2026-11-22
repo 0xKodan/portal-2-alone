@@ -456,6 +456,11 @@ template <typename R, typename... A> static R IPanelCall(int idx, A... a) {
     typedef R(__thiscall * Fn)(void*, A...);
     return reinterpret_cast<Fn>((*reinterpret_cast<void***>(g_ipanel))[idx])(g_ipanel, a...);
 }
+// (vtable checked in vgui2.dll: 0 the destructor, 1 Init, 2 SetPos, 3 GetPos, 4 SetSize, 5 GetSize - the 3-argument
+// slots 2-7 in the SDK's IPanel order, 8 SetZPos, 9 GetZPos, 11-13 the 5-argument clip/inset ones, 14 SetVisible)
+static void PanelSetPos(VPANEL p, int x, int y) { IPanelCall<void>(2, p, x, y); }
+static void PanelGetPos(VPANEL p, int& x, int& y) { IPanelCall<void, VPANEL, int&, int&>(3, p, x, y); }
+static void PanelGetSize(VPANEL p, int& w, int& h) { IPanelCall<void, VPANEL, int&, int&>(5, p, w, h); }
 static int PanelChildCount(VPANEL p) { return IPanelCall<int>(17, p); }
 static VPANEL PanelChild(VPANEL p, int i) { return IPanelCall<VPANEL>(18, p, i); }
 static const char* PanelName(VPANEL p) { return IPanelCall<const char*>(36, p); }
@@ -513,6 +518,22 @@ static void CounterVisible(bool on) {
                                 on ? "CounterBg=1" : "CounterBg=0", on ? "PortalsLabel=1" : "PortalsLabel=0",
                                 on ? "PortalCountLabel=1" : "PortalCountLabel=0" };
         for (const char* sp : spec) SetByName(p, sp);
+        // the portals row sits on the stock box's top row (y 105 of the element's 150 units, single-player); co-op's
+        // one-row box is lower (5 above the bottom): move the row onto it, y 125 (pixels: the element's height / 150)
+        int w = 0, h = 0;
+        PanelGetSize(p, w, h);
+        if (h > 0) {
+            int want = (h * 125 + 75) / 150;
+            int c = PanelChildCount(p);
+            for (int i = 0; i < c; i++) {
+                VPANEL ch = PanelChild(p, i);
+                const char* n = PanelName(ch);
+                if (!n || (strcmp(n, "PortalsLabel") != 0 && strcmp(n, "PortalCountLabel") != 0)) continue;
+                int x = 0, y = 0;
+                PanelGetPos(ch, x, y);
+                if (y != want) PanelSetPos(ch, x, want);
+            }
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: counter fault"); }
 }
 // solo_stackhud <on 0|1> <name>=<0|1> ...
