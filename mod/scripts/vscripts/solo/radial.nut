@@ -39,6 +39,24 @@
 	return { pos = sig.pos, normal = n, dir = dir, isFloor = n.z > 0.7, isWall = fabs(n.z) <= 0.7 }
 }
 
+// Grating floors (mp_coop_wall_5): they stop bodies but not ping rays - the ping lands on whatever is far below.
+// Our trace (like the player's body) does stop there: if, along the ping ray, it meets a floor (a surface facing up,
+// someone can stand on) well before the ping point, that floor is the target. (A ray blocked by a standing surface is
+// glass - left to SoloPingThroughHole.)
+::SoloPingGrate <- function(ping) {
+	local eye = Solo.human.EyePosition(), v = ping.pos - eye, dist = v.Length()
+	if (dist < 64) return ping
+	local dir = v * (1.0 / dist)
+	local tr = SoloTrace(eye, ping.pos, Solo.human)
+	if (!tr.hit || (tr.pos - eye).Length() > dist - 24) return ping
+	local n = SoloSurfaceNormal(eye, dir, tr.pos, Solo.human)
+	if (n.z < 0.7) return ping
+	local f = SoloFindFloor(tr.pos.x, tr.pos.y, tr.pos.z + 8, tr.pos.z - 8)
+	if (f == null) return ping
+	SoloLog("move ping through a grating at " + SoloVecStr(f) + " (the ping went on to " + SoloVecStr(ping.pos) + ")")
+	return { pos = f, normal = Vector(0, 0, 1), dir = dir, isFloor = true, isWall = false }
+}
+
 // Walls here are full of small holes and gaps. A ping through one lands on something behind the wall, where the
 // bot cannot go. Test a body-sized bundle of parallel rays around the ping ray: if most of them stop well before the
 // ping point, the ping went through a hole - treat it as a ping on that wall instead.
@@ -163,6 +181,7 @@
 		// and the path jumped over it or stopped beside it)
 		local plate = SoloFaithPlateNear(sig.pos)
 		if (plate != null) { SoloBotOntoFaithPlate(plate); break }
+		ping = SoloPingGrate(ping)
 		ping = SoloPingThroughHole(ping)
 		local dest = SoloPingFloorPoint(ping)
 		SoloBotCommandMove(dest, sig.pos)
