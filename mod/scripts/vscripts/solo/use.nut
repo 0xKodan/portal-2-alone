@@ -201,6 +201,7 @@
 // turret door) or the pedestal buttons of mp_coop_fling_crushers. The levers cannot be pinged directly. The bot takes
 // the one the human is not at (the nearest to the bot), walks up and works it when the countdown reaches zero.
 ::SOLO_COUNTDOWN_SECS <- 3.0
+::SoloCountdownForce <- null   // the lever / button the next SoloBotCountdown must work (set by the action stack)
 ::SoloCountdownTargets <- function() {
 	local out = [], e = null
 	while ((e = Entities.FindByClassname(e, "func_door_rotating")) != null)
@@ -247,6 +248,11 @@
 		local d = (c.ent.GetOrigin() - bp).Length()
 		if (d < pickD) { pickD = d; pick = c }
 	}
+	// the action stack names the exact lever / button (the ping's own target) - that one, not a guess
+	if (::SoloCountdownForce != null) {
+		foreach (c in SoloCountdownTargets()) if (c.ent == ::SoloCountdownForce) pick = c
+		::SoloCountdownForce = null
+	}
 	if (pick == null) { SoloHud("봇: 카운트다운에 맞춰 쓸 레버/버튼이 근처에 없음", 1.5); return }
 	local t = pick.ent, lever = pick.lever, target = t.GetCenter()
 	SoloLog("countdown -> " + (lever ? "lever " : "button ") + t + " (human's: " + mine + ")")
@@ -275,6 +281,44 @@
 	local spot = SoloSpotNear(Vector(o.x, o.y, o.z), [36.0, 48.0, 64.0])
 	if (spot == null) { SoloHud("봇: 레버/버튼 앞에 설 곳이 없음", 1.5); return }
 	SoloBotGoThenDo(spot, "봇이 레버/버튼까지 못 감", arrive)
+}
+
+// The lever the ping is at (the ping menu's "pull the lever", mod/scripts/radialmenu.txt): the knob itself, the lever
+// model on it, or the nearest knob within 96 of the point
+::SoloSigLever <- function(sig) {
+	if (sig.ent >= 0) {
+		local e = SoloEntAnyByIndex(sig.ent)
+		if (e != null) {
+			if (e.GetClassname() == "func_door_rotating" && e.GetName().find("push_button_knob") != null) return e
+			local p = e.GetMoveParent()
+			if (p != null && p.GetClassname() == "func_door_rotating" && p.GetName().find("push_button_knob") != null) return p
+		}
+	}
+	local best = null, bestD = 96.0
+	foreach (c in SoloCountdownTargets()) {
+		if (!c.lever) continue
+		local d = (c.ent.GetCenter() - sig.pos).Length()
+		if (d < bestD) { bestD = d; best = c.ent }
+	}
+	return best
+}
+// walk up to the lever and pull it (Use, the bot as the activator)
+::SoloBotPullLever <- function(knob) {
+	local target = knob.GetCenter()
+	SoloLog("pull lever " + knob)
+	local pull = function() : (knob, target) {
+		if (!knob.IsValid()) return
+		if ((Solo.bot.EyePosition() - target).Length() > 110) { SoloHud("봇이 레버까지 못 감", 1.5); return }
+		SoloBotFace(target)
+		SoloLater(0.2, function() : (knob) { if (knob.IsValid()) { EntFireByHandle(knob, "Use", "", 0, Solo.bot, Solo.bot); SoloLog("bot pulled " + knob) } })
+		SoloHud("봇: 레버 당김", 1.0)
+	}
+	if ((Solo.bot.EyePosition() - target).Length() < 80) { pull(); return }
+	local o = knob.GetOrigin()
+	local spot = SoloSpotNear(Vector(o.x, o.y, o.z), [36.0, 48.0, 64.0])
+	if (spot == null) { SoloHud("봇: 레버 앞에 설 곳이 없음", 1.5); return }
+	SoloHud("봇: 레버 당기러 감", 1.0)
+	SoloBotGoThenDo(spot, "봇이 레버까지 못 감", pull)
 }
 
 // Look ping while the bot carries a reflection cube: turn so the cube sends the laser at the pinged point. A carried

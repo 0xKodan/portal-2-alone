@@ -21,8 +21,9 @@ import statsscreens as ss  # noqa: E402  (write_vtf_rgba, paths)
 RES = os.path.join(ss.ROOT, "mod", "vpk", "resource", "ui", "hud_challenge_stats_panel.res")
 SLOTS = 8
 # icon order = the type numbers the script sends (stack.nut SOLO_STACK_ICONS)
-ICONS = ["button_press", "move_here", "portal_place_floor", "portal_place_wall", "portal_enter_floor",
-         "portal_exit_floor", "box_pickup", "box_drop", "generic_look"]
+ICONS = ["hud/commands/button_press", "hud/commands/move_here", "hud/commands/portal_place_floor",
+         "hud/commands/portal_place_wall", "hud/commands/portal_enter_floor", "hud/commands/portal_exit_floor",
+         "hud/commands/box_pickup", "hud/commands/box_drop", "hud/commands/generic_look", "solo/cmd_lever"]
 PANEL_TALL = 150          # the element: the bottom 150 units of the screen, full width
 BG = "0 0 0 180"          # the swap counter's own box colour
 FONT = "GamerTag"         # the swap counter's font
@@ -81,8 +82,41 @@ def keycap():
     ss.material("stack_key", im.resize((64, 64), Image.LANCZOS), True)
 
 
+def lever_icon():
+    """"pull the lever" for the stack box (a look ping at a lever), drawn like the game's own
+    command icons (vgui/hud/commands/*: a light diamond with a dark rim, a black pictogram)"""
+    from PIL import Image, ImageDraw
+    S = 4
+    W = 128 * S
+    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = W // 2
+    def diamond(r, fill):
+        d.polygon([(c, c - r), (c + r, c), (c, c + r), (c - r, c)], fill=fill)
+    diamond(62 * S, (40, 40, 44, 255))          # rim
+    diamond(58 * S, (250, 250, 250, 255))       # white edge
+    # soft light-grey body, brighter in the middle (the game's icons have a radial shine)
+    body = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(body)
+    for k in range(54, 0, -2):
+        g = int(150 + (54 - k) * 1.9)
+        bd.polygon([(c, c - k * S), (c + k * S, c), (c, c + k * S), (c - k * S, c)], fill=(g, g, g, 255))
+    im.alpha_composite(body)
+    ink = (14, 14, 16, 255)
+    # the lever: a housing box, a slot, and the handle pulled down to the right
+    d.rounded_rectangle([c - 22 * S, c - 6 * S, c + 22 * S, c + 26 * S], radius=4 * S, fill=ink)
+    d.rectangle([c - 3 * S, c - 2 * S, c + 3 * S, c + 20 * S], fill=(200, 200, 200, 255))
+    d.line([(c, c + 4 * S), (c + 24 * S, c - 30 * S)], fill=ink, width=8 * S)
+    d.ellipse([c + 16 * S, c - 40 * S, c + 34 * S, c - 22 * S], fill=ink)
+    # the pull arrow (down), like the button icon's
+    d.polygon([(c - 26 * S, c - 34 * S), (c - 10 * S, c - 34 * S), (c - 10 * S, c - 22 * S), (c - 4 * S, c - 22 * S),
+               (c - 18 * S, c - 10 * S), (c - 32 * S, c - 22 * S), (c - 26 * S, c - 22 * S)], fill=ink)
+    ss.material("cmd_lever", im.resize((128, 128), Image.LANCZOS), True)
+
+
 def main():
     keycap()
+    lever_icon()
     out = []
     # the element itself: the bottom strip of the screen, no background (the boxes paint their own)
     out.append('\t"ChallengeStats"\n\t{\n\t\t"fieldName"\t\t"ChallengeStats"\n\t\t"xpos"\t\t"0"\n\t\t"ypos"\t\t"r%d"\n'
@@ -106,7 +140,7 @@ def main():
         x = tx + i * STEP
         out.append(image("Sk%d_Cur" % i, x - 2, ROW_ICONS - 2, ICON + 4, ICON + 4, fill="255 220 120 230", z=1))
         for t, icon in enumerate(ICONS):
-            out.append(image("Sk%d_%d" % (i, t), x, ROW_ICONS, ICON, ICON, img="hud/commands/" + icon, z=2))
+            out.append(image("Sk%d_%d" % (i, t), x, ROW_ICONS, ICON, ICON, img=icon, z=2))
         out.append(image("Sk%d_Done" % i, x, ROW_ICONS, ICON, ICON, fill="0 0 0 160", z=3))
     # hint row: [countdown icon] 실행   [B] 취소   (running: [B] 취소 only)
     hx = tx
