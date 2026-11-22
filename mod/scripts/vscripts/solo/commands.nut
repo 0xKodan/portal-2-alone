@@ -82,5 +82,25 @@
 	printl("[SOLO-REPORT] bot move=" + (SoloBot.move ? SoloVecStr(SoloBot.move.target) : "none") + " act=" + (SoloBot.act ? SoloBot.act.phase : "none"))
 	foreach (portal, k in SoloPortal.info)
 		printl("[SOLO-REPORT] portal " + portal + " group=" + k.group + " #" + k.idx + " firer=" + k.firer + " open=" + k.open + " at " + SoloVecStr(portal.GetOrigin()) + " normal " + SoloVecStr(portal.GetForwardVector()))
+	// light bridges: the entity, the floor face built from it, and whether the floor search finds it along the beam
+	local e = null
+	while ((e = Entities.FindByClassname(e, "projected_wall_entity")) != null) {
+		local fc = SoloBridgeFace(e)
+		local line = "[SOLO-REPORT] bridge " + e + " org " + SoloVecStr(e.GetOrigin()) + " f " + SoloVecStr(e.GetForwardVector()) +
+			" u " + SoloVecStr(e.GetUpVector()) + " box " + SoloVecStr(e.GetBoundingMins()) + " " + SoloVecStr(e.GetBoundingMaxs())
+		if (fc == null) line += " -> NO FACE"
+		else {
+			line += " -> face len " + (fc.ex * 2) + " :"
+			foreach (k in [0.1, 0.3, 0.5, 0.7, 0.9]) {
+				local p = e.GetOrigin() + e.GetForwardVector() * (fc.ex * 2 * k)
+				local f = SoloFindFloor(p.x, p.y, p.z + 40, p.z - 40)
+				line += " " + (f == null ? "none" : format("%.0f", f.z - p.z))
+			}
+		}
+		printl(line)
+	}
+	local inFace = 0
+	foreach (fc in SoloEntFloor.faces) if ("ent" in fc && fc.ent.IsValid() && fc.ent.GetClassname() == "projected_wall_entity") inFace++
+	printl("[SOLO-REPORT] bridge faces in the floor list: " + inFace + " of " + SoloEntFloor.faces.len() + " entity floors")
 	SoloHud("상태 덤프를 console.log에 기록함", 1.2)
 }
