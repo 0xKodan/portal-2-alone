@@ -356,6 +356,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local o = bot.GetOrigin(), v = bot.GetVelocity()
 	if (m.k >= m.path.len()) { SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
 	local wp = m.path[m.k], last = m.k == m.path.len() - 1
+	if (wp.type == "funnel") { SoloBotFunnelTick(t, m, wp); return }   // (funnel.nut; also handles its portal hops)
 
 	// teleported (went through a portal) - also when it happened before we reached the portal waypoint (walking
 	// onto a floor portal on the way): skip to after the next portal waypoint, or stop where we came out
