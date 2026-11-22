@@ -9,7 +9,7 @@
 	local h = Solo.human.GetOrigin()
 	switch (SH.stage) {
 	case 0: SoloServerCmd("cmd1 god"); SoloServerCmd("stopvideos"); SoloServerCmd("ss_force_primary_fullscreen 1"); SHW(t, 1.0); break
-	case 1: SoloCmd_Stack(); SHW(t, 1.0); break
+	case 1: SHSig("countdown", h + Vector(100, 0, 0)); SHW(t, 1.0); break
 	case 2:
 		SoloTest(::SoloStackHudOK == true, "stack_hud_plugin", "" + ::SoloStackHudOK)
 		SoloServerCmd("jpeg stack_hud_empty 90"); SHW(t, 0.5); break
