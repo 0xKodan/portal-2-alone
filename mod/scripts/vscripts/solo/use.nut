@@ -320,15 +320,16 @@
 	SoloHud("봇: 레버 당기러 감", 1.0)
 	SoloBotGoThenDo(spot, "봇이 레버까지 못 감", pull)
 }
-// In a room with levers (two pulled together): a three-step hint while the human is near a lever, following the action
-// stack - countdown ping (stack on) -> look ping at a lever (stacked) -> countdown ping again (run). Over once a stack
-// has run; a cleared stack starts it over.
+// In a room with levers (two pulled together): a four-step hint while the human is near a lever, following the action
+// stack - stack key (on) -> countdown ping (a wait) -> look ping at a lever -> stack key (run). Over once a stack has
+// run; a cleared stack starts it over.
 ::SoloLeverHint <- { levers = null, shown = "", done = false, next = 0.0 }
 ::SOLO_LEVER_HINT_DIST <- 420.0
-::SOLO_LEVER_HINTS <- {
-	cd = "카운트다운 핑: 행동 쌓기",
-	lever = "레버를 보고 보기 핑: 레버 당기기",
-	run = "카운트다운 핑 다시: " + SOLO_COUNTDOWN_SECS.tointeger() + "초 뒤 행동 실행하기"
+::SOLO_LEVER_HINTS <- {   // [caption, key binding]
+	on = ["행동 쌓기", "solo_stack"],
+	cd = ["카운트다운 핑: " + SOLO_COUNTDOWN_SECS.tointeger() + "초 기다리기", "+mouse_menu"],
+	lever = ["레버를 보고 보기 핑: 레버 당기기", "+mouse_menu"],
+	run = ["행동 실행", "solo_stack"]
 }
 ::SoloLeverHintTick <- function(t) {
 	local h = SoloLeverHint
@@ -342,17 +343,20 @@
 		local near = false
 		foreach (e in h.levers) if (e.IsValid() && (e.GetCenter() - Solo.human.EyePosition()).Length() < SOLO_LEVER_HINT_DIST) near = true
 		if (near) {
-			if (!SoloStack.on) want = "cd"
+			if (!SoloStack.on) want = "on"
 			else {
-				want = "lever"
-				foreach (it in SoloStack.items) if (SoloSigPullsLever(it)) want = "run"
+				want = "cd"
+				foreach (it in SoloStack.items) {
+					if (it.cmd == "countdown" && want == "cd") want = "lever"
+					else if (want == "lever" && SoloSigPullsLever(it)) want = "run"
+				}
 			}
 		}
 	}
 	if (want == h.shown) return
 	if (h.shown != "") SoloHintEnd("solo_hint_lever_" + h.shown)
 	h.shown = want
-	if (want != "") SoloHint("solo_hint_lever_" + want, SOLO_LEVER_HINTS[want], "+mouse_menu")
+	if (want != "") SoloHint("solo_hint_lever_" + want, SOLO_LEVER_HINTS[want][0], SOLO_LEVER_HINTS[want][1])
 }
 Solo.tickFns.append(SoloLeverHintTick)
 
