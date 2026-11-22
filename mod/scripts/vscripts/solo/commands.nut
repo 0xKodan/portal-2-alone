@@ -99,6 +99,15 @@
 		}
 		printl(line)
 	}
+	// excursion funnels (tractor beams): the emitter, the beam segments it projects (also through portals) and their
+	// triggers - what the bot will need to treat them as a way to travel
+	foreach (cls in ["prop_tractor_beam", "projected_tractorbeam_entity", "trigger_tractorbeam"]) {
+		local t = null
+		while ((t = Entities.FindByClassname(t, cls)) != null)
+			printl("[SOLO-REPORT] funnel " + t + " name=" + t.GetName() + " org " + SoloVecStr(t.GetOrigin()) + " ang " + SoloVecStr(t.GetAngles()) +
+				" f " + SoloVecStr(t.GetForwardVector()) + " box " + SoloVecStr(t.GetBoundingMins()) + " " + SoloVecStr(t.GetBoundingMaxs()) +
+				" parent " + t.GetMoveParent() + " owner " + t.GetOwner())
+	}
 	local inFace = 0
 	foreach (fc in SoloEntFloor.faces) if ("ent" in fc && fc.ent.IsValid() && fc.ent.GetClassname() == "projected_wall_entity") inFace++
 	printl("[SOLO-REPORT] bridge faces in the floor list: " + inFace + " of " + SoloEntFloor.faces.len() + " entity floors")
