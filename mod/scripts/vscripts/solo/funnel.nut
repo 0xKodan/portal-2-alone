@@ -130,6 +130,9 @@
 		local A = sg.s + sg.f * a, v = A - c, h = SoloFlat(v).Length()
 		// walk in (the beam reaches the body) or jump up into it (it is overhead)
 		local ok = v.Length() < SOLO_FUNNEL_R + 12 || (h < SOLO_FUNNEL_R - 8 && v.z > 0 && v.z < SOLO_JUMP_UP + SOLO_FUNNEL_R - 12)
+		// or step off a ledge and fall into it (it runs below, beside the ledge, open air above it - mp_coop_tbeam_redirect:
+		// a beam across the pit a little under the platform's edge)
+		if (!ok && v.z < 0 && v.z > -220 && h < SOLO_FUNNEL_R + 40 && SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) ok = true
 		if (ok && (best == null || base + a < best)) best = base + a
 		base += sg.len
 	}
@@ -253,8 +256,11 @@
 	foreach (sg in chain) {
 		for (local a = 0.0; a <= sg.len; a += 32.0) {
 			local A = sg.s + sg.f * a
-			foreach (off in [Vector(0, 0, 0), Vector(40, 0, 0), Vector(-40, 0, 0), Vector(0, 40, 0), Vector(0, -40, 0)]) {
-				local F = SoloFindFloor(A.x + off.x, A.y + off.y, A.z + 8, A.z - 200)
+			// (under it, or on a ledge beside it - also one above it, to step off into it)
+			local offs = [Vector(0, 0, 0)]
+			foreach (r in [40.0, 80.0, 110.0]) foreach (d in SOLO_DIRS) offs.append(d * r)
+			foreach (off in offs) {
+				local F = SoloFindFloor(A.x + off.x, A.y + off.y, A.z + 200, A.z - 200)
 				if (F == null || SoloInHazard(F) || SoloFunnelEntry(chain, F) == null) continue
 				local d = (F - from).Length()
 				if (d < bd) { bd = d; best = F }
