@@ -420,7 +420,22 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			return
 		}
 		if (t - m.wpT0 > 8.0) { SoloBotMoveDone(false, "봇이 뛰어내리지 못함"); return }
-		if (!onGround) { m.lastCheckT = t; m.lastCheckPos = o; return }   // falling: no stuck checks, keep momentum
+		if (!onGround) {   // falling: no stuck checks
+			m.lastCheckT = t; m.lastCheckPos = o
+			// steer down onto the landing: walking off a high ledge at walk speed carries far past a narrow target
+			// (mp_coop_catapult_2: a 232u drop onto a light bridge 72u out - 0.9 s of fall at 175 is 154u: over the bridge
+			// and into the goo). Coming down, set the sideways speed that ends right at the waypoint.
+			if (v.z < 0 && o.z - wp.pos.z > 8) {
+				local tl = SoloFallTime(v.z, o.z - wp.pos.z)
+				if (tl > 0.08) {
+					local need = SoloFlat(wp.pos - o) * (1.0 / tl), cap = SoloFlat(v).Length()
+					if (cap < SOLO_WALK_SPEED) cap = SOLO_WALK_SPEED
+					if (need.Length() > cap) need = SoloNorm(need) * cap
+					bot.SetVelocity(Vector(need.x, need.y, v.z))
+				}
+			}
+			return
+		}
 		local prev = m.k > 0 ? m.path[m.k - 1].pos : o
 		local dir = SoloNorm(SoloFlat(wp.pos - prev))
 		if (dir.Length() < 0.5) dir = SoloNorm(SoloFlat(wp.pos - o))
