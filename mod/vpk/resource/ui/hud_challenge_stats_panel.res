@@ -31,7 +31,7 @@
 		"ControlName"		"ImagePanel"
 		"fieldName"		"CounterBg"
 		"xpos"		"r145"
-		"ypos"		"100"
+		"ypos"		"120"
 		"wide"		"135"
 		"tall"		"25"
 		"scaleImage"		"1"
