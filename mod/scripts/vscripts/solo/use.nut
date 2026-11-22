@@ -310,7 +310,7 @@
 		if (!knob.IsValid()) return
 		if ((Solo.bot.EyePosition() - target).Length() > 110) { SoloHud("봇이 레버까지 못 감", 1.5); return }
 		SoloBotFace(target)
-		SoloLater(0.2, function() : (knob) { if (knob.IsValid()) { EntFireByHandle(knob, "Use", "", 0, Solo.bot, Solo.bot); SoloLog("bot pulled " + knob); SoloLeverHint.done = true } })
+		SoloLater(0.2, function() : (knob) { if (knob.IsValid()) { EntFireByHandle(knob, "Use", "", 0, Solo.bot, Solo.bot); SoloLog("bot pulled " + knob) } })
 		SoloHud("봇: 레버 당김", 1.0)
 	}
 	if ((Solo.bot.EyePosition() - target).Length() < 80) { pull(); return }
@@ -320,21 +320,39 @@
 	SoloHud("봇: 레버 당기러 감", 1.0)
 	SoloBotGoThenDo(spot, "봇이 레버까지 못 감", pull)
 }
-// In a room with levers: a hint how to make the bot pull one (shown while the human is near a lever, until the bot has
-// pulled one on a ping)
-::SoloLeverHint <- { levers = null, shown = false, done = false, next = 0.0 }
+// In a room with levers (two pulled together): a three-step hint while the human is near a lever, following the action
+// stack - countdown ping (stack on) -> look ping at a lever (stacked) -> countdown ping again (run). Over once a stack
+// has run; a cleared stack starts it over.
+::SoloLeverHint <- { levers = null, shown = "", done = false, next = 0.0 }
 ::SOLO_LEVER_HINT_DIST <- 420.0
+::SOLO_LEVER_HINTS <- {
+	cd = "카운트다운 핑: 행동 쌓기",
+	lever = "레버를 보고 보기 핑: 레버 당기기",
+	run = "카운트다운 핑 다시: " + SOLO_COUNTDOWN_SECS.tointeger() + "초 뒤 행동 실행하기"
+}
 ::SoloLeverHintTick <- function(t) {
 	local h = SoloLeverHint
 	if (!Solo.ready || t < h.next) return
-	h.next = t + 0.5
+	h.next = t + 0.3
 	if (h.levers == null) { h.levers = []; foreach (c in SoloCountdownTargets()) if (c.lever) h.levers.append(c.ent) }
 	if (h.levers.len() == 0) return
-	local near = false
-	if (!h.done) foreach (e in h.levers) if (e.IsValid() && (e.GetCenter() - Solo.human.EyePosition()).Length() < SOLO_LEVER_HINT_DIST) near = true
-	if (near == h.shown) return
-	h.shown = near
-	if (near) SoloHint("solo_hint_lever", "레버를 보고 보기 핑: 레버 당기기", "+mouse_menu"); else SoloHintEnd("solo_hint_lever")
+	if (SoloStack.run != null && SoloStack.run.items.len() > 0) h.done = true
+	local want = ""
+	if (!h.done) {
+		local near = false
+		foreach (e in h.levers) if (e.IsValid() && (e.GetCenter() - Solo.human.EyePosition()).Length() < SOLO_LEVER_HINT_DIST) near = true
+		if (near) {
+			if (!SoloStack.on) want = "cd"
+			else {
+				want = "lever"
+				foreach (it in SoloStack.items) if (SoloSigPullsLever(it)) want = "run"
+			}
+		}
+	}
+	if (want == h.shown) return
+	if (h.shown != "") SoloHintEnd("solo_hint_lever_" + h.shown)
+	h.shown = want
+	if (want != "") SoloHint("solo_hint_lever_" + want, SOLO_LEVER_HINTS[want], "+mouse_menu")
 }
 Solo.tickFns.append(SoloLeverHintTick)
 
