@@ -281,3 +281,29 @@
 	::SoloReplanBudget = 1
 	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, Q = best } }], null)
 }
+
+// Riding with nothing to do (after a funnel ping) and stuck at the end - against a door's lintel, a wall: get off by
+// itself onto the nearest floor it can reach out of the beam there (it then walks on through the door)
+::SoloFunnelIdle <- { along = -1.0, t = 0.0, done = false, next = 0.0 }
+::SoloFunnelIdleTick <- function(t) {
+	local h = SoloFunnelIdle
+	if (!Solo.ready || t < h.next) return
+	h.next = t + 0.25
+	if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { h.along = -1.0; h.done = false; return }
+	local inf = SoloFunnelInside(Solo.bot)
+	if (inf == null) { h.along = -1.0; h.done = false; return }
+	if (inf.along > h.along + 4) { h.along = inf.along; h.t = t; return }
+	if (h.done || t - h.t < 1.5) return
+	h.done = true
+	local best = null, bd = 999999.0, o = Solo.bot.GetOrigin()
+	foreach (x in SoloFunnelExits(inf.chain)) {
+		if (fabs(x.along - inf.along) > 160) continue
+		local d = (x.F - o).Length()
+		if (d < bd) { bd = d; best = x.F }
+	}
+	if (best == null) { SoloLog("funnel: stuck at along " + inf.along + ", no floor to get off onto"); return }
+	SoloLog("funnel: stuck at along " + inf.along + " with nothing to do - getting off onto " + SoloVecStr(best))
+	SoloHud("봇: 유도 터널에서 내림", 1.0)
+	SoloBotGoTo(best)
+}
+Solo.tickFns.append(SoloFunnelIdleTick)
