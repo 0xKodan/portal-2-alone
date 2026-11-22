@@ -44,7 +44,7 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 ::SoloBridgeFace <- function(e) {
 	local f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector()
 	if (u.z < 0) u = u * -1
-	if (u.z < 0.7) return null   // a vertical bridge is a wall
+	if (u.z < 0.65) return null   // a (near) vertical bridge is a wall (a 45 degree one, out of a slanted portal, is walked on: u.z 0.707, rounding)
 	local o = e.GetOrigin(), mins = e.GetBoundingMins(), maxs = e.GetBoundingMaxs()
 	// the box is world-aligned around the origin (mp_coop_wall_intro: a bridge along +y had the box x -32..32,
 	// y 0..823.7 - its x extent, taken for the length, was the width: a 32u stub nobody could walk on). The length is
@@ -62,8 +62,10 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	local c = o + f * (len * 0.5)
 	local r = fabs(f.x) * len * 0.5 + fabs(l.x) * 32, s = fabs(f.y) * len * 0.5 + fabs(l.y) * 32
 	local zr = fabs(f.z) * len * 0.5 + fabs(l.z) * 32
-	if (!(e in SoloBridgeLogged)) {
-		SoloBridgeLogged[e] <- true
+	// logged whenever it changes (a portal moved: the same entity, re-aimed)
+	local lk = SoloVecStr(o) + SoloVecStr(f)
+	if (!(e in SoloBridgeLogged) || SoloBridgeLogged[e] != lk) {
+		SoloBridgeLogged[e] <- lk
 		SoloLog("light bridge " + e + " from " + SoloVecStr(o) + " dir " + SoloVecStr(f) + " len " + len + " (box " + SoloVecStr(mins) + " " + SoloVecStr(maxs) + ")")
 	}
 	return { c = c, n = u, ax = f, ex = len * 0.5, ay = l, ey = 32.0, pts = null,
