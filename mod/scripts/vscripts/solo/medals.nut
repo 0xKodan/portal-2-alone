@@ -14,7 +14,7 @@
 	// course 2 (designer, 2026-11-22; come_along and fling_crushers may go to 0 once their swap is fixed, fan may be
 	// lower)
 	mp_coop_fling_3 = 0, mp_coop_infinifling_train = 0, mp_coop_come_along = 0, mp_coop_fling_1 = 0,
-	mp_coop_catapult_1 = 0, mp_coop_multifling_1 = 0, mp_coop_fling_crushers = 1, mp_coop_fan = 3
+	mp_coop_catapult_1 = 0, mp_coop_multifling_1 = 0, mp_coop_fling_crushers = 0, mp_coop_fan = 3
 }
 // optional per-map overrides: map = [silver, bronze]
 ::SOLO_MEDAL_LIMITS <- {}

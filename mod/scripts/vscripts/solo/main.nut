@@ -163,7 +163,7 @@ IncludeScript("solo/medals")
 IncludeScript("solo/gesture")
 // per-map fixes (only some maps have one)
 // (a broken map fix must never stop the whole mod from loading)
-foreach (m in ["mp_coop_start", "mp_coop_race_2"]) if (GetMapName() == m) { try { IncludeScript("solo/mapfix/" + m) } catch (e) { SoloLog("map fix " + m + " failed: " + e) } }
+foreach (m in ["mp_coop_start", "mp_coop_race_2", "mp_coop_fling_crushers"]) if (GetMapName() == m) { try { IncludeScript("solo/mapfix/" + m) } catch (e) { SoloLog("map fix " + m + " failed: " + e) } }
 
 SoloLog("main.nut loaded on " + GetMapName())
 SoloStartTimer(0.015)
