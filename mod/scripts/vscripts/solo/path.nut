@@ -237,7 +237,15 @@
 		// mp_coop_wall_block: a portal high on the far wall was searched only 160u down, found nothing and the pair
 		// was left out); a slanted one facing up (a 45 degree panel) pushes us out forwards and up, landing ahead of it
 		if (fabs(nq.z) < 0.5) exit = SoloFindFloor(qo.x + nq.x * 36, qo.y + nq.y * 36, qo.z + 8, qo.z - SOLO_MAX_DROP)
-		else if (nq.z < -0.5) exit = SoloFindFloor(qo.x, qo.y, qo.z - 40, qo.z - SOLO_MAX_DROP)
+		else if (nq.z < -0.9) exit = SoloFindFloor(qo.x, qo.y, qo.z - 40, qo.z - SOLO_MAX_DROP)
+		else if (nq.z < -0.5) {
+			// slanted, facing down (a 45 degree ceiling panel): we come out forwards and down. Right under its middle the
+			// panel itself is the "ceiling" over any floor - no headroom, no exit (mp_coop_wall_block: the light bridge
+			// out of that portal, a ramp down to the ledge, was never used): land a bit ahead of it
+			local h = SoloNorm(SoloFlat(nq))
+			exit = SoloFindFloor(qo.x + h.x * 64, qo.y + h.y * 64, qo.z, qo.z - SOLO_MAX_DROP)
+			if (exit == null) exit = SoloFindFloor(qo.x, qo.y, qo.z - 40, qo.z - SOLO_MAX_DROP)
+		}
 		else if (nq.z < 0.9) {
 			local h = SoloNorm(SoloFlat(nq))
 			exit = SoloFindFloor(qo.x + h.x * 64, qo.y + h.y * 64, qo.z + 48, qo.z - SOLO_MAX_DROP)
