@@ -442,7 +442,7 @@
 	SoloHeapPush(s.open, n)
 }
 
-// Gap crossing ("leap"): a landing 2-4 cells out in direction d, at most a step above p and well above whatever
+// Gap crossing ("leap"): a landing 2-6 cells out in direction d, at most a step above p and well above whatever
 // is in the gap (gapZ), reachable by walking off the edge (falling at walk speed) or, when the fall is too short
 // to carry the bot across, by jumping off it.
 ::SoloLeapRange <- function(h) {   // flat distance covered from the edge while falling h (jump if that's farther)
@@ -453,9 +453,11 @@
 	local jump = SOLO_WALK_SPEED * tj
 	return { walk = walk, jump = jump }
 }
+// (up to 6 cells: the jump range check below is what limits it - mp_coop_catapult_2: from the side of a light bridge
+// to a floor ~100u across, a jump of about 150u, but the landing was searched only 4 cells (96u) out: "no path")
 ::SoloPathLeaps <- function(s, cur, d, len, gapZ) {
 	local p = cur.pos
-	for (local n = 2; n <= 4; n++) {
+	for (local n = 2; n <= 6; n++) {
 		local c = p + d * (len * n)
 		local f = SoloFindFloor(c.x, c.y, p.z + SOLO_STEP_UP + 2, p.z - SOLO_MAX_DROP)
 		if (f == null || f.z < gapZ + SOLO_JUMP_UP) continue
@@ -499,7 +501,7 @@
 		if (type == "drop" && !SoloDropRoom(p, f)) continue
 		local cost = len + (type == "jump" ? 40 : 0) + (type == "drop" ? 8 + (-dz) * 0.05 : 0)
 		SoloPathPush(s, cur, f, cost, type, null)
-		// a gap right in front (deep drop or nothing): try landing across it, 2-4 cells out
+		// a gap right in front (deep drop or nothing): try landing across it, 2-6 cells out
 		if (dz < -SOLO_JUMP_UP) SoloPathLeaps(s, cur, d, len, f.z)
 	}
 	foreach (e in s.portals) {

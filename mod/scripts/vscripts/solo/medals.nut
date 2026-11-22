@@ -16,7 +16,7 @@
 	mp_coop_fling_3 = 0, mp_coop_infinifling_train = 0, mp_coop_come_along = 0, mp_coop_fling_1 = 0,
 	mp_coop_catapult_1 = 0, mp_coop_multifling_1 = 0, mp_coop_fling_crushers = 0, mp_coop_fan = 2
 	// course 3 (designer, 2026-11-22)
-	mp_coop_wall_intro = 0, mp_coop_wall_2 = 0, mp_coop_catapult_wall_intro = 0,
+	mp_coop_wall_intro = 0, mp_coop_wall_2 = 0, mp_coop_catapult_wall_intro = 0, mp_coop_wall_block = 0,
 }
 // optional per-map overrides: map = [silver, bronze]
 ::SOLO_MEDAL_LIMITS <- {}
