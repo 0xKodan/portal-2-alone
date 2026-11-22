@@ -144,6 +144,16 @@
 	if (SoloWalkableWide(from, dest)) { finish([{ pos = from, type = "walk", portal = null }, { pos = dest, type = "walk", portal = null }]); SoloHud("봇: 이동", 0.8); return }
 	SoloHud("봇: 경로 계산 중...", 1.0)
 	SoloPathStart(from, dest, function(path, partial) : (finish, dest, tail, onDone) {
+		// a "partial" path that ends right next to the goal is the path (mp_coop_fan: a launch spot at a ledge's edge,
+		// 10u past the last grid point - the move was dropped as unreachable)
+		if (path == null && partial != null && partial.len() > 0) {
+			local last = partial[partial.len() - 1].pos
+			if (SoloFlat(last - dest).Length() < 32 && fabs(last.z - dest.z) < 24) {
+				SoloLog("partial path ends " + SoloFlat(last - dest).Length() + "u from the goal - taken as found")
+				path = partial
+				path.append({ pos = dest, type = "walk", portal = null })
+			}
+		}
 		if (path != null) { finish(path); SoloHud("봇: 이동 (" + path.len() + "개 지점)", 1.0) }
 		else if (tail != null) {
 			// a follow-up (e.g. entering a portal / an exit tube) only makes sense from the real destination - but a
