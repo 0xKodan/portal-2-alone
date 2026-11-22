@@ -302,9 +302,11 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	local db = TraceLine(back, back - out * 600, null) * 600
 	// (closer, the wall's fittings poke through the sign). Every intact exit room measures 336 here; course 3's broken
 	// ones open up behind into wreckage that traces don't see (static props) - mp_coop_wall_intro: 488, the sign stood
-	// deep in the debris. No further back than in an intact room.
+	// deep in the debris. No further back than in an intact room - and in a broken one (deeper than any intact room)
+	// well in front of where the wreckage starts: at 272 a girder still poked through the sign's left side
 	local behind = db > 90 ? db - 64 : 0
-	if (behind > 272) behind = 272
+	if (db > 400) behind = 170
+	else if (behind > 272) behind = 272
 	local p = tubes - out * behind
 	local f = SoloFindFloor(p.x, p.y, p.z + 48, p.z - 96)
 	if (f == null) f = Vector(p.x, p.y, tubes.z)
