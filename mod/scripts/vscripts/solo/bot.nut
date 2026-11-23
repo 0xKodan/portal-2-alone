@@ -74,7 +74,9 @@
 	// line of sight from the bot's eye to the target point
 	local eye = bot.EyePosition(), aimAt = ping.pos + ping.normal * 1.5
 	local tr = SoloTrace(eye, aimAt, bot)
-	if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 8) {
+	// (blocked right at the target - within 32u of it - is not hidden: a surface of water just over a submerged spot,
+	// mp_coop_tbeam_drill's platform under the funnel, plainly in the bot's view, failed the old 8u margin)
+	if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 32) {
 		// not from here: walk to a spot that sees it, then shoot (mp_coop_tbeam_drill: the floor in a pit under a funnel,
 		// seen by the human, hidden from the bot by the pit's rim)
 		SoloLog("fire: target " + SoloVecStr(aimAt) + " hidden from the bot (blocked at " + SoloVecStr(tr.pos) + ")")
@@ -108,7 +110,7 @@
 			local cost = (F - from).Length()
 			if (cost >= bd) continue
 			local e = F + Vector(0, 0, eyeH), tr = SoloTrace(e, aimAt, Solo.bot)
-			if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 8) continue
+			if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 32) continue
 			bd = cost; best = F
 		}
 	}
