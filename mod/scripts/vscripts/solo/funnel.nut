@@ -204,6 +204,25 @@
 	}
 }
 
+// Moving inside a funnel: it holds a body on its axis - neither a push (SetVelocity) nor the bot's forward key moved it
+// sideways at all (mp_coop_tbeam_polarity2). So inside one the bot is moved in small steps (SetOrigin, ~220u/s,
+// stopped by walls) toward where it is going; out in the open, pushes work again.
+::SoloFunnelStep <- function(m, target) {
+	local bot = Solo.bot, c = bot.GetOrigin() + Vector(0, 0, 36), t = Time()
+	local dt = ("fsT" in m) ? t - m.fsT : 0.05
+	m.fsT <- t
+	if (dt > 0.1) dt = 0.1
+	local d = target - c, len = d.Length()
+	if (len < 1) return
+	local step = 220.0 * dt
+	if (step < 4) step = 4.0
+	if (step > len) step = len
+	local n = c + d * (step / len)
+	if (SoloTrace(c, n + SoloNorm(d) * 16, Solo.bot).hit) return   // a wall in the way
+	bot.SetOrigin(n - Vector(0, 0, 36))
+	bot.SetVelocity(SoloNorm(d) * 220.0)
+}
+
 // ---- riding (bot.nut SoloBotTickMove hands "funnel" waypoints here). Phases: in (walk / jump into the beam), ride
 // (let it carry us to the exit point), out (push sideways out of the beam), down (fall onto the exit floor).
 // a1 null: ride to wherever it goes and stay in.
@@ -269,11 +288,12 @@
 		if (lx != null && lx.d < SOLO_FUNNEL_R - 6) {
 			m.fpW = x; m.fp = "ride"; if ("fpA" in m) delete m.fpA
 			SoloLog("funnel: changed - riding on at along " + lx.along)
+			if (x.a1 == null) SoloBotMoveDone(true, "봇: 유도 터널 갈아탐")
 			return
 		}
-		if (t - m.fpT > 4.0) { SoloBotMoveDone(false, "봇: 다른 유도 터널로 못 갈아탐"); return }
-		local dv = SoloNorm(x.to - c) * 230.0
-		bot.SetVelocity(dv)
+		if (t - m.fpT > 5.0) { SoloBotMoveDone(false, "봇: 다른 유도 터널로 못 갈아탐"); return }
+		if (loc != null && loc.d < SOLO_FUNNEL_R + 4) SoloFunnelStep(m, x.to)   // still in the first one
+		else bot.SetVelocity(SoloNorm(x.to - c) * 230.0)                        // across the open air
 		return
 	}
 	if (m.fp == "out") {
@@ -281,12 +301,10 @@
 		if (loc == null || loc.d > SOLO_FUNNEL_R + 2) { m.fp = "down"; return }
 		// standing on the floor below already (a beam just above the floor still "holds" a body standing there)
 		if (SoloOnGround(bot) && v.z > -1 && fabs(o.z - T.z) < 24) { m.fp = "down"; return }
-		// out sideways, and down when the floor is below - like a player looking down and walking (mp_coop_tbeam_redirect:
-		// in a doorway the sides were the door frame, a push sideways only floundered; the floor was 28u under the feet)
-		local hv = d.Length() > 1 ? SoloNorm(d) * (T.z < o.z - 8 ? 150.0 : 220.0) : Vector(0, 0, 0)
-		local vz = T.z < o.z - 8 ? -240.0 : v.z
-		bot.SetVelocity(Vector(hv.x, hv.y, vz))
 		if (t - m.fpT > 4.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
+		// out toward the exit: sideways, and down when the floor is below (mp_coop_tbeam_redirect: in a doorway the sides
+		// were the door frame; the floor was 28u under the feet)
+		SoloFunnelStep(m, T + Vector(0, 0, 36))
 		return
 	}
 	// down: steer onto the exit floor, done once standing near it
@@ -306,6 +324,26 @@
 		local want = SoloNorm(SoloFlat(wp.pos - o)) * SOLO_WALK_SPEED
 		bot.SetVelocity(Vector(want.x, want.y, v.z))
 	}
+}
+
+// riding one funnel and the other one pinged: push across into it now and ride it (the point on its axis nearest to us,
+// toward the pinged spot)
+::SoloBotFunnelCross <- function(inf, chain, toward) {
+	local c = Solo.bot.GetOrigin() + Vector(0, 0, 36), best = null, bd = 999999.0
+	foreach (sg in chain) {
+		local q = SoloDot(c - sg.s, sg.f)
+		if (q < 16) q = 16.0
+		if (q > sg.len - 16) q = sg.len - 16
+		local T = sg.s + sg.f * q, d = (T - c).Length()
+		if (d < bd) { bd = d; best = T }
+	}
+	if (best == null) return
+	SoloLog("funnel: change into the pinged funnel toward " + SoloVecStr(best))
+	SoloHud("봇: 다른 유도 터널로 갈아탐", 1.0)
+	SoloPathCancel()
+	local w = { funnel = true, chain = inf.chain, a1 = inf.along, Q = best, xfer = { funnel = true, chain = chain, a1 = null, Q = best, to = best } }
+	SoloBotFollow([{ pos = Solo.bot.GetOrigin(), type = "walk", portal = null }, { pos = best, type = "funnel", portal = w }], best, null)
+	SoloBot.move.k = 1
 }
 
 // ---- a move ping through a funnel: get in and ride it. The ping ray passes the beam (it is not solid): the point on
