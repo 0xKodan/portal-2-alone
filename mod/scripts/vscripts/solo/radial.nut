@@ -157,7 +157,14 @@
 	case "move_here":
 		// the ping ray went through an excursion funnel: get in and ride it (funnel.nut)
 		local fch = SoloPingFunnel(sig)
-		if (fch != null) { SoloLog("move ping through a funnel"); SoloBotRideFunnel(fch); break }
+		if (fch != null) {
+			SoloLog("move ping through a funnel")
+			// already riding another one: change into the pinged one straight away (funnel.nut)
+			local inf = SoloFunnelInside(Solo.bot)
+			if (inf != null && inf.chain[0].ent != fch[0].ent) { SoloBotFunnelCross(inf, fch, sig.pos); break }
+			SoloBotRideFunnel(fch)
+			break
+		}
 		// "move here" on an entity (a lift platform, ...): the ping carries the entity, not a point - stand on top of it
 		if (sig.ent >= 0 && (fabs(sig.pos.x) > 65536 || fabs(sig.pos.z) > 65536)) {
 			local e = SoloEntAnyByIndex(sig.ent)
