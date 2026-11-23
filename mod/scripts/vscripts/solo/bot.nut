@@ -100,15 +100,20 @@
 
 // The line of a portal shot: like SoloTrace, but low thin things on the way - railings, fences - are shot through
 // (mp_coop_tbeam_drill: the railing along the walkway, 30u up, "hid" a target in plain view). Something hit is taken
-// for a railing when the line just 24u above the hit point crosses that spot freely (glass panels and walls are
-// taller); the trace goes on from just past it, at most three times.
+// for a railing when it is low - the line just 24u above the hit point crosses that spot freely (glass panels are
+// taller) - and thin - 10u further along the line we are out of it again (the top edge of a wall or a step is low
+// there too, but thick); the trace goes on from just past it (each pass at least 10u further, so a cap of 8 only
+// guards against odd geometry).
 ::SoloShotTrace <- function(from, to, ignore) {
 	local dir = SoloNorm(to - from), start = from
-	for (local k = 0; k < 3; k++) {
+	for (local k = 0; k < 8; k++) {
 		local tr = SoloTrace(start, to, ignore)
 		if (!tr.hit || (tr.pos - to).Length() <= 32) return tr
 		local h = tr.pos, up = Vector(0, 0, 24)
-		if (SoloTrace(h - dir * 6 + up, h + dir * 14 + up, ignore).hit) return { frac = (h - from).Length() / (to - from).Length(), pos = h, hit = true }
+		local blocked = { frac = (h - from).Length() / (to - from).Length(), pos = h, hit = true }
+		if (SoloTrace(h - dir * 6 + up, h + dir * 14 + up, ignore).hit) return blocked   // tall: a wall, glass
+		local back = SoloTrace(h + dir * 10, h - dir * 2, ignore)
+		if (back.hit && back.frac < 0.05) return blocked   // still inside it 10u on: thick (a wall's top, a step)
 		start = h + dir * 10
 	}
 	return { frac = 1.0, pos = to, hit = false }
