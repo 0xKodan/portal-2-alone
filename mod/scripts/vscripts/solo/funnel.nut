@@ -132,13 +132,13 @@
 		local ok = v.Length() < SOLO_FUNNEL_R + 12 || (h < SOLO_FUNNEL_R - 8 && v.z > 0 && v.z < SOLO_JUMP_UP + SOLO_FUNNEL_R - 12)
 		// or step off a ledge and fall into it (it runs below, beside the ledge, open air above it - mp_coop_tbeam_redirect:
 		// a beam across the pit a little under the platform's edge)
-		if (!ok && v.z < 0 && v.z > -220 && h < SOLO_FUNNEL_R + 40 && SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) ok = true
-		// and nothing solid between the body and the beam (mp_coop_tbeam_polarity2: a spot behind the wall the beam comes
-		// out of - close to its start point, through the wall - was picked first and the bot got stuck at the wall)
+		// walking / jumping in: nothing solid between the body and the beam (mp_coop_tbeam_polarity2: a spot behind the wall
+		// the beam comes out of - close to its start point, through the wall - was picked first and the bot got stuck)
 		if (ok) {
 			local in8 = sg.s + sg.f * (a < 8 ? 8.0 : (a > sg.len - 8 ? sg.len - 8 : a))
 			if (SoloTrace(c, in8, SoloIgnore()).hit) ok = false
 		}
+		if (!ok && v.z < 0 && v.z > -220 && h < SOLO_FUNNEL_R + 40 && SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) ok = true
 		if (ok && (best == null || base + a < best)) best = base + a
 		base += sg.len
 	}
