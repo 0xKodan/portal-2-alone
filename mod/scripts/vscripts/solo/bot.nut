@@ -283,6 +283,21 @@
 		// how to start this whole move over (re-plan after the bot got stuck, with the stuck spots marked)
 		if (SoloBot.move != null) SoloBot.move.retry <- function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }
 	}
+	// riding an excursion funnel and the goal is a floor nearby, in plain sight, not above: straight off the beam toward
+	// it (mp_coop_tbeam_end: hanging at the top of a beam with the floor right beside it, the path search found no way
+	// out and the bot stayed up there)
+	local inf = tail == null ? SoloFunnelInside(Solo.bot) : null
+	if (inf != null) {
+		local o = Solo.bot.GetOrigin(), c = o + Vector(0, 0, 36)
+		if (SoloFlat(dest - o).Length() < 600 && dest.z <= o.z + 24 && !SoloTrace(c, dest + Vector(0, 0, 36), SoloIgnore()).hit) {
+			SoloLog("riding a funnel: straight off it to " + SoloVecStr(dest))
+			local w = { funnel = true, chain = inf.chain, a1 = inf.along, Q = dest }
+			finish([{ pos = o, type = "walk", portal = null }, { pos = dest, type = "funnel", portal = w }])
+			if (SoloBot.move != null) SoloBot.move.k = 1
+			SoloHud("봇: 유도 터널에서 내림", 1.0)
+			return
+		}
+	}
 	if (SoloWalkableWide(from, dest)) { finish([{ pos = from, type = "walk", portal = null }, { pos = dest, type = "walk", portal = null }]); SoloHud("봇: 이동", 0.8); return }
 	SoloHud("봇: 경로 계산 중...", 1.0)
 	SoloPathStart(from, dest, function(path, partial) : (finish, dest, tail, onDone) {
