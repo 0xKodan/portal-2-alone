@@ -116,7 +116,35 @@
 
 ::SoloFunnelEdges <- function() {
 	local out = []
-	foreach (ch in SoloFunnelChains()) out.append({ chain = ch, exits = SoloFunnelExits(ch) })
+	foreach (ch in SoloFunnelChains()) out.append({ chain = ch, exits = SoloFunnelExits(ch), xfers = [] })
+	// changing funnels on the way (mp_coop_tbeam_polarity2): where a beam passes another one within reach, push across
+	// into it and ride that one on - one change per edge. Per pair of segments, the closest pass per 120u of the way.
+	foreach (X in out) {
+		local baseX = 0.0
+		foreach (sx in X.chain) {
+			for (local a = 24.0; a <= sx.len - 8; a += 40.0) {
+				local P = sx.s + sx.f * a
+				foreach (Y in out) {
+					local baseY = 0.0
+					foreach (sy in Y.chain) {
+						if (sy.ent != sx.ent) {
+							local q = SoloDot(P - sy.s, sy.f)
+							if (q >= 16 && q <= sy.len - 16) {
+								local T = sy.s + sy.f * q, d = (T - P).Length()
+								if (d < SOLO_FUNNEL_R * 2 + 40 && d > 8 && !SoloTrace(P, T, SoloIgnore()).hit) {
+									local key = floor((baseX + a) / 120.0).tointeger(), dup = false
+									foreach (o in X.xfers) if (o.key == key && o.seg == sy.ent) { dup = true; if (d < o.d) { o.from = baseX + a; o.to = T; o.toAlong = baseY + q; o.d = d } }
+									if (!dup) X.xfers.append({ key = key, seg = sy.ent, from = baseX + a, chain = Y.chain, exits = Y.exits, to = T, toAlong = baseY + q, d = d })
+								}
+							}
+						}
+						baseY += sy.len
+					}
+				}
+			}
+			baseX += sx.len
+		}
+	}
 	return out
 }
 
@@ -161,6 +189,16 @@
 			local w = { funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q }
 			SoloPathPush(s, cur, x.F, (x.along - a0) * 0.8 + 40.0 + (x.Q.z - x.F.z) * 0.05, "funnel", w)
 		}
+		// or change into another funnel on the way and get out of that one
+		foreach (xf in fe.xfers) {
+			if (xf.from < a0 + 16) continue
+			foreach (x in xf.exits) {
+				if (x.along < xf.toAlong + 16) continue
+				local w = { funnel = true, chain = fe.chain, a1 = xf.from, Q = x.Q,
+					xfer = { funnel = true, chain = xf.chain, a1 = x.along, Q = x.Q, to = xf.to } }
+				SoloPathPush(s, cur, x.F, (xf.from - a0) * 0.8 + xf.d + (x.along - xf.toAlong) * 0.8 + 80.0, "funnel", w)
+			}
+		}
 	}
 }
 
@@ -168,9 +206,10 @@
 // (let it carry us to the exit point), out (push sideways out of the beam), down (fall onto the exit floor).
 // a1 null: ride to wherever it goes and stay in.
 ::SoloBotFunnelTick <- function(t, m, wp) {
-	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity(), w = wp.portal, c = o + Vector(0, 0, 36)
+	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity(), c = o + Vector(0, 0, 36)
 	m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t
-	if (!("fp" in m) || m.fpK != m.k) { m.fp <- "in"; m.fpK <- m.k; m.fpT <- t; m.fpJ <- 0.0; if ("fpA" in m) delete m.fpA }
+	if (!("fp" in m) || m.fpK != m.k) { m.fp <- "in"; m.fpK <- m.k; m.fpT <- t; m.fpJ <- 0.0; if ("fpA" in m) delete m.fpA; m.fpW <- wp.portal }
+	local w = m.fpW   // the funnel being ridden (after a change: the second one)
 	local loc = SoloFunnelLocate(w.chain, c)
 	if (t - m.fpT > 25.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
 	if (m.fp == "in") {
@@ -212,6 +251,7 @@
 			SoloFunnelRev[w.chain[loc.i].ent] <- true
 			SoloLog("funnel: " + w.chain[loc.i].ent + " flows backwards - left out of plans")
 		}
+		if (loc.along >= w.a1 - 6 && "xfer" in w) { m.fp = "cross"; m.fpT <- t; SoloLog("funnel: changing funnels at along " + loc.along + " toward " + SoloVecStr(w.xfer.to)); return }
 		if (loc.along >= w.a1 - 6) { m.fp = "out"; m.fpT <- t; m.fpQ <- w.Q; SoloLog("funnel: out at along " + loc.along + " toward " + SoloVecStr(w.Q)); return }
 		// not getting on (mp_coop_tbeam_redirect: the beam runs through a doorway with the body's head against the lintel,
 		// and the bot hung there): get out now, toward the exit floor - it is usually right there below
@@ -220,6 +260,18 @@
 			m.fp = "out"; m.fpT <- t; m.fpQ <- wp.pos
 			SoloLog("funnel: stuck at along " + loc.along + " (head against something?) - out toward " + SoloVecStr(wp.pos))
 		}
+		return
+	}
+	if (m.fp == "cross") {   // push across into the other funnel; ride that one once inside it
+		local x = w.xfer, lx = SoloFunnelLocate(x.chain, c)
+		if (lx != null && lx.d < SOLO_FUNNEL_R - 6) {
+			m.fpW = x; m.fp = "ride"; if ("fpA" in m) delete m.fpA
+			SoloLog("funnel: changed - riding on at along " + lx.along)
+			return
+		}
+		if (t - m.fpT > 4.0) { SoloBotMoveDone(false, "봇: 다른 유도 터널로 못 갈아탐"); return }
+		local dv = SoloNorm(x.to - c) * 230.0
+		bot.SetVelocity(dv)
 		return
 	}
 	if (m.fp == "out") {
