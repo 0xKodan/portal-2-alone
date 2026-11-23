@@ -75,11 +75,44 @@
 	local eye = bot.EyePosition(), aimAt = ping.pos + ping.normal * 1.5
 	local tr = SoloTrace(eye, aimAt, bot)
 	if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 8) {
+		// not from here: walk to a spot that sees it, then shoot (mp_coop_tbeam_drill: the floor in a pit under a funnel,
+		// seen by the human, hidden from the bot by the pit's rim)
+		SoloLog("fire: target " + SoloVecStr(aimAt) + " hidden from the bot (blocked at " + SoloVecStr(tr.pos) + ")")
+		if (!("fireFromTries" in ping)) {
+			local spot = SoloFireSpot(aimAt)
+			if (spot != null) {
+				ping.fireFromTries <- 1
+				SoloLog("fire: walking to " + SoloVecStr(spot) + " to shoot from there")
+				SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
+				::SoloReplanBudget = 1
+				SoloBotGoToThen(spot, [], function(ok) : (idx, ping) { if (ok) SoloBotFire(idx, ping); else SoloHud("봇이 쏠 자리까지 못 감", 1.5) })
+				return
+			}
+		}
 		SoloHud("봇 위치에서 그 지점이 안 보임", 1.5)
 		return
 	}
 	SoloBotFace(ping.pos)
 	SoloBot.act = { kind = "fire", idx = idx, pos = ping.pos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = null, firedAt = 0.0 }
+}
+
+// A floor spot near the bot from which its eye sees `aimAt` (rings around the target, nearest to the bot wins)
+::SoloFireSpot <- function(aimAt) {
+	local from = SoloBotFloor(), best = null, bd = 999999.0
+	local eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
+	foreach (r in [96.0, 160.0, 240.0, 320.0, 420.0, 540.0]) {
+		for (local i = 0; i < 12; i++) {
+			local a = i * PI / 6.0, c = aimAt + Vector(cos(a) * r, sin(a) * r, 0)
+			local F = SoloFindFloor(c.x, c.y, from.z + 160, from.z - 160)
+			if (F == null || SoloInHazard(F)) continue
+			local cost = (F - from).Length()
+			if (cost >= bd) continue
+			local e = F + Vector(0, 0, eyeH), tr = SoloTrace(e, aimAt, Solo.bot)
+			if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 8) continue
+			bd = cost; best = F
+		}
+	}
+	return best
 }
 
 // Crouch-jump: duck right away (the hull shrinks to 36u in the air), stand up again a little after
