@@ -71,7 +71,7 @@
 	local c = p.GetOrigin() + Vector(0, 0, 36)
 	foreach (ch in SoloFunnelChains()) {
 		local l = SoloFunnelLocate(ch, c)
-		if (l != null && l.d < SOLO_FUNNEL_R) return { chain = ch, along = l.along }
+		if (l != null && l.d < SOLO_FUNNEL_R) return { chain = ch, along = l.along, seg = ch[l.i] }
 	}
 	return null
 }
@@ -136,7 +136,7 @@
 								if (d < SOLO_FUNNEL_R * 2 + 140 && d > 8 && !SoloTrace(P, T, SoloIgnore()).hit) {
 									local key = floor((baseX + a) / 120.0).tointeger(), dup = false
 									foreach (o in X.xfers) if (o.key == key && o.seg == sy.ent) { dup = true; if (d < o.d) { o.from = baseX + a; o.to = T; o.toAlong = baseY + q; o.d = d } }
-									if (!dup) X.xfers.append({ key = key, seg = sy.ent, from = baseX + a, chain = Y.chain, exits = Y.exits, to = T, toAlong = baseY + q, d = d })
+									if (!dup) X.xfers.append({ key = key, seg = sy.ent, segObj = sy, from = baseX + a, chain = Y.chain, exits = Y.exits, to = T, toAlong = baseY + q, d = d })
 								}
 							}
 						}
@@ -197,7 +197,7 @@
 			foreach (x in xf.exits) {
 				if (x.along < xf.toAlong + 16) continue
 				local w = { funnel = true, chain = fe.chain, a1 = xf.from, Q = x.Q,
-					xfer = { funnel = true, chain = xf.chain, a1 = x.along, Q = x.Q, to = xf.to } }
+					xfer = { funnel = true, chain = xf.chain, seg = xf.segObj, a1 = x.along, Q = x.Q, to = xf.to } }
 				SoloPathPush(s, cur, x.F, (xf.from - a0) * 0.8 + xf.d + (x.along - xf.toAlong) * 0.8 + 80.0, "funnel", w)
 			}
 		}
@@ -284,7 +284,8 @@
 		return
 	}
 	if (m.fp == "cross") {   // push across into the other funnel; ride that one once inside it
-		local x = w.xfer, lx = SoloFunnelLocate(x.chain, c)
+		// (inside the target beam itself - the chain may include the beam we are leaving)
+		local x = w.xfer, lx = SoloFunnelLocate("seg" in x ? [x.seg] : x.chain, c)
 		if (lx != null && lx.d < SOLO_FUNNEL_R - 6) {
 			m.fpW = x; m.fp = "ride"; if ("fpA" in m) delete m.fpA
 			SoloLog("funnel: changed - riding on at along " + lx.along)
@@ -328,9 +329,9 @@
 
 // riding one funnel and the other one pinged: push across into it now and ride it (the point on its axis nearest to us,
 // toward the pinged spot)
-::SoloBotFunnelCross <- function(inf, chain, toward) {
+::SoloBotFunnelCross <- function(inf, chain, seg, toward) {
 	local c = Solo.bot.GetOrigin() + Vector(0, 0, 36), best = null, bd = 999999.0
-	foreach (sg in chain) {
+	foreach (sg in [seg]) {
 		local q = SoloDot(c - sg.s, sg.f)
 		if (q < 16) q = 16.0
 		if (q > sg.len - 16) q = sg.len - 16
@@ -341,7 +342,7 @@
 	SoloLog("funnel: change into the pinged funnel toward " + SoloVecStr(best))
 	SoloHud("봇: 다른 유도 터널로 갈아탐", 1.0)
 	SoloPathCancel()
-	local w = { funnel = true, chain = inf.chain, a1 = inf.along, Q = best, xfer = { funnel = true, chain = chain, a1 = null, Q = best, to = best } }
+	local w = { funnel = true, chain = inf.chain, a1 = inf.along, Q = best, xfer = { funnel = true, chain = chain, seg = seg, a1 = null, Q = best, to = best } }
 	SoloBotFollow([{ pos = Solo.bot.GetOrigin(), type = "walk", portal = null }, { pos = best, type = "funnel", portal = w }], best, null)
 	SoloBot.move.k = 1
 }
@@ -356,7 +357,7 @@
 		// the game's own ping stops on the funnel's surface (mp_coop_tbeam_redirect: the ping point was on the beam's
 		// side, normal facing out of it): the ping point itself next to an axis
 		local pa = SoloDot(sig.pos - sg.s, sg.f)
-		if (pa >= 0 && pa <= sg.len && (sig.pos - (sg.s + sg.f * pa)).Length() < SOLO_FUNNEL_R + 10) return ch
+		if (pa >= 0 && pa <= sg.len && (sig.pos - (sg.s + sg.f * pa)).Length() < SOLO_FUNNEL_R + 10) { ::SoloPingFunnelSeg = sg; return ch }
 		// closest points of the two segments (ray eye..ping, axis s..s+f*len)
 		local w0 = eye - sg.s, b = SoloDot(dir, sg.f), d = SoloDot(dir, w0), e = SoloDot(sg.f, w0)
 		local den = 1.0 - b * b
@@ -364,10 +365,11 @@
 		local tr = (b * e - d) / den, ta = (e - b * d) / den
 		if (tr < 0 || tr > dist - 16 || ta < 0 || ta > sg.len) continue
 		local gap = ((eye + dir * tr) - (sg.s + sg.f * ta)).Length()
-		if (gap < SOLO_FUNNEL_R - 10) return ch
+		if (gap < SOLO_FUNNEL_R - 10) { ::SoloPingFunnelSeg = sg; return ch }
 	}
 	return null
 }
+::SoloPingFunnelSeg <- null   // the segment SoloPingFunnel found (a chain's parts are separate beams through portals)
 ::SoloBotRideFunnel <- function(chain) {
 	// where to get in from: floor spots from which the beam can be reached, nearest to the bot first (height counts
 	// double); tried in turn when the way to one is not found (mp_coop_tbeam_polarity: the nearest was up on something

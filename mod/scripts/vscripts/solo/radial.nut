@@ -160,8 +160,9 @@
 		if (fch != null) {
 			SoloLog("move ping through a funnel")
 			// already riding another one: change into the pinged one straight away (funnel.nut)
+			// (another beam - also another part of the same chain, the beam on the far side of a portal: mp_coop_tbeam_polarity2)
 			local inf = SoloFunnelInside(Solo.bot)
-			if (inf != null && inf.chain[0].ent != fch[0].ent) { SoloBotFunnelCross(inf, fch, sig.pos); break }
+			if (inf != null && inf.seg.ent != ::SoloPingFunnelSeg.ent) { SoloBotFunnelCross(inf, fch, ::SoloPingFunnelSeg, sig.pos); break }
 			SoloBotRideFunnel(fch)
 			break
 		}
