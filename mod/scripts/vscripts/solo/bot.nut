@@ -71,19 +71,38 @@
 		SoloBot.act = { kind = "fire", idx = idx, pos = ping.pos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = back, firedAt = 0.0 }
 		return
 	}
-	// line of sight from the bot's eye to the target point
+	// line of sight from the bot's eye to the target point: the engine's own portal-shot trace when the plugin has it
+	// (asked once per spot; the answer comes back a frame later in SoloShotTraceDone), else the script's estimate
 	local eye = bot.EyePosition(), aimAt = ping.pos + ping.normal * 1.5
-	local tr = SoloShotTrace(eye, aimAt, bot)
-	// (blocked right at the target - within 32u of it - is not hidden: a surface of water just over a submerged spot,
-	// mp_coop_tbeam_drill's platform under the funnel, plainly in the bot's view, failed the old 8u margin)
-	if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 32) {
+	if (::SoloShotEngine != false && !("engineChecked" in ping)) {
+		::SoloShotReq = { idx = idx, ping = ping, aimAt = aimAt, t = Time() }
+		SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", bot.entindex(), eye.x, eye.y, eye.z, aimAt.x, aimAt.y, aimAt.z))
+		SoloLater(0.6, function() : (idx, ping) {   // no answer: no plugin trace - the estimate from now on
+			if (::SoloShotReq == null || ::SoloShotReq.ping != ping) return
+			::SoloShotReq = null; ::SoloShotEngine = false
+			SoloLog("shot line: no answer from the plugin - script estimate from now on")
+			ping.engineChecked <- true
+			SoloBotFire(idx, ping)
+		})
+		return
+	}
+	local hidden
+	if ("engineClear" in ping) hidden = !ping.engineClear
+	else {
+		local tr = SoloShotTrace(eye, aimAt, bot)
+		// (blocked right at the target - within 32u of it - is not hidden: a surface just over the spot)
+		hidden = tr.frac < 0.99 && (tr.pos - aimAt).Length() > 32
+		if (hidden) SoloLog("fire: target " + SoloVecStr(aimAt) + " hidden from the bot (blocked at " + SoloVecStr(tr.pos) + ")")
+	}
+	if (hidden) {
 		// not from here: walk to a spot that sees it, then shoot (mp_coop_tbeam_drill: the floor in a pit under a funnel,
 		// seen by the human, hidden from the bot by the pit's rim)
-		SoloLog("fire: target " + SoloVecStr(aimAt) + " hidden from the bot (blocked at " + SoloVecStr(tr.pos) + ")")
 		if (!("fireFromTries" in ping)) {
 			local spot = SoloFireSpot(aimAt, null)
 			if (spot != null) {
 				ping.fireFromTries <- 1
+				if ("engineChecked" in ping) delete ping.engineChecked   // (checked again from the new spot)
+				if ("engineClear" in ping) delete ping.engineClear
 				SoloLog("fire: walking to " + SoloVecStr(spot) + " to shoot from there")
 				SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
 				::SoloReplanBudget = 1
@@ -96,6 +115,31 @@
 	}
 	SoloBotFace(ping.pos)
 	SoloBot.act = { kind = "fire", idx = idx, pos = ping.pos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = null, firedAt = 0.0, ping = ping }
+}
+
+// the plugin's answer to solo_shottrace: where a portal shot from the bot's eye would stop, and that surface
+::SoloShotEngine <- null   // null untried, true answering, false not available
+::SoloShotReq <- null
+::SoloShotTraceDone <- function(ok, frac, x, y, z, nx, ny, nz, contents, flags, surface) {
+	local r = ::SoloShotReq
+	if (r == null) return
+	::SoloShotReq = null
+	if (!ok) {
+		::SoloShotEngine = false
+		SoloLog("shot line: plugin trace failed - script estimate from now on")
+		r.ping.engineChecked <- true
+		SoloBotFire(r.idx, r.ping)
+		return
+	}
+	if (::SoloShotEngine != true) SoloLog("shot line: using the engine's portal-shot trace")
+	::SoloShotEngine = true
+	local hit = Vector(x, y, z), clear = frac >= 0.999 || (hit - r.aimAt).Length() <= 24
+	// no-portal surface: SURF_NOPORTAL (0x20); glass: CONTENTS_WINDOW (0x2)
+	SoloLog(format("shot line: %s - hit %s (%.0fu short) surface %s flags 0x%X contents 0x%X%s%s", clear ? "clear" : "BLOCKED",
+		SoloVecStr(hit), (hit - r.aimAt).Length(), surface, flags, contents, (flags & 0x20) ? " no-portal" : "", (contents & 0x2) ? " glass" : ""))
+	r.ping.engineChecked <- true
+	r.ping.engineClear <- clear
+	SoloBotFire(r.idx, r.ping)
 }
 
 // The line of a portal shot: like SoloTrace, but low thin things on the way - railings, fences - are shot through
@@ -694,6 +738,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			if (spot != null) {
 				local idx = a.idx, ping = a.ping
 				ping.fireFromTries <- 1
+				if ("engineChecked" in ping) delete ping.engineChecked   // (checked again from the new spot)
+				if ("engineClear" in ping) delete ping.engineClear
 				SoloLog("fire: the shot missed the target - walking to " + SoloVecStr(spot) + " to shoot again")
 				SoloHud("봇: 다른 자리에서 다시 쏘기", 1.2)
 				::SoloReplanBudget = 1
