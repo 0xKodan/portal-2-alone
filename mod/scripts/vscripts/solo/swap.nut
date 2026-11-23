@@ -60,6 +60,19 @@ if (!("SoloSwapPlace" in getroottable())) ::SoloSwapPlace <- false
 
 	// --- colour fix jobs: human's re-fires first (hidden by the fade), then the bot's
 	local human = [], bot = []
+	// closed (fizzled) portals too get their firer handed over - with the plugin only, nothing to re-fire. Left with the
+	// old firer, the next time the new owner shot that portal entity the game kept the old firer (it sets it only when
+	// the entity is made): the human's new portals then belonged to the bot - fizzled when the BOT crossed a fizzler,
+	// and drawn with the bot's colour in the outline seen through walls (mp_coop_tbeam_polarity3)
+	if (::SoloSetFirerOK != false && !::SoloSwapPlace) {
+		foreach (p, k in SoloPortal.info) {
+			if (k.open || !p.IsValid()) continue
+			local owner = SoloPlayerOfGroup(k.group), f = k.firer
+			if (owner == null || f == owner || f == null || !f.IsValid() || (f != Solo.human && f != Solo.bot)) continue
+			SoloSetFirerWait[SoloEntIndex(p)] <- { portal = p, idx = k.idx, shooter = owner, pos = p.GetOrigin(), normal = p.GetForwardVector(), closed = true }
+			SoloServerCmd(format("cmd1 solo_setfirer %d %d %d", SoloEntIndex(p), SoloEntIndex(owner), SoloEntIndex(f)))
+		}
+	}
 	foreach (p, k in SoloPortal.info) {
 		if (!k.open || !p.IsValid()) continue
 		local owner = SoloPlayerOfGroup(k.group)
@@ -122,6 +135,7 @@ if (!("SoloSwapPlace" in getroottable())) ::SoloSwapPlace <- false
 		SoloLog("swap: firer of " + j.portal + " set to " + j.shooter)
 		return
 	}
+	if ("closed" in j) { SoloLog("swap: setting the firer of closed " + j.portal + " failed"); return }   // (nothing to re-fire)
 	::SoloSetFirerOK = false
 	SoloLog("swap: setting the firer of " + j.portal + " failed - re-firing it")
 	SoloRefire.jobs.append(j)
