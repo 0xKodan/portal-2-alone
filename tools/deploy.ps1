@@ -5,8 +5,12 @@ param(
 )
 . "$PSScriptRoot\common.ps1"
 
+# Pictures and fonts are copied over in place, not deleted first: deleted while the game runs, it took them as missing
+# for the rest of the session (the result sign came up as the purple-black checkerboard)
+$KeepInPlace = @('materials\vgui\solo', 'resource\solo')
 function Remove-Owned {
     foreach ($rel in $OwnedPaths) {
+        if (-not $Uninstall -and $KeepInPlace -contains $rel) { continue }
         $p = Join-Path $ModDir $rel
         if (Test-Path $p) { Remove-Item -Recurse -Force $p }
     }
@@ -37,13 +41,24 @@ Get-ChildItem (Join-Path $src 'cfg') -Filter 'solo*.cfg' | Copy-Item -Destinatio
 Copy-Item (Join-Path $src 'scripts\vgui_screens.txt') (Join-Path $ModDir 'scripts\vgui_screens.txt')
 Copy-Item (Join-Path $src 'scripts\mod_lessons.txt') (Join-Path $ModDir 'scripts\mod_lessons.txt')   # partner-view hint shows TAB (+solo_peek)
 Copy-Item -Recurse (Join-Path $src 'scripts\screens') (Join-Path $ModDir 'scripts\screens')
-New-Item -ItemType Directory -Force (Join-Path $ModDir 'materials\vgui') | Out-Null
-Copy-Item -Recurse (Join-Path $src 'materials\vgui\solo') (Join-Path $ModDir 'materials\vgui\solo')
+New-Item -ItemType Directory -Force (Join-Path $ModDir 'materials\vgui\solo') | Out-Null
+Get-ChildItem (Join-Path $src 'materials\vgui\solo') -File | ForEach-Object {
+    $to = Join-Path $ModDir ('materials\vgui\solo\' + $_.Name)
+    # unchanged files are left alone (the game may hold them open)
+    if (-not (Test-Path $to) -or (Get-Item $to).Length -ne $_.Length -or (Get-FileHash $to).Hash -ne (Get-FileHash $_.FullName).Hash) {
+        try { Copy-Item $_.FullName $to -Force -ErrorAction Stop } catch { Write-Warning "$($_.Exception.Message)" }
+    }
+}
 # menu overrides must be inside a VPK (any VPK beats loose files): update/pak02_dir.vpk, built by tools/makevpk.py
 try { Copy-Item (Join-Path $src 'pak02_dir.vpk') (Join-Path $ModDir 'pak02_dir.vpk') -ErrorAction Stop }
 catch { Write-Warning "pak02_dir.vpk is in use (game running?) - not updated" }
-New-Item -ItemType Directory -Force (Join-Path $ModDir 'resource') | Out-Null
-Copy-Item -Recurse (Join-Path $src 'resource\solo') (Join-Path $ModDir 'resource\solo')   # Pretendard (+ its licence)
+New-Item -ItemType Directory -Force (Join-Path $ModDir 'resource\solo') | Out-Null
+Get-ChildItem (Join-Path $src 'resource\solo') -File | ForEach-Object {   # Pretendard (+ its licence), in place
+    $to = Join-Path $ModDir ('resource\solo\' + $_.Name)
+    if (-not (Test-Path $to) -or (Get-FileHash $to).Hash -ne (Get-FileHash $_.FullName).Hash) {
+        try { Copy-Item $_.FullName $to -Force -ErrorAction Stop } catch { Write-Warning "$($_.Exception.Message)" }
+    }
+}
 New-Item -ItemType Directory -Force (Join-Path $ModDir 'addons') | Out-Null
 Copy-Item (Join-Path $src 'addons\solo_radial.vdf') (Join-Path $ModDir 'addons\solo_radial.vdf')   # plugin loads at startup (menu button)
 $dll = Join-Path $src $PluginRel
