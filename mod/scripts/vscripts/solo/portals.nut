@@ -118,6 +118,7 @@
 			k.firer = p.player; SoloPortal.pending.remove(i)
 		}
 		SoloLog("portal " + portal + " = group " + k.group + " #" + k.idx + " at " + SoloVecStr(portal.GetOrigin()))
+		SoloEnsureFirer(portal)
 		return
 	}
 	local best = null, bi = -1
@@ -143,6 +144,17 @@
 	SoloPortal.unmatched.append({ portal = portal, t = now })
 }
 
+// A portal entity shot again keeps the firer it was made with (the game sets it only then) - after a character swap
+// that is the other player: the portal then fizzled with THAT player crossing a fizzler, and the outline seen through
+// walls took that player's colour. Each time one is placed, its firer is made its group's owner (plugin; "0": whoever
+// it is now - the script's record of it was what went wrong).
+::SoloEnsureFirer <- function(portal) {
+	if (::SoloSetFirerOK == false || !(portal in SoloPortal.info)) return
+	local k = SoloPortal.info[portal], owner = SoloPlayerOfGroup(k.group)
+	if (owner == null || !owner.IsValid()) return
+	SoloServerCmd(format("cmd1 solo_setfirer %d %d 0", SoloEntIndex(portal), SoloEntIndex(owner)))
+	k.firer = owner
+}
 ::SoloOnPortalFizzled <- function(portal) {
 	if (portal in SoloPortal.info) SoloPortal.info[portal].open = false
 }

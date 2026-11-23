@@ -318,6 +318,8 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
     if (!g_edictBase) { Log("setfirer: edicts unknown"); return false; }
     char* pe = g_edictBase + portalIdx * g_edictSize;
     void* portal = EdictEnt(pe);
+    // oldIdx 0: "whichever player it is now" (the portal's own firer may not be what the script believes)
+    if (oldIdx == 0) oldIdx = newIdx == 1 ? 2 : 1;
     void* newP = EdictEnt(g_edictBase + newIdx * g_edictSize);
     void* oldP = EdictEnt(g_edictBase + oldIdx * g_edictSize);
     if (!HandleIs(portal, portalIdx) || !HandleIs(newP, newIdx) || !HandleIs(oldP, oldIdx)) { Log("setfirer: bad entities"); return false; }
@@ -326,13 +328,16 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
         if (g_firerOff < 0) {
             int c[64], n = 0;
             FindFirerOffsets(c, &n, 64);
-            for (int i = 0; i < n && g_firerOff < 0; i++)
-                if (*reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + c[i]) == hOld) g_firerOff = c[i];
+            for (int i = 0; i < n && g_firerOff < 0; i++) {
+                unsigned int v = *reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + c[i]);
+                if (v == hOld || v == hNew) g_firerOff = c[i];
+            }
             char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "setfirer: %d candidate offsets, m_hFiredByPlayer at 0x%X", n, g_firerOff); Log(m);
             if (g_firerOff < 0) return false;
         }
         unsigned int* f = reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + g_firerOff);
         if (*f != hOld && *f != hNew) { Log("setfirer: field does not hold the old firer"); return false; }
+        if (*f != hNew) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "setfirer: portal %d firer %d -> %d", portalIdx, oldIdx, newIdx); Log(m); }
         *f = hNew;
         *reinterpret_cast<int*>(pe) |= (1 << 0) | (1 << 8);   // FL_EDICT_CHANGED | FL_FULL_EDICT_CHANGED
         return true;
