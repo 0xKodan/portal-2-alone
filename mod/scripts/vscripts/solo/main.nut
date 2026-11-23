@@ -134,6 +134,22 @@
 	}
 }
 
+// The bot's own HUD (crosshair, portal reticle ...) only ever shows in that small picture: off for the bot's player,
+// on for the human's (the player input SetHUDVisibility = HIDEHUD_ALL on that player only). Checked every second -
+// a character swap exchanges who is who.
+::SoloHudOwner <- { human = null, bot = null, t = 0.0 }
+::SoloBotHudTick <- function(t) {
+	local h = SoloHudOwner
+	if (!Solo.ready || t < h.t) return
+	h.t = t + 1.0
+	if (h.human == Solo.human && h.bot == Solo.bot) return
+	h.human = Solo.human; h.bot = Solo.bot
+	EntFireByHandle(Solo.bot, "SetHUDVisibility", "0", 0, null, null)
+	EntFireByHandle(Solo.human, "SetHUDVisibility", "1", 0, null, null)
+	SoloLog("hud: bot's own HUD off (" + Solo.bot + "), human's on")
+}
+Solo.tickFns.append(SoloBotHudTick)
+
 ::SoloPeekOn <- function() { SoloPeek(1) }
 ::SoloPeekOff <- function() { SoloPeek(0) }
 
