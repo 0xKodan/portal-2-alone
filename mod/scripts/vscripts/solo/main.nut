@@ -103,6 +103,7 @@
 	SoloDoorsScan()
 	// the game's config.cfg runs after our +exec solo at launch and puts TAB back on +remote_view: bind ours again
 	SoloServerCmd("exec solo_binds")
+	SoloServerCmd("ss_pipsplit 0")   // (no partner picture unless TAB is held - also after a map change mid-peek)
 	SoloHud("솔로 협동 준비 완료  [V]이동 [X/G]포탈 [B]정지 [N]행동 쌓기 [H]스위치", 4.0)
 }
 
@@ -130,6 +131,9 @@
 	} else {
 		::SoloFullscreen = !("SOLO_TEST" in getroottable())
 		::SoloFullscreenT = 0.0
+		// PIP off again: left on, the next map loaded with the picture showing (the fullscreen cvar, already 1, did
+		// not change, so it never took over again until TAB was tapped)
+		SoloServerCmd("ss_pipsplit 0")
 		if (::SoloFullscreen) SoloServerCmd("ss_force_primary_fullscreen 1")
 	}
 }
