@@ -282,7 +282,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_floor"
+		"image"		"solo/cmd_portal2"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -297,7 +297,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_wall"
+		"image"		"solo/cmd_portal1"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -477,7 +477,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_floor"
+		"image"		"solo/cmd_portal2"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -492,7 +492,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_wall"
+		"image"		"solo/cmd_portal1"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -672,7 +672,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_floor"
+		"image"		"solo/cmd_portal2"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -687,7 +687,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_wall"
+		"image"		"solo/cmd_portal1"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -867,7 +867,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_floor"
+		"image"		"solo/cmd_portal2"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -882,7 +882,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_wall"
+		"image"		"solo/cmd_portal1"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1062,7 +1062,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_floor"
+		"image"		"solo/cmd_portal2"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1077,7 +1077,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_wall"
+		"image"		"solo/cmd_portal1"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1257,7 +1257,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_floor"
+		"image"		"solo/cmd_portal2"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1272,7 +1272,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_wall"
+		"image"		"solo/cmd_portal1"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1452,7 +1452,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_floor"
+		"image"		"solo/cmd_portal2"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1467,7 +1467,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_wall"
+		"image"		"solo/cmd_portal1"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1647,7 +1647,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_floor"
+		"image"		"solo/cmd_portal2"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1662,7 +1662,7 @@
 		"tall"		"24"
 		"scaleImage"		"1"
 		"visible"		"0"
-		"image"		"hud/commands/portal_place_wall"
+		"image"		"solo/cmd_portal1"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
