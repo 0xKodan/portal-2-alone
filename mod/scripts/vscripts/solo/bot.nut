@@ -73,7 +73,7 @@
 	}
 	// line of sight from the bot's eye to the target point
 	local eye = bot.EyePosition(), aimAt = ping.pos + ping.normal * 1.5
-	local tr = SoloTrace(eye, aimAt, bot)
+	local tr = SoloShotTrace(eye, aimAt, bot)
 	// (blocked right at the target - within 32u of it - is not hidden: a surface of water just over a submerged spot,
 	// mp_coop_tbeam_drill's platform under the funnel, plainly in the bot's view, failed the old 8u margin)
 	if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 32) {
@@ -98,6 +98,22 @@
 	SoloBot.act = { kind = "fire", idx = idx, pos = ping.pos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = null, firedAt = 0.0 }
 }
 
+// The line of a portal shot: like SoloTrace, but low thin things on the way - railings, fences - are shot through
+// (mp_coop_tbeam_drill: the railing along the walkway, 30u up, "hid" a target in plain view). Something hit is taken
+// for a railing when the line just 24u above the hit point crosses that spot freely (glass panels and walls are
+// taller); the trace goes on from just past it, at most three times.
+::SoloShotTrace <- function(from, to, ignore) {
+	local dir = SoloNorm(to - from), start = from
+	for (local k = 0; k < 3; k++) {
+		local tr = SoloTrace(start, to, ignore)
+		if (!tr.hit || (tr.pos - to).Length() <= 32) return tr
+		local h = tr.pos, up = Vector(0, 0, 24)
+		if (SoloTrace(h - dir * 6 + up, h + dir * 14 + up, ignore).hit) return { frac = (h - from).Length() / (to - from).Length(), pos = h, hit = true }
+		start = h + dir * 10
+	}
+	return { frac = 1.0, pos = to, hit = false }
+}
+
 // A floor spot near the bot from which its eye sees `aimAt` (rings around the target, nearest to the bot wins)
 ::SoloFireSpot <- function(aimAt) {
 	local from = SoloBotFloor(), best = null, bd = 999999.0
@@ -109,7 +125,7 @@
 			if (F == null || SoloInHazard(F)) continue
 			local cost = (F - from).Length()
 			if (cost >= bd) continue
-			local e = F + Vector(0, 0, eyeH), tr = SoloTrace(e, aimAt, Solo.bot)
+			local e = F + Vector(0, 0, eyeH), tr = SoloShotTrace(e, aimAt, Solo.bot)
 			if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 32) continue
 			bd = cost; best = F
 		}
