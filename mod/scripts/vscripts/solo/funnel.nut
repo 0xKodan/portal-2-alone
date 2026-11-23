@@ -176,6 +176,13 @@
 			if (SoloTrace(c, in8, SoloIgnore()).hit) ok = false
 		}
 		if (!ok && v.z < 0 && v.z > -220 && h < SOLO_FUNNEL_R + 40 && SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) ok = true
+		// or leap off a ledge across open air into it (level or lower, up to ~160u past its edge - mp_coop_tbeam_polarity:
+		// the beam ran 200u out from the platform's edge and 64u under it; nothing else got the bot in)
+		if (!ok && beside && v.z < 16 && v.z > -220 && h >= SOLO_FUNNEL_R + 40 && h < SOLO_FUNNEL_R + 160
+			&& SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) {
+			local over = Vector(A.x, A.y, c.z + 24)
+			if (!SoloTrace(c + Vector(0, 0, 24), over, SoloIgnore()).hit && !SoloTrace(over, A, SoloIgnore()).hit) ok = true
+		}
 		if (ok && (best == null || base + a < best)) best = base + a
 		base += sg.len
 	}
@@ -238,7 +245,7 @@
 ::SoloBotFunnelTick <- function(t, m, wp) {
 	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity(), c = o + Vector(0, 0, 36)
 	m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t
-	if (!("fp" in m) || m.fpK != m.k) { m.fp <- "in"; m.fpK <- m.k; m.fpT <- t; m.fpJ <- 0.0; if ("fpA" in m) delete m.fpA; m.fpW <- wp.portal }
+	if (!("fp" in m) || m.fpK != m.k) { m.fp <- "in"; m.fpK <- m.k; m.fpT <- t; m.fpJ <- 0.0; if ("fpA" in m) delete m.fpA; if ("fpLeap" in m) delete m.fpLeap; m.fpW <- wp.portal }
 	local w = m.fpW   // the funnel being ridden (after a change: the second one)
 	local loc = SoloFunnelLocate(w.chain, c)
 	if (t - m.fpT > 25.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
@@ -266,11 +273,18 @@
 			if (d < bd) { bd = d; best = A }
 		}
 		if (best == null) best = any
-		local want = SoloNorm(SoloFlat(best - c)) * SOLO_WALK_SPEED
-		if (SoloFlat(best - c).Length() < 8) want = Vector(0, 0, 0)
+		local dir = SoloNorm(SoloFlat(best - c)), fl = SoloFlat(best - c).Length(), grounded = SoloOnGround(bot)
+		local want = dir * ((!grounded && "fpLeap" in m) ? 230.0 : SOLO_WALK_SPEED)
+		if (fl < 8) want = Vector(0, 0, 0)
 		local vz = v.z
-		if (SoloOnGround(bot) && best.z - c.z > 24 && SoloFlat(best - c).Length() < SOLO_FUNNEL_R && t - m.fpJ > 0.8) {
+		if (grounded && best.z - c.z > 24 && fl < SOLO_FUNNEL_R && t - m.fpJ > 0.8) {
 			m.fpJ = t; vz = SOLO_JUMP_SPEED
+		}
+		// at a ledge's edge with the beam out across the gap (level or lower): leap at it
+		else if (grounded && best.z - c.z < 24 && fl > SOLO_FUNNEL_R - 8 && t - m.fpJ > 0.8
+			&& SoloFindFloor(o.x + dir.x * 32, o.y + dir.y * 32, o.z + 8, o.z - 48) == null) {
+			m.fpJ = t; m.fpLeap <- true; vz = SOLO_JUMP_SPEED; want = dir * 230.0
+			SoloLog("funnel: leaping off the edge at the beam " + fl + "u away")
 		}
 		bot.SetVelocity(Vector(want.x, want.y, vz))
 		return
@@ -402,7 +416,7 @@
 			local A = sg.s + sg.f * a
 			// (under it, or on a ledge beside it - also one above it, to step off into it)
 			local offs = [Vector(0, 0, 0)]
-			foreach (r in [48.0, 100.0]) foreach (d in SOLO_DIRS) offs.append(d * r)
+			foreach (r in [48.0, 100.0, 160.0, 210.0]) foreach (d in SOLO_DIRS) offs.append(d * r)   // (far ones: leap in from a ledge)
 			foreach (off in offs) {
 				local F = SoloFindFloor(A.x + off.x, A.y + off.y, A.z + 200, A.z - 200)
 				if (F == null || SoloInHazard(F) || SoloFunnelEntry(chain, F) == null) continue
