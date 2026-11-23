@@ -245,9 +245,12 @@
 		// the ledge into the first one below); jump when the chosen point is overhead
 		local best = null, bd = 999999.0, any = null, ad = 999999.0
 		foreach (sg in w.chain) {
-			local a = SoloDot(c - sg.s, sg.f)
-			if (a < 0) a = 0.0
-			if (a > sg.len) a = sg.len
+			// (not the very start / end of a segment: standing behind a beam that comes out of the wall under a ledge, its
+			// start point is right at the ledge's edge - the bot walked up to it and stopped instead of stepping off into
+			// the beam: mp_coop_tbeam_maze)
+			local a = SoloDot(c - sg.s, sg.f), lo = sg.len > 96 ? 48.0 : sg.len * 0.5, hi = sg.len > 96 ? sg.len - 48 : sg.len * 0.5
+			if (a < lo) a = lo
+			if (a > hi) a = hi
 			local A = sg.s + sg.f * a, d = (A - c).Length()
 			if (d < ad) { ad = d; any = A }
 			if (A.z - c.z > SOLO_JUMP_UP + SOLO_FUNNEL_R - 12) continue
