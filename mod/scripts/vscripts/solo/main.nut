@@ -117,12 +117,15 @@
 	SoloServerCmd("ss_force_primary_fullscreen 1")
 }
 
-// TAB held: see the partner (bot) - the view splits into both players' halves (splitscreen's PIP mode, ss_pipsplit,
-// does nothing in this build); fullscreen again on release
+// TAB held: see the partner (bot) as a small picture in the corner (splitscreen's picture-in-picture); fullscreen again
+// on release. client.dll's "is PIP" test (0x101CC810) is: 2+ splitscreen players and ss_pipsplit equal to the player
+// count ([0x109372DC]) - the layout code then sizes the second view by ss_pipscale and the two ss_pip_*_offset cvars.
+// So ss_pipsplit 2, not 1 (that was tried once and "did nothing").
 ::SoloPeek <- function(on) {
 	SoloLog("peek " + on)
 	if (on) {
 		::SoloFullscreen = false
+		SoloServerCmd("ss_pipsplit 2")
 		SoloServerCmd("ss_force_primary_fullscreen 0")
 	} else {
 		::SoloFullscreen = !("SOLO_TEST" in getroottable())
