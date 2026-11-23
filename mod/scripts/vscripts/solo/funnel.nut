@@ -131,7 +131,9 @@
 							local q = SoloDot(P - sy.s, sy.f)
 							if (q >= 16 && q <= sy.len - 16) {
 								local T = sy.s + sy.f * q, d = (T - P).Length()
-								if (d < SOLO_FUNNEL_R * 2 + 40 && d > 8 && !SoloTrace(P, T, SoloIgnore()).hit) {
+								// (up to 140u of open air between the two beams: the push across is steered every tick, gravity included -
+								// mp_coop_tbeam_polarity2: the vertical beam passes 192u from the horizontal one's axis)
+								if (d < SOLO_FUNNEL_R * 2 + 140 && d > 8 && !SoloTrace(P, T, SoloIgnore()).hit) {
 									local key = floor((baseX + a) / 120.0).tointeger(), dup = false
 									foreach (o in X.xfers) if (o.key == key && o.seg == sy.ent) { dup = true; if (d < o.d) { o.from = baseX + a; o.to = T; o.toAlong = baseY + q; o.d = d } }
 									if (!dup) X.xfers.append({ key = key, seg = sy.ent, from = baseX + a, chain = Y.chain, exits = Y.exits, to = T, toAlong = baseY + q, d = d })
