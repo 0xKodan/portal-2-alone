@@ -191,7 +191,7 @@
 			out.append({ pos = F, cost = (F - from).Length() + fabs(F.z - from.z) })
 		}
 	}
-	out.sort(function(x, y) { return x.cost <=> y.cost })
+	out.sort(function(x, y) { return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0) })   // (no <=> in this Squirrel)
 	if (out.len() > 24) out.resize(24)
 	return out
 }

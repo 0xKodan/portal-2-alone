@@ -138,9 +138,9 @@
 	}
 }
 
-// The bot's own HUD (crosshair, portal reticle ...) only ever shows in that small picture: off for the bot's player,
-// on for the human's (the player input SetHUDVisibility = HIDEHUD_ALL on that player only). Checked every second -
-// a character swap exchanges who is who.
+// The bot's own HUD only ever shows in the small partner picture: off for the bot's player (SetHUDVisibility =
+// HIDEHUD_ALL), on for the human's. Its portal reticle ignores that - the plugin skips drawing it for splitscreen slot 2
+// (QuickInfoPatch). Checked every second - a character swap exchanges who is who.
 ::SoloHudOwner <- { human = null, bot = null, t = 0.0 }
 ::SoloBotHudTick <- function(t) {
 	local h = SoloHudOwner
@@ -150,7 +150,6 @@
 	h.human = Solo.human; h.bot = Solo.bot
 	EntFireByHandle(Solo.bot, "SetHUDVisibility", "0", 0, null, null)
 	EntFireByHandle(Solo.human, "SetHUDVisibility", "1", 0, null, null)
-	SoloLog("hud: bot's own HUD off (" + Solo.bot + "), human's on")
 }
 Solo.tickFns.append(SoloBotHudTick)
 
