@@ -122,8 +122,11 @@
 // on release. client.dll's "is PIP" test (0x101CC810) is: 2+ splitscreen players and ss_pipsplit equal to the player
 // count ([0x109372DC]) - the layout code then sizes the second view by ss_pipscale and the two ss_pip_*_offset cvars.
 // So ss_pipsplit 2, not 1 (that was tried once and "did nothing").
+::SoloPeeking <- false   // (the swap counter steps aside meanwhile: the picture covers its corner - medals.nut)
 ::SoloPeek <- function(on) {
 	SoloLog("peek " + on)
+	::SoloPeeking = on != 0
+	::SoloSwapCounterT = 0.0
 	if (on) {
 		::SoloFullscreen = false
 		SoloServerCmd("ss_pipsplit 2")

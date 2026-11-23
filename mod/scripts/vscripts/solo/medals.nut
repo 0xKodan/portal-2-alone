@@ -93,7 +93,8 @@
 	if (::SoloHudOK == null && ::SoloHudAskT > 0 && t > ::SoloHudAskT + 3.0) SoloHudDone(0)   // no plugin answer
 	if (::SoloHudOK != false) {
 		if (::SoloHudAskT == 0) ::SoloHudAskT = t
-		local st = format("%d %d -1 -1 -1", show ? 1 : 0, ::SoloSwapCount)   // the swap count only, no medal targets
+		// (hidden while the partner picture is up: it covers that corner)
+		local st = format("%d %d -1 -1 -1", show && !::SoloPeeking ? 1 : 0, ::SoloSwapCount)   // the swap count only, no medal targets
 		if (st == ::SoloHudSent && t < ::SoloHudSentT + 5.0) return
 		::SoloHudSent = st; ::SoloHudSentT = t
 		SoloServerCmd("cmd1 solo_hud " + st)
