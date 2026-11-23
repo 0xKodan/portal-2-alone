@@ -347,7 +347,7 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
 // four VectorAligned, then a world-axis-transform pointer at 0x40 and the bools at 0x44 (the trace code tests
 // [ray+0x44]). trace_t (CGameTrace): endpos 12, plane normal 24, fraction 44, contents 48, startsolid 55,
 // surface.name 60, surface.flags 66.
-//   solo_shottrace <skip entity> sx sy sz ex ey ez -> script SoloShotTraceDone(ok, frac, x, y, z, nx, ny, nz, contents, flags, "surface")
+//   solo_shottrace <skip entity> sx sy sz ex ey ez [mask] -> script SoloShotTraceDone(ok, frac, x, y, z, nx, ny, nz, contents, flags, "surface")
 static void* g_enginetrace = nullptr;
 struct alignas(16) SoloRay {
     float start[4]; float delta[4]; float startOffset[4]; float extents[4];
@@ -363,7 +363,7 @@ public:
 // Portal 2's MASK_SHOT_PORTAL: CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_MOVEABLE | CONTENTS_MONSTER (grates - railings,
 // fences - are not in it)
 static const unsigned int SOLO_MASK_SHOT_PORTAL = 0x1 | 0x2 | 0x4000 | 0x2000000;
-static bool ShotTrace(int skipIdx, const float* a, const float* b, char* out, size_t outLen) {
+static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int mask, char* out, size_t outLen) {
     if (!g_enginetrace) return false;
     SoloRay ray = {};
     for (int i = 0; i < 3; i++) { ray.start[i] = a[i]; ray.delta[i] = b[i] - a[i]; }
@@ -374,7 +374,7 @@ static bool ShotTrace(int skipIdx, const float* a, const float* b, char* out, si
     alignas(16) char tr[256] = {};
     __try {
         typedef void(__thiscall * TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
-        reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5])(g_enginetrace, ray, SOLO_MASK_SHOT_PORTAL, &filter, tr);
+        reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5])(g_enginetrace, ray, mask, &filter, tr);
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("shottrace: fault"); return false; }
     const float* endpos = reinterpret_cast<const float*>(tr + 12);
     const float* normal = reinterpret_cast<const float*>(tr + 24);
@@ -812,7 +812,8 @@ public:
             float a[3] = { (float)atof(args.argv[2]), (float)atof(args.argv[3]), (float)atof(args.argv[4]) };
             float b[3] = { (float)atof(args.argv[5]), (float)atof(args.argv[6]), (float)atof(args.argv[7]) };
             char res[256], line[384];
-            bool ok = ShotTrace(atoi(args.argv[1]), a, b, res, sizeof(res));
+            unsigned int mask = args.argc >= 9 ? (unsigned int)strtoul(args.argv[8], nullptr, 0) : SOLO_MASK_SHOT_PORTAL;
+            bool ok = ShotTrace(atoi(args.argv[1]), a, b, mask, res, sizeof(res));
             if (ok) _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(1, %s)\n", res);
             else _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, \"\")\n");
             ServerCommand(line);
