@@ -320,8 +320,12 @@
 		SoloFunnelStep(m, T + Vector(0, 0, 36))
 		return
 	}
-	// down: steer onto the exit floor, done once standing near it
-	if (SoloOnGround(bot) && fabs(o.z - wp.pos.z) < 40 && SoloFlat(wp.pos - o).Length() < 64) {
+	// down: steer onto the exit floor, done once standing near it. (Standing = a floor right under the feet: SoloOnGround
+	// also says yes to a body hanging still in the air - held against a ceiling at a beam's edge, mp_coop_tbeam_end: it
+	// "walked" there and never came down. Hanging still off the ground: step down toward the floor.)
+	local grounded = SoloFindFloor(o.x, o.y, o.z + 4, o.z - 8) != null
+	if (!grounded && fabs(v.z) < 20) { SoloFunnelStep(m, wp.pos + Vector(0, 0, 36)); return }
+	if (grounded && fabs(o.z - wp.pos.z) < 40 && SoloFlat(wp.pos - o).Length() < 64) {
 		m.k++; m.wpT0 = t; m.jumped = false
 		if (m.k >= m.path.len()) SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "")
 		return
@@ -333,7 +337,7 @@
 			if (need.Length() > 260) need = SoloNorm(need) * 260
 			bot.SetVelocity(Vector(need.x, need.y, v.z))
 		}
-	} else if (SoloOnGround(bot)) {
+	} else if (grounded) {
 		local want = SoloNorm(SoloFlat(wp.pos - o)) * SOLO_WALK_SPEED
 		bot.SetVelocity(Vector(want.x, want.y, v.z))
 	}
