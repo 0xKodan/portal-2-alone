@@ -173,7 +173,11 @@
 	switch (sig.cmd) {
 	case "move_here":
 		// the ping ray went through an excursion funnel: get in and ride it (funnel.nut)
-		local fch = SoloPingFunnel(sig)
+		// (a stacked ping was judged when it was stacked: funnelEnt - the beam, or null)
+		local fch = null
+		if ("funnelEnt" in sig) {
+			if (sig.funnelEnt != null) foreach (ch in SoloFunnelChains()) foreach (sg in ch) if (sg.ent == sig.funnelEnt) { fch = ch; ::SoloPingFunnelSeg = sg }
+		} else fch = SoloPingFunnel(sig)
 		if (fch != null) {
 			SoloLog("move ping through a funnel")
 			// already riding another one: change into the pinged one straight away (funnel.nut)
@@ -209,7 +213,7 @@
 		// and the path jumped over it or stopped beside it)
 		local plate = SoloFaithPlateNear(sig.pos)
 		if (plate != null) { SoloBotOntoFaithPlate(plate); break }
-		local gr = SoloPingGrate(ping)
+		local gr = ("funnelEnt" in sig) ? ping : SoloPingGrate(ping)   // (stacked: already judged when stacked)
 		// a grating, or something else that stops bodies and not pings (a player clip over a pit - mp_coop_teambts: the
 		// bot was sent up onto one)? The engine's trace says what it is (CONTENTS_GRATE 0x8); asked once, then this
 		// ping is done again with the answer (SoloShotTraceDone)
@@ -228,7 +232,7 @@
 		}
 		if ("grateOK" in sig && !sig.grateOK) { SoloLog("move ping: not a grating there - the ping point stands"); gr = ping }
 		ping = gr
-		ping = SoloPingThroughHole(ping)
+		if (!("funnelEnt" in sig)) ping = SoloPingThroughHole(ping)
 		local dest = SoloPingFloorPoint(ping)
 		SoloBotCommandMove(dest, sig.pos)
 		break

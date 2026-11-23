@@ -39,8 +39,19 @@
 	foreach (k, v in sig) copy[k] <- v
 	// a move ping through a grating: resolved now, from where the human looks (at run time the eye is elsewhere)
 	if (sig.cmd == "move_here" && fabs(sig.pos.x) < 65536) {
-		local g = SoloPingGrate(SoloSigPing(sig))
-		if ((g.pos - sig.pos).Length() > 1) { copy.pos = g.pos; copy.normal = Vector(0, 0, 1) }
+		// through a funnel? decided now, from where the human looks (at run time the human may be elsewhere - after a swap
+		// the stored ping point seen from the new spot "went through" a funnel: the bot rode it instead of going to the
+		// button)
+		local fch = SoloPingFunnel(sig)
+		copy.funnelEnt <- fch != null ? ::SoloPingFunnelSeg.ent : null
+		if (fch == null) {   // (the grating / hole checks too - they also look along the human's line of sight)
+			local g = SoloPingGrate(SoloSigPing(sig))
+			if ((g.pos - sig.pos).Length() > 1) { copy.pos = g.pos; copy.normal = Vector(0, 0, 1) }
+			else {
+				local h = SoloPingThroughHole(SoloSigPing(sig))
+				if ((h.pos - sig.pos).Length() > 1) { copy.pos = h.pos; copy.normal = h.normal }
+			}
+		}
 	}
 	SoloStack.items.append(copy)
 	SoloLog("stack: + " + sig.cmd + " at " + SoloVecStr(sig.pos) + " (" + SoloStack.items.len() + ")")
