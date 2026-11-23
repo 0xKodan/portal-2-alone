@@ -19,7 +19,7 @@
 	mp_coop_wall_intro = 0, mp_coop_wall_2 = 0, mp_coop_catapult_wall_intro = 0, mp_coop_wall_block = 0,
 	mp_coop_catapult_2 = 0, mp_coop_turret_walls = 0, mp_coop_turret_ball = 0, mp_coop_wall_5 = 0
 	// course 4 (designer, 2026-11-24)
-	mp_coop_tbeam_redirect = 0, mp_coop_tbeam_drill = 0
+	mp_coop_tbeam_redirect = 0, mp_coop_tbeam_drill = 0, mp_coop_tbeam_catch_grind_1 = 0, mp_coop_tbeam_laser_1 = 0
 }
 // optional per-map overrides: map = [silver, bronze]
 ::SOLO_MEDAL_LIMITS <- {}
