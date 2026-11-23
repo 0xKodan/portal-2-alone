@@ -186,10 +186,15 @@
 		if (cur.prev == null && "inFunnel" in s && s.inFunnel.chain[0].ent == fe.chain[0].ent) a0 = s.inFunnel.along   // (chains are rebuilt per call: compare by entity)
 		else if (fe.exits.len() > 0 && SoloFlat(cur.pos - SoloFunnelPoint(fe.chain, 0)).Length() < 4000) a0 = SoloFunnelEntry(fe.chain, cur.pos)
 		if (a0 == null) continue
+		// riding it already: also ways out a little behind (the bot steps out toward them - SoloFunnelStep - against the
+		// flow too; mp_coop_tbeam_end: hanging at the top of a beam, every exit ahead was walled in and it would not get
+		// off toward the floor beside it)
+		local inside = cur.prev == null && "inFunnel" in s && s.inFunnel.chain[0].ent == fe.chain[0].ent
 		foreach (x in fe.exits) {
-			if (x.along < a0 + 16) continue
+			if (x.along < a0 + (inside ? -320 : 16)) continue
 			local w = { funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q }
-			SoloPathPush(s, cur, x.F, (x.along - a0) * 0.8 + 40.0 + (x.Q.z - x.F.z) * 0.05, "funnel", w)
+			local ride = x.along - a0
+			SoloPathPush(s, cur, x.F, (ride >= 0 ? ride * 0.8 : -ride * 2.0) + 40.0 + (x.Q.z - x.F.z) * 0.05, "funnel", w)
 		}
 		// or change into another funnel on the way and get out of that one
 		foreach (xf in fe.xfers) {
