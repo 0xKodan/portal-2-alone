@@ -209,10 +209,15 @@
 		return
 	}
 	if (m.fp == "out") {
-		local d = SoloFlat(("fpQ" in m ? m.fpQ : w.Q) - o)
+		local T = ("fpQ" in m ? m.fpQ : w.Q), d = SoloFlat(T - o)
 		if (loc == null || loc.d > SOLO_FUNNEL_R + 2) { m.fp = "down"; return }
-		local hv = d.Length() > 1 ? SoloNorm(d) * 220.0 : Vector(0, 0, 0)
-		bot.SetVelocity(Vector(hv.x, hv.y, v.z))
+		// standing on the floor below already (a beam just above the floor still "holds" a body standing there)
+		if (SoloOnGround(bot) && v.z > -1 && fabs(o.z - T.z) < 24) { m.fp = "down"; return }
+		// out sideways, and down when the floor is below - like a player looking down and walking (mp_coop_tbeam_redirect:
+		// in a doorway the sides were the door frame, a push sideways only floundered; the floor was 28u under the feet)
+		local hv = d.Length() > 1 ? SoloNorm(d) * (T.z < o.z - 8 ? 150.0 : 220.0) : Vector(0, 0, 0)
+		local vz = T.z < o.z - 8 ? -240.0 : v.z
+		bot.SetVelocity(Vector(hv.x, hv.y, vz))
 		if (t - m.fpT > 4.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
 		return
 	}
