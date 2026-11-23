@@ -360,15 +360,12 @@
 		// the game's own ping stops on the funnel's surface (mp_coop_tbeam_redirect: the ping point was on the beam's
 		// side, normal facing out of it): the ping point itself next to an axis
 		local pa = SoloDot(sig.pos - sg.s, sg.f)
-		if (pa >= 0 && pa <= sg.len && (sig.pos - (sg.s + sg.f * pa)).Length() < SOLO_FUNNEL_R + 10) { ::SoloPingFunnelSeg = sg; return ch }
-		// closest points of the two segments (ray eye..ping, axis s..s+f*len)
-		local w0 = eye - sg.s, b = SoloDot(dir, sg.f), d = SoloDot(dir, w0), e = SoloDot(sg.f, w0)
-		local den = 1.0 - b * b
-		if (den < 0.0001) continue
-		local tr = (b * e - d) / den, ta = (e - b * d) / den
-		if (tr < 0 || tr > dist - 16 || ta < 0 || ta > sg.len) continue
-		local gap = ((eye + dir * tr) - (sg.s + sg.f * ta)).Length()
-		if (gap < SOLO_FUNNEL_R - 10) { ::SoloPingFunnelSeg = sg; return ch }
+		// (its normal points out of the beam: a floor under a low beam is as close, but its normal points at the axis)
+		local off = sig.pos - (sg.s + sg.f * pa)
+		if (pa >= 0 && pa <= sg.len && off.Length() < SOLO_FUNNEL_R + 10 && (off.Length() < 1 || SoloDot(SoloNorm(sig.normal), SoloNorm(off)) > 0.3)) { ::SoloPingFunnelSeg = sg; return ch }
+		// (Not "the line of sight passed through a beam": a ping on the floor or a wall beyond a funnel goes through it
+		// too - the bot then rode the funnel instead of walking there (mp_coop_tbeam_maze). The game's ping stops on a
+		// funnel's surface when the funnel itself is pinged.)
 	}
 	return null
 }

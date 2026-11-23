@@ -1,0 +1,37 @@
+// mp_coop_tbeam_maze: the bot must walk up the stairs by the exit door (an animated staircase: robo_rampa panels, with
+// an invisible func_movelinear "collision_stairs" ramp as their collision). User report: it stopped at the bottom.
+// Raise them as the map does (the button proxy's relay: collision_stairs Open + the ramp relays), send the bot up,
+// screenshots from the side, log what it stood on.
+::MS <- { stage = 0, until = 0.0, from = Vector(-2186, -3192, -479), goal = Vector(-2373.1, -3154.1, -361.3) }
+::MSW <- function(t, s) { MS.until = t + s; MS.stage++ }
+::MSStep <- function(t) {
+	if (MS.stage < 100 && Time() > 150) { SoloTest(false, "maze_stairs_watchdog", "stage " + MS.stage); SoloServerCmd("quit"); MS.stage = 100; return }
+	if ((MS.stage == 0 && !SoloSettled()) || t < MS.until || MS.stage >= 100) return
+	switch (MS.stage) {
+	case 0:
+		SoloServerCmd("cmd1 god"); SoloServerCmd("cmd2 god"); SoloServerCmd("stopvideos")
+		EntFire("button_2-proxy", "OnProxyRelay2", "", 0)
+		EntFire("button_2-proxy", "OnProxyRelay6", "", 0)
+		MSW(t, 4.0); break
+	case 1:
+		local cs = Entities.FindByName(null, "collision_stairs")
+		SoloLog("MS collision_stairs at " + (cs ? SoloVecStr(cs.GetOrigin()) : "?"))
+		foreach (n in ["robo_rampa_01_panel"]) { local e = null; while ((e = Entities.FindByName(e, n)) != null) SoloLog("MS panel " + e + " at " + SoloVecStr(e.GetOrigin()) + " ang " + SoloVecStr(e.GetAngles())) }
+		Solo.bot.SetOrigin(MS.from); Solo.bot.SetVelocity(Vector(0, 0, 0))
+		Solo.human.SetOrigin(MS.from + Vector(160, 120, 0)); Solo.human.SetVelocity(Vector(0, 0, 0))
+		local a = SoloVecAng(Vector(-2360, -3160, -440) - Solo.human.EyePosition())
+		SoloServerCmd(format("cmd1 setang %.2f %.2f 0", a[0], a[1]))
+		MSW(t, 1.0); break
+	case 2:
+		SoloRadialDispatch({ cmd = "move_here", ent = -1, value = 0.0, pos = MS.goal, normal = Vector(0, 0, 1) })
+		MSW(t, 2.5); break
+	case 3: SoloServerCmd("jpeg maze_stairs_a 85"); SoloLog("MS bot " + SoloVecStr(Solo.bot.GetOrigin())); MSW(t, 3.0); break
+	case 4: SoloServerCmd("jpeg maze_stairs_b 85"); SoloLog("MS bot " + SoloVecStr(Solo.bot.GetOrigin())); MSW(t, 4.0); break
+	case 5:
+		local d = (Solo.bot.GetOrigin() - MS.goal).Length()
+		SoloTest(d < 64, "maze_stairs_bot_up", "bot " + SoloVecStr(Solo.bot.GetOrigin()) + " " + d + "u from the goal")
+		SoloServerCmd("jpeg maze_stairs_c 85")
+		SoloServerCmdDelayed("quit", 0.5); MS.stage = 100; break
+	}
+}
+Solo.tickFns.append(MSStep)
