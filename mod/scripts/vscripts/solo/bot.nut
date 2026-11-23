@@ -97,18 +97,12 @@
 	if (hidden) {
 		// not from here: walk to a spot that sees it, then shoot (mp_coop_tbeam_drill: the floor in a pit under a funnel,
 		// seen by the human, hidden from the bot by the pit's rim)
-		if (!("fireFromTries" in ping)) {
+		local tries = "fireFromTries" in ping ? ping.fireFromTries : 0
+		if (tries < 2) {
+			ping.fireFromTries <- tries + 1
+			if (::SoloShotEngine == true) { SoloFireSpotEngine(idx, ping, aimAt, SoloFireSpots(aimAt, Solo.bot.GetOrigin()), 0); return }
 			local spot = SoloFireSpot(aimAt, null)
-			if (spot != null) {
-				ping.fireFromTries <- 1
-				if ("engineChecked" in ping) delete ping.engineChecked   // (checked again from the new spot)
-				if ("engineClear" in ping) delete ping.engineClear
-				SoloLog("fire: walking to " + SoloVecStr(spot) + " to shoot from there")
-				SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
-				::SoloReplanBudget = 1
-				SoloBotGoToThen(spot, [], function(ok) : (idx, ping) { if (ok) SoloBotFire(idx, ping); else SoloHud("봇이 쏠 자리까지 못 감", 1.5) })
-				return
-			}
+			if (spot != null) { SoloFireGo(idx, ping, spot); return }
 		}
 		SoloHud("봇 위치에서 그 지점이 안 보임", 1.5)
 		return
@@ -124,6 +118,10 @@
 	local r = ::SoloShotReq
 	if (r == null) return
 	::SoloShotReq = null
+	if ("kind" in r && r.kind == "spot") {   // a candidate spot to shoot from (SoloFireSpotEngine)
+		r.cb(ok && (frac >= 0.999 || (Vector(x, y, z) - r.aimAt).Length() <= 24))
+		return
+	}
 	if ("kind" in r && r.kind == "grate") {   // a move ping's grating check (radial.nut)
 		r.sig.grateChecked <- true
 		r.sig.grateOK <- !ok || (contents & 0x8) != 0
@@ -172,6 +170,41 @@
 }
 
 // A floor spot near the bot from which its eye sees `aimAt` (rings around the target, nearest to the bot wins)
+// walk to `spot`, then shoot again (checked anew from there)
+::SoloFireGo <- function(idx, ping, spot) {
+	if ("engineChecked" in ping) delete ping.engineChecked
+	if ("engineClear" in ping) delete ping.engineClear
+	SoloLog("fire: walking to " + SoloVecStr(spot) + " to shoot from there")
+	SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
+	::SoloReplanBudget = 1
+	SoloBotGoToThen(spot, [], function(ok) : (idx, ping) { if (ok) SoloBotFire(idx, ping); else SoloHud("봇이 쏠 자리까지 못 감", 1.5) })
+}
+// floor spots around the target (rings out to 700u, own level +-200), nearest to the bot first - not checked for sight
+::SoloFireSpots <- function(aimAt, awayFrom) {
+	local from = SoloBotFloor(), out = []
+	foreach (r in [64.0, 128.0, 192.0, 256.0, 352.0, 448.0, 576.0, 700.0]) {
+		for (local i = 0; i < 16; i++) {
+			local a = i * PI / 8.0, c = aimAt + Vector(cos(a) * r, sin(a) * r, 0)
+			local F = SoloFindFloor(c.x, c.y, from.z + 200, from.z - 200)
+			if (F == null || SoloInHazard(F)) continue
+			if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 64) continue
+			out.append({ pos = F, cost = (F - from).Length() + fabs(F.z - from.z) })
+		}
+	}
+	out.sort(function(x, y) { return x.cost <=> y.cost })
+	if (out.len() > 24) out.resize(24)
+	return out
+}
+// ask the engine about each spot in turn (one per answer); the first that sees the target wins
+::SoloFireSpotEngine <- function(idx, ping, aimAt, list, i) {
+	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud("봇이 쏠 수 있는 자리를 못 찾음", 1.5); return }
+	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
+	::SoloShotReq = { kind = "spot", aimAt = aimAt, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
+		if (clear) SoloFireGo(idx, ping, list[i].pos); else SoloFireSpotEngine(idx, ping, aimAt, list, i + 1)
+	} }
+	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", Solo.bot.entindex(), e.x, e.y, e.z, aimAt.x, aimAt.y, aimAt.z))
+}
+
 ::SoloFireSpot <- function(aimAt, awayFrom) {   // (awayFrom: null, or skip spots near it)
 	local from = SoloBotFloor(), best = null, bd = 999999.0
 	local eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
@@ -742,16 +775,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		// hidden from here after all - walk to a spot elsewhere that sees it and shoot once more
 		local near = ok && p != null && (p.GetOrigin() - a.pos).Length() < 64
 		if (!near && "ping" in a && a.back == null && !("fireFromTries" in a.ping)) {
-			local spot = SoloFireSpot(a.pos + a.normal * 1.5, Solo.bot.GetOrigin())
-			if (spot != null) {
-				local idx = a.idx, ping = a.ping
-				ping.fireFromTries <- 1
-				if ("engineChecked" in ping) delete ping.engineChecked   // (checked again from the new spot)
-				if ("engineClear" in ping) delete ping.engineClear
-				SoloLog("fire: the shot missed the target - walking to " + SoloVecStr(spot) + " to shoot again")
-				SoloHud("봇: 다른 자리에서 다시 쏘기", 1.2)
-				::SoloReplanBudget = 1
-				SoloBotGoToThen(spot, [], function(okm) : (idx, ping) { if (okm) SoloBotFire(idx, ping); else SoloHud("봇이 쏠 자리까지 못 감", 1.5) })
+			local idx = a.idx, ping = a.ping, aimAt = a.pos + a.normal * 1.5
+			ping.fireFromTries <- 1
+			SoloLog("fire: the shot missed the target - looking for another spot to shoot from")
+			SoloHud("봇: 다른 자리에서 다시 쏘기", 1.2)
+			if (::SoloShotEngine == true) SoloFireSpotEngine(idx, ping, aimAt, SoloFireSpots(aimAt, Solo.bot.GetOrigin()), 0)
+			else {
+				local spot = SoloFireSpot(aimAt, Solo.bot.GetOrigin())
+				if (spot != null) SoloFireGo(idx, ping, spot)
 			}
 		}
 	}
