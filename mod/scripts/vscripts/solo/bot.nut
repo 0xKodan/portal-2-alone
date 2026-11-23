@@ -181,15 +181,20 @@
 }
 // floor spots around the target (rings out to 700u, own level +-200), nearest to the bot first - not checked for sight
 ::SoloFireSpots <- function(aimAt, awayFrom) {
-	local from = SoloBotFloor(), out = []
-	foreach (r in [64.0, 128.0, 192.0, 256.0, 352.0, 448.0, 576.0, 700.0]) {
-		for (local i = 0; i < 16; i++) {
-			local a = i * PI / 8.0, c = aimAt + Vector(cos(a) * r, sin(a) * r, 0)
-			local F = SoloFindFloor(c.x, c.y, from.z + 200, from.z - 200)
-			if (F == null || SoloInHazard(F)) continue
-			if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 64) continue
-			out.append({ pos = F, cost = (F - from).Length() + fabs(F.z - from.z) })
-		}
+	local from = SoloBotFloor(), out = [], cs = []
+	foreach (r in [64.0, 128.0, 192.0, 256.0, 352.0, 448.0, 576.0, 700.0])
+		for (local i = 0; i < 16; i++) { local a = i * PI / 8.0; cs.append(aimAt + Vector(cos(a) * r, sin(a) * r, 0)) }
+	// near the bot too: the rings round the target are 200u+ apart far out, and a few steps forward (to a ledge's
+	// edge) were missing - it walked 380u away instead (mp_coop_tbeam_catch_grind_1)
+	foreach (r in [48.0, 96.0, 160.0, 240.0])
+		for (local i = 0; i < 16; i++) { local a = i * PI / 8.0; cs.append(from + Vector(cos(a) * r, sin(a) * r, 0)) }
+	local d = SoloFlat(aimAt - from), dl = d.Length()
+	if (dl > 1) { d = d * (1.0 / dl); for (local s = 32.0; s < dl && s <= 700; s += 32.0) cs.append(from + d * s) }
+	foreach (c in cs) {
+		local F = SoloFindFloor(c.x, c.y, from.z + 200, from.z - 200)
+		if (F == null || SoloInHazard(F)) continue
+		if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 64) continue
+		out.append({ pos = F, cost = (F - from).Length() + fabs(F.z - from.z) })
 	}
 	out.sort(function(x, y) { return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0) })   // (no <=> in this Squirrel)
 	if (out.len() > 24) out.resize(24)
