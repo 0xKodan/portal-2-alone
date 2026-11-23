@@ -415,6 +415,7 @@ static bool HudWrite(char* at, const unsigned char* with, size_t n) {
     FlushInstructionCache(GetCurrentProcess(), at, n);
     return true;
 }
+static void QuickInfoPatch();
 static bool HudPatch() {
     if (g_hudState) return g_hudState > 0;
     g_hudState = -1;
@@ -439,6 +440,7 @@ static bool HudPatch() {
     if (!HudWrite(c, c1, sizeof(c1)) || !HudWrite(b, b1, sizeof(b1)) || !HudWrite(a, a1, sizeof(a1))) { Log("hud: patch write failed"); return false; }
     g_hudState = 1;
     Log("hud: challenge HUD patched");
+    QuickInfoPatch();
     // swap result screen (CPortalStatsDisplayScreen::ApplySchemeSettings 0x102D2A8D): the numbers' resting colour is
     // 0 0 0 0 (Portal 1 blinked them) - make it the screen's dark ink 20 22 26 255 so the count stays readable
     char* d = g_client + 0x2D2A8D;
@@ -447,6 +449,42 @@ static bool HudPatch() {
     if (HudBytes(d, d0, sizeof(d0)) && HudWrite(d, d1, sizeof(d1))) Log("hud: stats screen number colour patched");
     else Log("hud: stats screen number colour NOT patched (bytes differ)");
     return true;
+}
+// The partner picture (PIP) draws the bot's portal reticle: CHUDQuickInfo::Paint (portal/hud_quickinfo.cpp, 0x1028C200)
+// gets the slot's player at 0x1028C291 (test edi, edi / je exit). That spot jumps to a stub that also leaves when the
+// active splitscreen slot (engine client vtable +0x1FC, as the function itself asks it) is 1 - the bot's view.
+static unsigned char* g_qiStub = nullptr;
+static bool g_qiPatched = false;
+static void QuickInfoPatch() {
+    if (g_qiPatched || !g_client) return;
+    unsigned delta = (unsigned)(size_t)g_client - 0x10000000u;
+    char* at = g_client + 0x28C291;
+    const unsigned char want[8] = { 0x85, 0xFF, 0x0F, 0x84, 0x56, 0x0A, 0x00, 0x00 };
+    unsigned char eng[6] = { 0x8B, 0x0D, 0, 0, 0, 0 };
+    *reinterpret_cast<unsigned*>(eng + 2) = 0x109AA22Cu + delta;
+    if (!HudBytes(at, want, sizeof(want)) || !HudBytes(g_client + 0x28C276, eng, sizeof(eng))) { Log("hud: quickinfo bytes differ - bot reticle stays"); return; }
+    if (!g_qiStub) g_qiStub = reinterpret_cast<unsigned char*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    if (!g_qiStub) return;
+    unsigned exitVa = (unsigned)(size_t)(g_client + 0x28CCEF), backVa = (unsigned)(size_t)(g_client + 0x28C299);
+    unsigned char* q = g_qiStub;
+    auto rel = [](unsigned char* from, unsigned to, int len) { return (int)(to - ((unsigned)(size_t)from + len)); };
+    q[0] = 0x85; q[1] = 0xFF;                                             // test edi, edi
+    q[2] = 0x0F; q[3] = 0x84; *reinterpret_cast<int*>(q + 4) = rel(q + 2, exitVa, 6);   // je exit
+    memcpy(q + 8, eng, 6);                                                // mov ecx, [engine client]
+    q[14] = 0x8B; q[15] = 0x01;                                           // mov eax, [ecx]
+    q[16] = 0xFF; q[17] = 0x90; *reinterpret_cast<unsigned*>(q + 18) = 0x1FC;   // call [eax+0x1FC]
+    q[22] = 0x83; q[23] = 0xF8; q[24] = 0x01;                             // cmp eax, 1
+    q[25] = 0x0F; q[26] = 0x84; *reinterpret_cast<int*>(q + 27) = rel(q + 25, exitVa, 6);   // je exit
+    q[31] = 0xE9; *reinterpret_cast<int*>(q + 32) = rel(q + 31, backVa, 5);              // jmp back
+    FlushInstructionCache(GetCurrentProcess(), g_qiStub, 64);
+    unsigned char jmp[8] = { 0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90 };
+    *reinterpret_cast<int*>(jmp + 1) = (int)((unsigned)(size_t)g_qiStub - ((unsigned)(size_t)at + 5));
+    if (HudWrite(at, jmp, sizeof(jmp))) { g_qiPatched = true; Log("hud: bot view's portal reticle hidden"); }
+}
+static void QuickInfoUnpatch() {
+    if (!g_qiPatched || !g_client) return;
+    const unsigned char orig[8] = { 0x85, 0xFF, 0x0F, 0x84, 0x56, 0x0A, 0x00, 0x00 };
+    if (HudWrite(g_client + 0x28C291, orig, sizeof(orig))) g_qiPatched = false;
 }
 // Off again outside co-op (the patches stay in client.dll for the whole session: single-player challenge mode after a
 // co-op session showed nothing - IsChallengeMap answered our flag, 0 there - and never opened its leaderboard)
@@ -459,6 +497,7 @@ static void HudUnpatch() {
     const unsigned char c0[6] = { 0x0F, 0x84, 0x0E, 0x01, 0x00, 0x00 };
     bool ok = HudWrite(g_client + 0x3B19B0, a0, sizeof(a0)) && HudWrite(g_client + 0x3B1E8A, b0, sizeof(b0)) &&
               HudWrite(g_client + 0x3B1ED6, c0, sizeof(c0));
+    QuickInfoUnpatch();
     g_hudState = 0;   // (patched again by the next solo_hud, on a co-op map)
     Log(ok ? "hud: challenge HUD patches undone (not a co-op map)" : "hud: undoing the patches FAILED");
 }
