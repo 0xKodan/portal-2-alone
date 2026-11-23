@@ -124,12 +124,15 @@
 ::SoloFunnelEntry <- function(chain, p) {
 	local c = p + Vector(0, 0, 36), base = 0.0, best = null
 	foreach (sg in chain) {
-		local a = SoloDot(c - sg.s, sg.f)
+		local raw = SoloDot(c - sg.s, sg.f), a = raw
 		if (a < 0) a = 0.0
 		if (a > sg.len) a = sg.len
 		local A = sg.s + sg.f * a, v = A - c, h = SoloFlat(v).Length()
-		// walk in (the beam reaches the body) or jump up into it (it is overhead)
-		local ok = v.Length() < SOLO_FUNNEL_R + 12 || (h < SOLO_FUNNEL_R - 8 && v.z > 0 && v.z < SOLO_JUMP_UP + SOLO_FUNNEL_R - 12)
+		// walk in (the beam reaches the body) or jump up into it (it is overhead) - from beside the beam, not from behind
+		// its start (that is the wall / portal it comes out of: mp_coop_tbeam_polarity2 picked a spot flush with that wall
+		// and the bot scraped along it) or past its end
+		local beside = raw >= 16 && raw <= sg.len - 16
+		local ok = beside && (v.Length() < SOLO_FUNNEL_R + 12 || (h < SOLO_FUNNEL_R - 8 && v.z > 0 && v.z < SOLO_JUMP_UP + SOLO_FUNNEL_R - 12))
 		// or step off a ledge and fall into it (it runs below, beside the ledge, open air above it - mp_coop_tbeam_redirect:
 		// a beam across the pit a little under the platform's edge)
 		// walking / jumping in: nothing solid between the body and the beam (mp_coop_tbeam_polarity2: a spot behind the wall
@@ -287,6 +290,11 @@
 			foreach (off in offs) {
 				local F = SoloFindFloor(A.x + off.x, A.y + off.y, A.z + 200, A.z - 200)
 				if (F == null || SoloInHazard(F) || SoloFunnelEntry(chain, F) == null) continue
+				// room for the body (not flush against a wall)
+				local roomy = true
+				foreach (d in [Vector(18, 0, 0), Vector(-18, 0, 0), Vector(0, 18, 0), Vector(0, -18, 0)])
+					if (SoloTrace(F + Vector(0, 0, 20), F + Vector(0, 0, 20) + d, SoloIgnore()).hit) roomy = false
+				if (!roomy) continue
 				list.append({ pos = F, cost = SoloFlat(F - from).Length() + fabs(F.z - from.z) * 2.0 })
 			}
 		}
