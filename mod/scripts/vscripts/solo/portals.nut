@@ -130,6 +130,7 @@
 		SoloPortal.pending.remove(bi)
 		SoloPortal.info[portal] <- { group = best.group, idx = best.idx, open = true, placedAt = now, firer = best.player }
 		SoloLog("portal " + portal + " = group " + best.group + " #" + best.idx + " (our shot) at " + SoloVecStr(portal.GetOrigin()))
+		SoloEnsureTeam(portal)
 		return
 	}
 	// a human shot event that arrived just before this move?
@@ -139,6 +140,7 @@
 		SoloPortal.shots.remove(i)
 		SoloPortal.info[portal] <- { group = h.group, idx = h.idx, open = true, placedAt = now, firer = h.shooter }
 		SoloLog("portal " + portal + " = group " + h.group + " #" + h.idx + " (shot by " + h.shooter + ", early event) at " + SoloVecStr(portal.GetOrigin()))
+		SoloEnsureTeam(portal)
 		return
 	}
 	SoloPortal.unmatched.append({ portal = portal, t = now })
@@ -148,7 +150,18 @@
 // that is the other player: the portal then fizzled with THAT player crossing a fizzler, and the outline seen through
 // walls took that player's colour. Each time one is placed, its firer is made its group's owner (plugin; "0": whoever
 // it is now - the script's record of it was what went wrong).
+// The outline seen through walls takes its colour from the portal entity's own TEAM, which the shot copies from the
+// GUN's team (not the player's): stamped with the other character's colour, it showed reversed (mp_coop_tbeam_polarity3).
+// The swap now moves the guns' team too; this mends any portal that still came out with the wrong one.
+::SoloEnsureTeam <- function(portal) {
+	if (!(portal in SoloPortal.info)) return
+	local owner = SoloPlayerOfGroup(SoloPortal.info[portal].group)
+	if (owner == null || !owner.IsValid() || portal.GetTeam() == owner.GetTeam()) return
+	SoloLog("portal " + portal + " team " + portal.GetTeam() + " -> " + owner.GetTeam())
+	portal.SetTeam(owner.GetTeam())
+}
 ::SoloEnsureFirer <- function(portal) {
+	SoloEnsureTeam(portal)
 	if (::SoloSetFirerOK == false || !(portal in SoloPortal.info)) return
 	local k = SoloPortal.info[portal], owner = SoloPlayerOfGroup(k.group)
 	if (owner == null || !owner.IsValid()) return

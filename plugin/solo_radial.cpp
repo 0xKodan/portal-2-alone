@@ -314,11 +314,41 @@ static void FindFirerOffsets(int* out, int* n, int max) {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("setfirer: scan fault"); }
 }
+// CProp_Portal::SetFiredByPlayer(CBasePlayer*) of server.dll: assigns the networked handle the proper way (the
+// client's outline colour reads its own copy of the firer; a raw write with the edict flagged changed never got
+// there). Found by its opening: push ebp; mov ebp,esp; push esi; push edi; mov edi,[ebp+8]; mov esi,ecx; push edi;
+// lea ecx,[esi+<firer offset>].
+typedef void(__thiscall* SetFiredByFn)(void* portal, void* player);
+static SetFiredByFn g_setFiredBy = nullptr;
+static bool g_setFiredBySearched = false;
+static SetFiredByFn FindSetFiredBy(int off) {
+    HMODULE sv = GetModuleHandleA("server.dll");
+    if (!sv) return nullptr;
+    unsigned char sig[17] = { 0x55, 0x8B, 0xEC, 0x56, 0x57, 0x8B, 0x7D, 0x08, 0x8B, 0xF1, 0x57, 0x8D, 0x8E, 0, 0, 0, 0 };
+    memcpy(sig + 13, &off, 4);
+    SetFiredByFn found = nullptr;
+    int count = 0;
+    __try {
+        IMAGE_DOS_HEADER* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(sv);
+        IMAGE_NT_HEADERS* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(reinterpret_cast<char*>(sv) + dos->e_lfanew);
+        IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
+        for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, s++) {
+            if (!(s->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+            unsigned char* p = reinterpret_cast<unsigned char*>(sv) + s->VirtualAddress;
+            unsigned char* end = p + s->Misc.VirtualSize - sizeof(sig);
+            for (; p < end; p++)
+                if (p[0] == 0x55 && memcmp(p, sig, sizeof(sig)) == 0) { found = reinterpret_cast<SetFiredByFn>(p); count++; }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("setfirer: setter scan fault"); return nullptr; }
+    char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "setfirer: SetFiredByPlayer matches %d", count); Log(m);
+    return count == 1 ? found : nullptr;
+}
 static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
     if (!g_edictBase) { Log("setfirer: edicts unknown"); return false; }
     char* pe = g_edictBase + portalIdx * g_edictSize;
     void* portal = EdictEnt(pe);
-    // oldIdx 0: "whichever player it is now" (the portal's own firer may not be what the script believes)
+    // oldIdx 0: "whichever player it is now, or none" (the portal's own firer may not be what the script believes)
+    bool anyOld = oldIdx == 0;
     if (oldIdx == 0) oldIdx = newIdx == 1 ? 2 : 1;
     void* newP = EdictEnt(g_edictBase + newIdx * g_edictSize);
     void* oldP = EdictEnt(g_edictBase + oldIdx * g_edictSize);
@@ -329,17 +359,23 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
             int c[64], n = 0;
             FindFirerOffsets(c, &n, 64);
             for (int i = 0; i < n && g_firerOff < 0; i++) {
-                unsigned int v = *reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + c[i]);
-                if (v == hOld || v == hNew) g_firerOff = c[i];
+                unsigned int v = *reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + c[i]);                if (v == hOld || v == hNew) g_firerOff = c[i];
             }
             char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "setfirer: %d candidate offsets, m_hFiredByPlayer at 0x%X", n, g_firerOff); Log(m);
             if (g_firerOff < 0) return false;
         }
         unsigned int* f = reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + g_firerOff);
-        if (*f != hOld && *f != hNew) { Log("setfirer: field does not hold the old firer"); return false; }
+        if (*f != hOld && *f != hNew && !(anyOld && *f == 0xFFFFFFFF)) { Log("setfirer: field does not hold the old firer"); return false; }
         if (*f != hNew) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "setfirer: portal %d firer %d -> %d", portalIdx, oldIdx, newIdx); Log(m); }
-        *f = hNew;
-        *reinterpret_cast<int*>(pe) |= (1 << 0) | (1 << 8);   // FL_EDICT_CHANGED | FL_FULL_EDICT_CHANGED
+        if (!g_setFiredBySearched) { g_setFiredBySearched = true; g_setFiredBy = FindSetFiredBy(g_firerOff); }
+        if (g_setFiredBy) {
+            if (*f == hNew) *f = 0xFFFFFFFF;   // a raw write earlier left the client behind: assign it again for real
+            g_setFiredBy(portal, newP);
+        }
+        if (*f != hNew) {
+            *f = hNew;
+            *reinterpret_cast<int*>(pe) |= (1 << 0) | (1 << 8);   // FL_EDICT_CHANGED | FL_FULL_EDICT_CHANGED
+        }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("setfirer: fault"); return false; }
 }
@@ -828,6 +864,25 @@ public:
             char line[128];
             _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloSetFirerDone\" in getroottable()) SoloSetFirerDone(%d, %d)\n", p, ok ? 1 : 0);
             ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_clientportal") == 0 && args.argc >= 2) {   // debug: the client's copy of a portal
+            int idx = atoi(args.argv[1]);
+            HMODULE cl = GetModuleHandleA("client.dll");
+            CreateInterfaceFn ci = cl ? (CreateInterfaceFn)GetProcAddress(cl, "CreateInterface") : nullptr;
+            void* list = ci ? ci("VClientEntityList003", nullptr) : nullptr;
+            char m[160] = "clientportal: no entity list";
+            if (list) __try {
+                typedef void*(__thiscall * GetEnt)(void*, int);
+                void* e = (*reinterpret_cast<GetEnt**>(list))[3](list, idx);
+                if (!e) _snprintf_s(m, sizeof(m), _TRUNCATE, "clientportal %d: none", idx);
+                else {
+                    char* c = reinterpret_cast<char*>(e);
+                    _snprintf_s(m, sizeof(m), _TRUNCATE, "clientportal %d: firer 0x%X team %d glow 0x%X", idx,
+                        *reinterpret_cast<unsigned int*>(c + 0x351c), *reinterpret_cast<int*>(c + 0xec), *reinterpret_cast<unsigned int*>(c + 0x350c));
+                }
+            } __except (EXCEPTION_EXECUTE_HANDLER) { _snprintf_s(m, sizeof(m), _TRUNCATE, "clientportal %d: fault", idx); }
+            Log(m);
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_fillres") == 0 && args.argc >= 4) {
