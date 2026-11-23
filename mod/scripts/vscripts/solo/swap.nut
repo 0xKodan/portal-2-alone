@@ -52,6 +52,14 @@ if (!("SoloSwapPlace" in getroottable())) ::SoloSwapPlace <- false
 	// --- a portal gun belongs to the CHARACTER: when only one of them has picked one up yet (calibration), it must
 	// move with that character to the other entity, or after the swap the gunless character ends up holding it
 	SoloSwapGuns(a, b)
+	// the gun keeps the team it got when picked up, and a shot stamps the portal with the GUN's team (the outline's
+	// colour): move it with the player's
+	foreach (pl in [a, b]) { local g = SoloGunOf(pl); if (g != null) g.SetTeam(pl.GetTeam()) }
+	// ...which also re-stamps the portals that gun made (they now belong to the other character): set each back to
+	// its owner's team, now and once the linkage changes have landed
+	local mendTeams = function() { foreach (p, k in SoloPortal.info) if (p.IsValid()) SoloEnsureTeam(p) }
+	SoloLater(0.0, mendTeams)
+	SoloLater(0.6, mendTeams)
 
 	// --- guns: each now controls the group of its new identity
 	SoloGunGroup.clear()   // linkages go back to the colours below
