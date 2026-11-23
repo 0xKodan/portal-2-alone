@@ -171,15 +171,20 @@
 			return
 		}
 		if (t - m.fpT > 8.0) { SoloBotMoveDone(false, "봇이 유도 터널에 못 들어감"); return }
-		// head for the nearest point of the beam; jump when it is overhead
-		local best = null, bd = 999999.0
+		// head for the nearest point of the beam we can get to - not one overhead out of jumping reach (mp_coop_tbeam_laser_1:
+		// the chain's second segment ran 150u over the bot, which jumped at it again and again instead of stepping off
+		// the ledge into the first one below); jump when the chosen point is overhead
+		local best = null, bd = 999999.0, any = null, ad = 999999.0
 		foreach (sg in w.chain) {
 			local a = SoloDot(c - sg.s, sg.f)
 			if (a < 0) a = 0.0
 			if (a > sg.len) a = sg.len
 			local A = sg.s + sg.f * a, d = (A - c).Length()
+			if (d < ad) { ad = d; any = A }
+			if (A.z - c.z > SOLO_JUMP_UP + SOLO_FUNNEL_R - 12) continue
 			if (d < bd) { bd = d; best = A }
 		}
+		if (best == null) best = any
 		local want = SoloNorm(SoloFlat(best - c)) * SOLO_WALK_SPEED
 		if (SoloFlat(best - c).Length() < 8) want = Vector(0, 0, 0)
 		local vz = v.z

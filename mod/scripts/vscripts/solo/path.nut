@@ -315,6 +315,7 @@
 		expanded = 0, portals = SoloPortalEdges(), nearest = start, t0 = Time(),
 		cur = null, budget = SoloPath.budget, okTicks = 0, funnels = SoloFunnelEdges()
 	}
+	SoloPath.search.fsegs <- SoloFunnelSegs()
 	// starting inside an excursion funnel: the way out is along it (funnel.nut)
 	local inf = Solo.ready ? SoloFunnelInside(Solo.bot) : null
 	if (inf != null && (Solo.bot.GetOrigin() - from).Length() < 96) SoloPath.search.inFunnel <- inf
@@ -451,8 +452,23 @@
 	return c
 }
 
+// a body moving from a to b (floor points) would pass through an excursion funnel (body centre within its radius):
+// it would be caught and carried off - only funnel edges may go there (mp_coop_tbeam_laser_1: a drop through a beam)
+::SoloPathCrossesFunnel <- function(s, a, b) {
+	if (!("fsegs" in s) || s.fsegs.len() == 0) return false
+	for (local k = 0; k <= 4; k++) {
+		local p = a + (b - a) * (k / 4.0) + Vector(0, 0, 36)
+		foreach (sg in s.fsegs) {
+			local al = SoloDot(p - sg.s, sg.f)
+			if (al < 0 || al > sg.len) continue
+			if ((p - (sg.s + sg.f * al)).Length() < SOLO_FUNNEL_R - 4) return true
+		}
+	}
+	return false
+}
 ::SoloPathPush <- function(s, cur, pos, cost, type, portal) {
 	if (SoloInHazard(pos)) return
+	if (type != "funnel" && type != "portal" && SoloPathCrossesFunnel(s, cur.pos, pos)) return
 	local key = SoloKey(pos)
 	if (key in s.closed) return
 	local g = cur.g + cost + SoloWallCost(s, key, pos)
