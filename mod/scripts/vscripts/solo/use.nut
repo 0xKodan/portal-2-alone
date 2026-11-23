@@ -216,8 +216,9 @@
 // keeps falling through a portal loop on one side while the bot must put the exit on the other side at the right
 // moment. Fired from the bot's own spot when it sees the point (assist fire would wait for the falling human to land).
 ::SoloBotCountdownFire <- function(sig) {
+	sig = SoloSigOnPortal(sig)
 	local ping = SoloSigPing(sig), go = Time() + SOLO_COUNTDOWN_SECS
-	local slot = SoloPickPortalSlot()
+	local slot = SoloSigSlot(sig)
 	SoloBotFace(ping.pos)
 	SoloLog("countdown -> portal " + slot + " at " + SoloVecStr(ping.pos) + " in " + SOLO_COUNTDOWN_SECS + " s")
 	SoloHud("봇: 0에 포탈 " + (slot + 1) + " 발사", 1.5)

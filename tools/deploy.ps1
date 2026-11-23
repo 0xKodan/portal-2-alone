@@ -39,6 +39,7 @@ Copy-Item -Recurse (Join-Path $src 'scripts\vscripts\solo') (Join-Path $ModDir '
 if ($null -ne $options) { Set-Content -NoNewline -Encoding ascii $optionsFile $options }
 Get-ChildItem (Join-Path $src 'cfg') -Filter 'solo*.cfg' | Copy-Item -Destination (Join-Path $ModDir 'cfg')
 Copy-Item (Join-Path $src 'scripts\vgui_screens.txt') (Join-Path $ModDir 'scripts\vgui_screens.txt')
+Copy-Item (Join-Path $src 'scripts\radialmenu.txt') (Join-Path $ModDir 'scripts\radialmenu.txt')   # ping menu: portal 1 / 2 wedges
 Copy-Item (Join-Path $src 'scripts\mod_lessons.txt') (Join-Path $ModDir 'scripts\mod_lessons.txt')   # partner-view hint shows TAB (+solo_peek)
 Copy-Item -Recurse (Join-Path $src 'scripts\screens') (Join-Path $ModDir 'scripts\screens')
 New-Item -ItemType Directory -Force (Join-Path $ModDir 'materials\vgui\solo') | Out-Null

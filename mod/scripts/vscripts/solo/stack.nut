@@ -13,7 +13,7 @@
 ::SOLO_STACK_ITEM_SECS <- 40.0   // one action may take that long before the stack goes on without it
 
 ::SOLO_STACK_NAMES <- {
-	move_here = "이동", portal_place_floor = "포탈 쏘기 (바닥)", portal_place_wall = "포탈 쏘기 (벽)",
+	move_here = "이동", portal_place_floor = "포탈 2 쏘기", portal_place_wall = "포탈 1 쏘기",
 	portal_enter = "포탈 들어가기", portal_exit = "포탈로 뛰어들기", box_pickup = "큐브 집기",
 	box_putdown = "큐브 내려놓기", look = "보기", countdown = "3초 대기"
 }

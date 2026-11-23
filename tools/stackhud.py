@@ -21,8 +21,8 @@ import statsscreens as ss  # noqa: E402  (write_vtf_rgba, paths)
 RES = os.path.join(ss.ROOT, "mod", "vpk", "resource", "ui", "hud_challenge_stats_panel.res")
 SLOTS = 8
 # icon order = the type numbers the script sends (stack.nut SOLO_STACK_ICONS)
-ICONS = ["hud/commands/button_press", "hud/commands/move_here", "hud/commands/portal_place_floor",
-         "hud/commands/portal_place_wall", "hud/commands/portal_enter_floor", "hud/commands/portal_exit_floor",
+ICONS = ["hud/commands/button_press", "hud/commands/move_here", "solo/cmd_portal2",
+         "solo/cmd_portal1", "hud/commands/portal_enter_floor", "hud/commands/portal_exit_floor",
          "hud/commands/box_pickup", "hud/commands/box_drop", "hud/commands/generic_look", "solo/cmd_lever",
          "hud/commands/countdown"]
 PANEL_TALL = 150          # the element: the bottom 150 units of the screen, full width
@@ -115,9 +115,40 @@ def lever_icon():
     ss.material("cmd_lever", im.resize((128, 128), Image.LANCZOS), True)
 
 
+def portal_icon(n):
+    """"the bot's portal <n>" for the ping menu's two portal wedges (mod/scripts/radialmenu.txt) and the stack box:
+    the game's command-icon look (light diamond, dark rim) with a portal ring and the number"""
+    from PIL import Image, ImageDraw, ImageFont
+    S = 4
+    W = 128 * S
+    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = W // 2
+    def diamond(dr, r, fill):
+        dr.polygon([(c, c - r), (c + r, c), (c, c + r), (c - r, c)], fill=fill)
+    diamond(d, 62 * S, (40, 40, 44, 255))
+    diamond(d, 58 * S, (250, 250, 250, 255))
+    body = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(body)
+    for k in range(54, 0, -2):
+        g = int(150 + (54 - k) * 1.9)
+        diamond(bd, k * S, (g, g, g, 255))
+    im.alpha_composite(body)
+    ink = (14, 14, 16, 255)
+    # the portal ring (an upright oval), the number beside it
+    d.ellipse([c - 30 * S, c - 34 * S, c - 2 * S, c + 34 * S], outline=ink, width=7 * S)
+    font = ImageFont.truetype(os.path.join(ss.ROOT, "mod", "resource", "solo", "Pretendard-Bold.otf"), 52 * S)
+    t = str(n)
+    bb = d.textbbox((0, 0), t, font=font)
+    d.text((c + 18 * S - (bb[0] + bb[2]) / 2, c - (bb[1] + bb[3]) / 2), t, font=font, fill=ink)
+    ss.material("cmd_portal%d" % n, im.resize((128, 128), Image.LANCZOS), True)
+
+
 def main():
     keycap()
     lever_icon()
+    portal_icon(1)
+    portal_icon(2)
     out = []
     # the element itself: the bottom strip of the screen, no background (the boxes paint their own)
     out.append('\t"ChallengeStats"\n\t{\n\t\t"fieldName"\t\t"ChallengeStats"\n\t\t"xpos"\t\t"0"\n\t\t"ypos"\t\t"r%d"\n'

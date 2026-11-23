@@ -124,6 +124,23 @@
 // Which bot portal should a generic "place a portal here" ping use?
 // An unused slot first; otherwise move the one placed longest ago.
 ::SoloLastSlotFired <- -1
+// The ping menu's two portal wedges (mod/scripts/radialmenu.txt): "portal_place_wall" = the bot's portal 1,
+// "portal_place_floor" = portal 2 (the game's own command names, borrowed - wall / floor no longer matters)
+::SoloSigSlot <- function(sig) {
+	if (sig.cmd == "portal_place_wall") return 0
+	if (sig.cmd == "portal_place_floor") return 1
+	return SoloPickPortalSlot()
+}
+// A ping on an open portal carries the portal (entity index) and no point: shoot onto that portal's own spot
+::SoloSigOnPortal <- function(sig) {
+	if (sig.ent < 0 || (fabs(sig.pos.x) < 65536 && fabs(sig.pos.z) < 65536)) return sig
+	local p = SoloEntByIndex(sig.ent, "prop_portal")
+	if (p == null) return sig
+	local c = {}
+	foreach (k, v in sig) c[k] <- v
+	c.pos = p.GetOrigin(); c.normal = p.GetForwardVector()
+	return c
+}
 ::SoloPickPortalSlot <- function() {
 	local p0 = SoloPortalOf(Solo.bot, 0), p1 = SoloPortalOf(Solo.bot, 1)
 	local o0 = p0 != null && SoloPortal.info[p0].open, o1 = p1 != null && SoloPortal.info[p1].open
@@ -217,7 +234,7 @@
 		break
 	case "portal_place_floor":
 	case "portal_place_wall":
-		SoloBotFire(SoloPickPortalSlot(), ping)
+		SoloBotFire(SoloSigSlot(sig), SoloSigPing(SoloSigOnPortal(sig)))
 		break
 	case "portal_enter":
 	case "portal_exit":
