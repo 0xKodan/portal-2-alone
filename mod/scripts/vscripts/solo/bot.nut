@@ -81,7 +81,7 @@
 		// seen by the human, hidden from the bot by the pit's rim)
 		SoloLog("fire: target " + SoloVecStr(aimAt) + " hidden from the bot (blocked at " + SoloVecStr(tr.pos) + ")")
 		if (!("fireFromTries" in ping)) {
-			local spot = SoloFireSpot(aimAt)
+			local spot = SoloFireSpot(aimAt, null)
 			if (spot != null) {
 				ping.fireFromTries <- 1
 				SoloLog("fire: walking to " + SoloVecStr(spot) + " to shoot from there")
@@ -95,7 +95,7 @@
 		return
 	}
 	SoloBotFace(ping.pos)
-	SoloBot.act = { kind = "fire", idx = idx, pos = ping.pos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = null, firedAt = 0.0 }
+	SoloBot.act = { kind = "fire", idx = idx, pos = ping.pos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = null, firedAt = 0.0, ping = ping }
 }
 
 // The line of a portal shot: like SoloTrace, but low thin things on the way - railings, fences - are shot through
@@ -120,7 +120,7 @@
 }
 
 // A floor spot near the bot from which its eye sees `aimAt` (rings around the target, nearest to the bot wins)
-::SoloFireSpot <- function(aimAt) {
+::SoloFireSpot <- function(aimAt, awayFrom) {   // (awayFrom: null, or skip spots near it)
 	local from = SoloBotFloor(), best = null, bd = 999999.0
 	local eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
 	foreach (r in [96.0, 160.0, 240.0, 320.0, 420.0, 540.0]) {
@@ -130,6 +130,7 @@
 			if (F == null || SoloInHazard(F)) continue
 			local cost = (F - from).Length()
 			if (cost >= bd) continue
+			if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 96) continue   // (a shot from there just failed)
 			local e = F + Vector(0, 0, eyeH), tr = SoloShotTrace(e, aimAt, Solo.bot)
 			if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 32) continue
 			bd = cost; best = F
@@ -685,6 +686,20 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		SoloLog("bot fire #" + a.idx + " ok=" + ok + (p ? " portal@" + SoloVecStr(p.GetOrigin()) : ""))
 		if (ok) ::SoloLastSlotFired = a.idx
 		SoloBot.act = null
+		// the line looked clear, but the shot did not open the portal at the target: the game's own shot says it is
+		// hidden from here after all - walk to a spot elsewhere that sees it and shoot once more
+		local near = ok && p != null && (p.GetOrigin() - a.pos).Length() < 64
+		if (!near && "ping" in a && a.back == null && !("fireFromTries" in a.ping)) {
+			local spot = SoloFireSpot(a.pos + a.normal * 1.5, Solo.bot.GetOrigin())
+			if (spot != null) {
+				local idx = a.idx, ping = a.ping
+				ping.fireFromTries <- 1
+				SoloLog("fire: the shot missed the target - walking to " + SoloVecStr(spot) + " to shoot again")
+				SoloHud("봇: 다른 자리에서 다시 쏘기", 1.2)
+				::SoloReplanBudget = 1
+				SoloBotGoToThen(spot, [], function(okm) : (idx, ping) { if (okm) SoloBotFire(idx, ping); else SoloHud("봇이 쏠 자리까지 못 감", 1.5) })
+			}
+		}
 	}
 }
 
