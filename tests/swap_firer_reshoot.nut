@@ -15,17 +15,13 @@
 		SoloBotFire(0, { pos = SR.target, normal = Vector(0, 0, 1), dir = Vector(0, 0, -1), isFloor = true, isWall = false })
 		SRW(t, 2.0); break
 	case 1: SoloSwap(); SRW(t, 3.0); break
-	case 2:   // the human (now P-body) at the spot, its real gun fires portal 1 at the target
-		Solo.human.SetOrigin(SR.spot + Vector(0, 0, 1)); Solo.human.SetVelocity(Vector(0, 0, 0))
-		Solo.bot.SetOrigin(SR.spot + Vector(0, 0, 300)); Solo.bot.SetVelocity(Vector(0, 0, 0))
-		local a = SoloVecAng(SR.target - (SR.spot + Vector(0, 0, 64)))
-		SoloServerCmd(format("cmd1 setang %.2f %.2f 0", a[0], a[1]))
+	case 2:   // make it stale on purpose (the bot as its firer again, as the game left it before the fix), then the human
+		// places that portal again: the placement must hand it back to the human
+		SoloServerCmd("cmd1 solo_setfirer 169 2 1")
 		SRW(t, 0.5); break
 	case 3:
-		local g = SoloGunOf(Solo.human)
-		SoloPortalExpect(Solo.human, 0)
-		EntFireByHandle(g, "FirePortal1", "", 0, null, null)
-		SRW(t, 2.0); break
+		SoloServerCmd(format("cmd1 portal_place %d 0 256 255.7 -183.5 -90 0 0", SoloLinkageOf(Solo.human)))
+		SRW(t, 1.5); break
 	case 4: SoloServerCmd("quit"); SR.stage = 100; break
 	}
 }
