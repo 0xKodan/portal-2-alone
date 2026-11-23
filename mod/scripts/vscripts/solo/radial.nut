@@ -191,6 +191,12 @@
 		if (sig.ent >= 0 && (fabs(sig.pos.x) > 65536 || fabs(sig.pos.z) > 65536)) {
 			local e = SoloEntAnyByIndex(sig.ent)
 			if (e == null) { SoloHud("가리킨 곳을 알 수 없음", 1.0); break }
+			// a portal an excursion funnel comes out of: "go there" = into that funnel (not "stand on top of the portal")
+			if (e.GetClassname() == "prop_portal") {
+				local fch = null
+				foreach (ch in SoloFunnelChains()) foreach (sg in ch) if ((sg.s - e.GetOrigin()).Length() < 24) { fch = ch; ::SoloPingFunnelSeg = sg }
+				if (fch != null) { SoloLog("move ping on a portal a funnel comes out of -> ride it"); SoloBotRideFunnel(fch); break }
+			}
 			local c = e.GetCenter(), top = e.GetOrigin().z + e.GetBoundingMaxs().z
 			local f = SoloFindFloor(c.x, c.y, top + 48, e.GetOrigin().z + e.GetBoundingMins().z - 48)
 			if (f == null) f = Vector(c.x, c.y, top)

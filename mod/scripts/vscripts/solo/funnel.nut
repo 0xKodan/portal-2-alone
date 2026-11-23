@@ -13,6 +13,10 @@
 // remembered and left out of plans.
 
 ::SOLO_FUNNEL_R <- 55.0
+// how far above the body's centre a beam's axis can be and still be jumped into: the beam catches the body once its top
+// (centre + 36) reaches the beam's underside (axis - radius) - jumping adds SOLO_JUMP_UP. (Was missing the 36: a beam
+// 93u over the centre, an easy jump, was "out of reach" - mp_coop_tbeam_end.)
+::SOLO_FUNNEL_JUMP <- 36.0 + 44.0 + 55.0 - 16.0
 ::SoloFunnelRev <- {}   // segment entity -> true when it was seen flowing backwards
 
 ::SoloFunnelSegs <- function() {
@@ -162,7 +166,7 @@
 		// its start (that is the wall / portal it comes out of: mp_coop_tbeam_polarity2 picked a spot flush with that wall
 		// and the bot scraped along it) or past its end
 		local beside = raw >= 16 && raw <= sg.len - 16
-		local ok = beside && (v.Length() < SOLO_FUNNEL_R + 12 || (h < SOLO_FUNNEL_R - 8 && v.z > 0 && v.z < SOLO_JUMP_UP + SOLO_FUNNEL_R - 12))
+		local ok = beside && (v.Length() < SOLO_FUNNEL_R + 12 || (h < SOLO_FUNNEL_R - 8 && v.z > 0 && v.z < SOLO_FUNNEL_JUMP))
 		// or step off a ledge and fall into it (it runs below, beside the ledge, open air above it - mp_coop_tbeam_redirect:
 		// a beam across the pit a little under the platform's edge)
 		// walking / jumping in: nothing solid between the body and the beam (mp_coop_tbeam_polarity2: a spot behind the wall
@@ -258,7 +262,7 @@
 			if (a > hi) a = hi
 			local A = sg.s + sg.f * a, d = (A - c).Length()
 			if (d < ad) { ad = d; any = A }
-			if (A.z - c.z > SOLO_JUMP_UP + SOLO_FUNNEL_R - 12) continue
+			if (A.z - c.z > SOLO_FUNNEL_JUMP) continue
 			if (d < bd) { bd = d; best = A }
 		}
 		if (best == null) best = any
