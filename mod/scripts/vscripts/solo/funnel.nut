@@ -268,8 +268,10 @@
 	return null
 }
 ::SoloBotRideFunnel <- function(chain) {
-	// where to get in from: the floor spot closest to the bot from which the beam can be reached
-	local from = SoloBotFloor(), best = null, bd = 999999.0, base = 0.0
+	// where to get in from: floor spots from which the beam can be reached, nearest to the bot first (height counts
+	// double); tried in turn when the way to one is not found (mp_coop_tbeam_polarity: the nearest was up on something
+	// the bot could not get onto, and it gave up)
+	local from = SoloBotFloor(), list = []
 	foreach (sg in chain) {
 		for (local a = 0.0; a <= sg.len; a += 64.0) {   // (coarse: this runs in one script tick)
 			local A = sg.s + sg.f * a
@@ -279,17 +281,29 @@
 			foreach (off in offs) {
 				local F = SoloFindFloor(A.x + off.x, A.y + off.y, A.z + 200, A.z - 200)
 				if (F == null || SoloInHazard(F) || SoloFunnelEntry(chain, F) == null) continue
-				local d = (F - from).Length()
-				if (d < bd) { bd = d; best = F }
+				list.append({ pos = F, cost = SoloFlat(F - from).Length() + fabs(F.z - from.z) * 2.0 })
 			}
 		}
-		base += sg.len
 	}
-	if (best == null) { SoloHud("봇: 유도 터널에 들어갈 자리를 못 찾음", 1.5); return }
-	SoloLog("funnel ping: get in from " + SoloVecStr(best))
+	if (list.len() == 0) { SoloHud("봇: 유도 터널에 들어갈 자리를 못 찾음", 1.5); return }
+	list.sort(function(x, y) { return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0) })
+	local picks = []
+	foreach (c in list) {
+		local far = true
+		foreach (p in picks) if ((p - c.pos).Length() < 96) far = false
+		if (far) picks.append(c.pos)
+		if (picks.len() >= 5) break
+	}
 	SoloHud("봇: 유도 터널 타러 감", 1.2)
+	SoloBotRideFunnelTry(chain, picks, 0)
+}
+::SoloBotRideFunnelTry <- function(chain, picks, i) {
+	if (i >= picks.len()) { SoloHud("봇: 유도 터널까지 갈 길을 못 찾음", 1.5); return }
+	local best = picks[i]
+	SoloLog("funnel ping: get in from " + SoloVecStr(best) + " (spot " + (i + 1) + " of " + picks.len() + ")")
 	::SoloReplanBudget = 1
-	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, Q = best } }], null)
+	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, Q = best } }],
+		function(ok) : (chain, picks, i) { if (!ok && SoloFunnelInside(Solo.bot) == null) SoloBotRideFunnelTry(chain, picks, i + 1) })
 }
 // (No getting off by itself while riding with nothing to do: hanging at the end of a beam - against a button, or
 // while the player thinks - can be exactly what is wanted. Only a move order gets it out: SoloBotFunnelTick.)
