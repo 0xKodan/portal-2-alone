@@ -264,6 +264,8 @@
 		}
 		// exit facing straight up (floor portal) would fling us back up into it: not a walking edge
 		if (entry != null && exit != null) out.append({ from = p, entry = entry, exit = exit })
+		else SoloLog("portal pair " + p + " -> " + q + " left out: " + (entry == null ? "no floor to walk in from (normal " + SoloVecStr(np) + ")" : "") +
+			(entry == null && exit == null ? ", " : "") + (exit == null ? "no floor to come out onto (normal " + SoloVecStr(nq) + ")" : ""))
 	}
 	return out
 }

@@ -184,7 +184,25 @@
 		// and the path jumped over it or stopped beside it)
 		local plate = SoloFaithPlateNear(sig.pos)
 		if (plate != null) { SoloBotOntoFaithPlate(plate); break }
-		ping = SoloPingGrate(ping)
+		local gr = SoloPingGrate(ping)
+		// a grating, or something else that stops bodies and not pings (a player clip over a pit - mp_coop_teambts: the
+		// bot was sent up onto one)? The engine's trace says what it is (CONTENTS_GRATE 0x8); asked once, then this
+		// ping is done again with the answer (SoloShotTraceDone)
+		if (gr != ping && ::SoloShotEngine != false && !("grateChecked" in sig)) {
+			local eye = Solo.human.EyePosition()
+			::SoloShotReq = { kind = "grate", sig = sig, aimAt = sig.pos, t = Time() }
+			// mask: what stops a player - solid, window, grate, moveable, player clip, monster
+			SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.human.entindex(), eye.x, eye.y, eye.z,
+				sig.pos.x, sig.pos.y, sig.pos.z, 0x1 | 0x2 | 0x8 | 0x4000 | 0x10000 | 0x2000000))
+			SoloLater(0.6, function() : (sig) {
+				if (::SoloShotReq == null || !("sig" in ::SoloShotReq) || ::SoloShotReq.sig != sig) return
+				::SoloShotReq = null; sig.grateChecked <- true; sig.grateOK <- true
+				SoloRadialDo(sig)
+			})
+			break
+		}
+		if ("grateOK" in sig && !sig.grateOK) { SoloLog("move ping: not a grating there - the ping point stands"); gr = ping }
+		ping = gr
 		ping = SoloPingThroughHole(ping)
 		local dest = SoloPingFloorPoint(ping)
 		SoloBotCommandMove(dest, sig.pos)

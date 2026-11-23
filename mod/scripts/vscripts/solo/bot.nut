@@ -124,6 +124,14 @@
 	local r = ::SoloShotReq
 	if (r == null) return
 	::SoloShotReq = null
+	if ("kind" in r && r.kind == "grate") {   // a move ping's grating check (radial.nut)
+		r.sig.grateChecked <- true
+		r.sig.grateOK <- !ok || (contents & 0x8) != 0
+		if (ok) SoloLog(format("move ping: the first thing a body meets on the ray is %s (contents 0x%X, surface %s)",
+			(contents & 0x8) ? "a grating" : "not a grating", contents, surface))
+		SoloRadialDo(r.sig)
+		return
+	}
 	if (!ok) {
 		::SoloShotEngine = false
 		SoloLog("shot line: plugin trace failed - script estimate from now on")
