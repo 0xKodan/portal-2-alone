@@ -23,6 +23,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stddef.h>
+#include <float.h>
 
 typedef void* (*CreateInterfaceFn)(const char* name, int* ret);
 typedef void (*MsgFn)(const char* fmt, ...);
@@ -509,18 +510,111 @@ static void UnpatchViewReset() {
 }
 
 // The native ping trace clips against tractor beams, then represents a beam hit as world geometry.
-// Tag that synthetic trace so the menu uses its own context while keeping the native hit point
-// and normal. Both sites are specific to this client build.
+// Tag that synthetic trace so the menu can offer both riding and walking. A second pass skips
+// only the beam loop and saves the game's ordinary ping target for the walking choice.
 static constexpr size_t kFunnelTraceSite = 0x3C23ED;
 static constexpr size_t kFunnelMenuSite = 0x3C2894;
+static constexpr size_t kFunnelLoopSite = 0x3C224B;
+static constexpr size_t kRadialSetupSite = 0x3C295E;
+static constexpr size_t kRadialSignifySite = 0x3C4B3C;
 static const unsigned char kFunnelTraceOriginal[] = { 0x66, 0x83, 0x4D, 0xE2, 0x20 };
 static const unsigned char kFunnelMenuOriginal[] = { 0x8D, 0x4D, 0xA0, 0x51, 0xE8, 0xD3, 0x18, 0xEE, 0xFF };
+static unsigned char g_funnelLoopOriginal[] = { 0x33, 0xFF, 0x39, 0x3D, 0, 0, 0, 0 };
+static const unsigned char kRadialSetupOriginal[] = { 0xE8, 0x1D, 0xF1, 0xFF, 0xFF };
+static const unsigned char kRadialSignifyOriginal[] = { 0xE8, 0x2F, 0xFC, 0xFF, 0xFF };
 static const char g_funnelContext[] = "World.SoloFunnel";
 static char* g_funnelClient = nullptr;
 static char* g_funnelTraceContinue = nullptr;
 static char* g_funnelMenuContinue = nullptr;
 static char* g_funnelMenuReady = nullptr;
 static char* g_isNoPortalSurface = nullptr;
+static char* g_funnelLoopContinue = nullptr;
+static char* g_afterFunnelLoop = nullptr;
+static int* g_clientFunnelCount = nullptr;
+
+struct RadialTarget {
+    float pos[3];
+    float normal[3];
+    unsigned handle;
+};
+
+struct FunnelWalkTarget {
+    RadialTarget target;
+    bool available;
+};
+
+static FunnelWalkTarget g_funnelWalk[2];
+static FunnelWalkTarget* g_samplingFunnelWalk = nullptr;
+
+static int RadialSlot() {
+    void* engine = *reinterpret_cast<void**>(g_funnelClient + 0x9AA22C);
+    typedef int(__thiscall* GetActiveSlot)(void*);
+    return (*reinterpret_cast<GetActiveSlot**>(engine))[0x1FC / sizeof(void*)](engine);
+}
+
+static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, const float* pos, const float* normal, int mode) {
+    if (g_samplingFunnelWalk) {
+        RadialTarget& target = g_samplingFunnelWalk->target;
+        memcpy(target.pos, pos, sizeof(target.pos));
+        memcpy(target.normal, normal, sizeof(target.normal));
+        target.handle = handle;
+        g_samplingFunnelWalk->available = true;
+        return;
+    }
+
+    if (g_coopView && mode == 0) {
+        const int slot = RadialSlot();
+        if (slot >= 0 && slot < 2) {
+            g_funnelWalk[slot].available = false;
+            if (strcmp(context, g_funnelContext) == 0) {
+                typedef bool(__cdecl* ResolveRadial)(int, int);
+                const auto resolve = reinterpret_cast<ResolveRadial>(g_funnelClient + 0x3C1E10);
+                g_samplingFunnelWalk = &g_funnelWalk[slot];
+                resolve(slot, mode);
+                g_samplingFunnelWalk = nullptr;
+            }
+        }
+    }
+    typedef void(__cdecl* SetupRadial)(const char*, unsigned, const float*, const float*, int);
+    const auto setup = reinterpret_cast<SetupRadial>(g_funnelClient + 0x3C1A80);
+    setup(context, handle, pos, normal, mode);
+}
+
+static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* command) {
+    typedef void(__thiscall* Signify)(void*, const char*);
+    const auto signify = reinterpret_cast<Signify>(g_funnelClient + 0x3C4770);
+    if (!g_coopView || strcmp(command, "funnel_walk") != 0) {
+        signify(panel, command);
+        return;
+    }
+
+    const int slot = RadialSlot();
+    // Match the game's unresolved point when the trace behind the beam hits nothing.
+    const RadialTarget noHit = { { FLT_MAX, FLT_MAX, FLT_MAX }, { 0, 0, 0 }, 0xFFFFFFFFu };
+    const RadialTarget& target = slot >= 0 && slot < 2 && g_funnelWalk[slot].available
+        ? g_funnelWalk[slot].target : noHit;
+    char* fields = static_cast<char*>(panel) + 0x21C; // position, normal, entity handle
+    RadialTarget original;
+    memcpy(&original, fields, sizeof(original));
+    memcpy(fields, &target, sizeof(target));
+    signify(panel, command);
+    memcpy(fields, &original, sizeof(original));
+}
+
+static void __declspec(naked) SkipBeamLoopWhileSampling() {
+    __asm {
+        xor edi, edi
+        cmp dword ptr [g_samplingFunnelWalk], 0
+        jne skip_beams
+        push eax
+        mov eax, dword ptr [g_clientFunnelCount]
+        cmp dword ptr [eax], edi
+        pop eax
+        jmp dword ptr [g_funnelLoopContinue]
+    skip_beams:
+        jmp dword ptr [g_afterFunnelLoop]
+    }
+}
 
 static void __declspec(naked) TagFunnelTrace() {
     __asm {
@@ -557,32 +651,52 @@ static void __declspec(naked) SelectFunnelContext() {
     }
 }
 
-static bool WriteFunnelJump(char* site, void (*target)(), size_t length) {
-    unsigned char code[] = { 0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90 };
-    const unsigned rel = reinterpret_cast<unsigned>(target) - reinterpret_cast<unsigned>(site + 5);
-    memcpy(code + 1, &rel, sizeof(rel));
-    return HudWrite(site, code, length);
-}
+struct FunnelPatch {
+    size_t rva;
+    const unsigned char* original;
+    size_t length;
+    unsigned char opcode;
+    unsigned target;
+};
+
+static const FunnelPatch kFunnelPatches[] = {
+    { kFunnelTraceSite, kFunnelTraceOriginal, sizeof(kFunnelTraceOriginal), 0xE9, reinterpret_cast<unsigned>(&TagFunnelTrace) },
+    { kFunnelMenuSite, kFunnelMenuOriginal, sizeof(kFunnelMenuOriginal), 0xE9, reinterpret_cast<unsigned>(&SelectFunnelContext) },
+    { kFunnelLoopSite, g_funnelLoopOriginal, sizeof(g_funnelLoopOriginal), 0xE9, reinterpret_cast<unsigned>(&SkipBeamLoopWhileSampling) },
+    { kRadialSetupSite, kRadialSetupOriginal, sizeof(kRadialSetupOriginal), 0xE8, reinterpret_cast<unsigned>(&SetupFunnelRadial) },
+    { kRadialSignifySite, kRadialSignifyOriginal, sizeof(kRadialSignifyOriginal), 0xE8, reinterpret_cast<unsigned>(&SignifyFunnelRadial) },
+};
 
 static void PatchFunnelMenu() {
     if (g_funnelClient) return;
     char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
     if (!client) return;
-    char* trace = client + kFunnelTraceSite;
-    char* menu = client + kFunnelMenuSite;
-    if (!HudBytes(trace, kFunnelTraceOriginal, sizeof(kFunnelTraceOriginal))
-        || !HudBytes(menu, kFunnelMenuOriginal, sizeof(kFunnelMenuOriginal))) {
-        Log("radial: client.dll bytes differ, using native funnel context");
-        return;
+    g_clientFunnelCount = reinterpret_cast<int*>(client + 0xA21F30);
+    memcpy(g_funnelLoopOriginal + 4, &g_clientFunnelCount, sizeof(g_clientFunnelCount));
+    for (const auto& patch : kFunnelPatches) {
+        if (!HudBytes(client + patch.rva, patch.original, patch.length)) {
+            Log("radial: client.dll bytes differ, using native funnel context");
+            return;
+        }
     }
-    g_funnelTraceContinue = trace + sizeof(kFunnelTraceOriginal);
-    g_funnelMenuContinue = menu + sizeof(kFunnelMenuOriginal);
+    g_funnelTraceContinue = client + kFunnelTraceSite + sizeof(kFunnelTraceOriginal);
+    g_funnelMenuContinue = client + kFunnelMenuSite + sizeof(kFunnelMenuOriginal);
     g_funnelMenuReady = client + 0x3C291D; // native context is ready, continue with world-hit metadata
     g_isNoPortalSurface = client + 0x2A4170;
-    if (!WriteFunnelJump(menu, &SelectFunnelContext, sizeof(kFunnelMenuOriginal))) return;
-    if (!WriteFunnelJump(trace, &TagFunnelTrace, sizeof(kFunnelTraceOriginal))) {
-        HudWrite(menu, kFunnelMenuOriginal, sizeof(kFunnelMenuOriginal));
-        return;
+    g_funnelLoopContinue = client + kFunnelLoopSite + sizeof(g_funnelLoopOriginal);
+    g_afterFunnelLoop = client + 0x3C24DC; // keep the native trace against hard-light bridges
+    for (const auto& patch : kFunnelPatches) {
+        char* site = client + patch.rva;
+        unsigned char code[] = { patch.opcode, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90 };
+        const unsigned rel = patch.target - reinterpret_cast<unsigned>(site + 5);
+        memcpy(code + 1, &rel, sizeof(rel));
+        if (!HudWrite(site, code, patch.length)) {
+            for (const auto* written = kFunnelPatches; written != &patch; ++written) {
+                HudWrite(client + written->rva, written->original, written->length);
+            }
+            Log("radial: could not install funnel context");
+            return;
+        }
     }
     g_funnelClient = client;
     Log("radial: funnel menu context installed");
@@ -590,8 +704,7 @@ static void PatchFunnelMenu() {
 
 static void UnpatchFunnelMenu() {
     if (!g_funnelClient) return;
-    HudWrite(g_funnelClient + kFunnelTraceSite, kFunnelTraceOriginal, sizeof(kFunnelTraceOriginal));
-    HudWrite(g_funnelClient + kFunnelMenuSite, kFunnelMenuOriginal, sizeof(kFunnelMenuOriginal));
+    for (const auto& patch : kFunnelPatches) HudWrite(g_funnelClient + patch.rva, patch.original, patch.length);
     g_funnelClient = nullptr;
 }
 
