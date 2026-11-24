@@ -113,6 +113,14 @@
 		boxes.append({ o = e.GetOrigin(), f = Vector(1, 0, 0), l = Vector(0, 1, 0), u = Vector(0, 0, 1),
 			mins = e.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 8), maxs = e.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 8) })
 	}
+	if (GetMapName() == "mp_coop_tbeam_maze") {
+		// The exit hall's player clips are invisible to TraceLine. Include player width and extend the
+		// boxes to the door frame so the bot lines up with the opening while it is still on the stairs.
+		foreach (x in [[-2481, -2421], [-2380, -2320]]) {
+			boxes.append({ o = Vector(0, 0, 0), f = Vector(1, 0, 0), l = Vector(0, 1, 0), u = Vector(0, 0, 1),
+				mins = Vector(x[0], -3418, -608), maxs = Vector(x[1], -3194, 160) })
+		}
+	}
 	foreach (b in boxes) {
 		// world bounds of the oriented box, for the grid and a cheap first test
 		local lo = Vector(999999, 999999, 999999), hi = Vector(-999999, -999999, -999999)
