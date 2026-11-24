@@ -1,6 +1,6 @@
 // The ping menu (mod/scripts/radialmenu.txt): screenshots of it opened at a portalable floor (portal 1 / portal 2
 // wedges West / East) and at an open portal (portal wedges NorthWest / NorthEast). mp_coop_tbeam_polarity3.
-::RM <- { stage = 0, until = 0.0, target = Vector(256, 255.7, -184) }
+::RM <- { stage = 0, until = 0.0, target = Vector(256, 255.7, -184), dispatch = SoloRadialDispatch }
 ::RMW <- function(t, s) { RM.until = t + s; RM.stage++ }
 ::RMAim <- function() {
 	local a = SoloVecAng(RM.target - Solo.human.EyePosition())
@@ -14,10 +14,9 @@
 		SoloServerCmd("cmd1 god"); SoloServerCmd("cmd2 god"); SoloServerCmd("stopvideos"); SoloServerCmd("cl_fastradial 1")
 		::SoloFullscreen = true; ::SoloFullscreenT = 0.0
 		Solo.human.SetOrigin(Vector(352, 255.7, -191.9)); Solo.human.SetVelocity(Vector(0, 0, 0))
-		local bf = SoloFindFloor(352, 200, -100, -260)
-		if (bf == null) bf = Vector(352, 255.7, -191.9)
-		Solo.bot.SetOrigin(bf + Vector(0, 0, 1)); Solo.bot.SetVelocity(Vector(0, 0, 0))
-		SoloLog("RM bot floor " + SoloVecStr(bf))
+		Solo.bot.SetOrigin(Vector(349.2, 223.7, -191.0)); Solo.bot.SetVelocity(Vector(0, 0, 0))
+		// Menu screenshots must not dispatch whichever command happens to be under the desktop cursor.
+		::SoloRadialDispatch = function(sig) {}
 		RMW(t, 1.0); break
 	case 1: RMAim(); RMW(t, 0.6); break
 	case 2: SoloServerCmd("developer 2"); SoloServerCmd("cmd1 +mouse_menu"); RMW(t, 0.8); break
@@ -32,6 +31,7 @@
 	case 8: SoloServerCmd("jpeg radial_menu_portal 90"); RMW(t, 0.4); break
 	case 9: SoloServerCmd("cmd1 -mouse_menu"); SoloServerCmd("developer 0"); RMW(t, 1.0); break
 	case 10:   // the portal 2 wedge on the open portal (the ping carries only the portal): the bot shoots portal 2 there
+		::SoloRadialDispatch = RM.dispatch
 		local pt = Entities.FindByClassnameWithin(null, "prop_portal", RM.target, 16)
 		SoloLog("RM portal at the target: " + pt)
 		if (pt != null) SoloRadialDispatch({ cmd = "portal_place_floor", ent = pt.entindex(), value = 0.0, pos = Vector(3.4e38, 3.4e38, 3.4e38), normal = Vector(3.4e38, 3.4e38, 3.4e38) })
