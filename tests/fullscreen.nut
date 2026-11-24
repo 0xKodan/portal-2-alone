@@ -1,13 +1,37 @@
-// ss_force_primary_fullscreen stays 1: force it on (tests normally keep it off), kill the human, then print the value.
+// Query the client cvars in the log with the scripted watchdog disabled.
 ::FS <- { stage = 0, until = 0.0 }
 ::FSStep <- function(t) {
 	if (!SoloSettled() || t < FS.until) return
 	switch (FS.stage) {
-	case 0: ::SoloFullscreen = true; SoloServerCmd("ss_force_primary_fullscreen"); FS.stage = 1; FS.until = t + 2.0; break
-	case 1: SoloLog("value after start:"); SoloServerCmd("ss_force_primary_fullscreen"); SoloServerCmd("cmd1 kill"); FS.stage = 2; FS.until = t + 1.0; break
-	case 2: SoloLog("value right after death:"); SoloServerCmd("ss_force_primary_fullscreen"); FS.stage = 3; FS.until = t + 8.0; break
-	case 3: SoloLog("value 8 s after death:"); SoloServerCmd("ss_force_primary_fullscreen"); SoloServerCmd("screenshot"); FS.stage = 4; FS.until = t + 1.0; break
-	case 4: SoloServerCmd("quit"); FS.stage = 9; break
+	case 0:
+		SoloServerCmd("ss_force_primary_fullscreen 1")
+		SoloServerCmd("cmd1 kill")
+		break
+	case 1:
+		SoloLog("fullscreen after player 1 respawn (expect 1)")
+		SoloServerCmd("ss_force_primary_fullscreen")
+		SoloServerCmd("cmd2 kill")
+		break
+	case 2:
+		SoloLog("fullscreen after player 2 respawn (expect 1)")
+		SoloServerCmd("ss_force_primary_fullscreen")
+		SoloPeekOn()
+		break
+	case 3:
+		SoloLog("partner picture (expect fullscreen 0, pipsplit 2)")
+		SoloServerCmd("ss_force_primary_fullscreen")
+		SoloServerCmd("ss_pipsplit")
+		SoloPeekOff()
+		break
+	case 4:
+		SoloLog("test split view (expect fullscreen 0, pipsplit 0)")
+		SoloServerCmd("ss_force_primary_fullscreen")
+		SoloServerCmd("ss_pipsplit")
+		SoloServerCmdDelayed("quit", 0.5)
+		break
+	default: return
 	}
+	FS.stage++
+	FS.until = t + 8.0
 }
 Solo.tickFns.append(FSStep)

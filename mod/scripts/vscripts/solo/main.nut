@@ -103,13 +103,11 @@
 	SoloDoorsScan()
 	// the game's config.cfg runs after our +exec solo at launch and puts TAB back on +remote_view: bind ours again
 	SoloServerCmd("exec solo_binds")
-	SoloServerCmd("ss_pipsplit 0")   // (no partner picture unless TAB is held - also after a map change mid-peek)
 	SoloHud("솔로 협동 준비 완료  [V]이동 [X/G]포탈 [B]정지 [N]행동 쌓기 [H]스위치", 4.0)
 }
 
-// Only the human's view, fullscreen. The game turns ss_force_primary_fullscreen back to 0 on its own (dying, level
-// changes), and script cannot read convars - so it is simply set again every second (setting the same value does
-// nothing). Off in test runs (screenshots show both views) and with  script ::SoloFullscreen = false
+// The plugin guards the chosen view during player resets. Keep recovery for builds where
+// the plugin cannot patch the client. Ordinary scripted tests use both views.
 ::SoloFullscreen <- !("SOLO_TEST" in getroottable())
 ::SoloFullscreenT <- 0.0
 ::SoloFullscreenTick <- function(t) {
@@ -134,10 +132,8 @@
 	} else {
 		::SoloFullscreen = !("SOLO_TEST" in getroottable())
 		::SoloFullscreenT = 0.0
-		// PIP off again: left on, the next map loaded with the picture showing (the fullscreen cvar, already 1, did
-		// not change, so it never took over again until TAB was tapped)
-		SoloServerCmd("ss_pipsplit 0")
 		if (::SoloFullscreen) SoloServerCmd("ss_force_primary_fullscreen 1")
+		SoloServerCmd("ss_pipsplit 0")
 	}
 }
 
@@ -192,6 +188,9 @@ IncludeScript("solo/gesture")
 foreach (m in ["mp_coop_start", "mp_coop_race_2", "mp_coop_fling_crushers"]) if (GetMapName() == m) { try { IncludeScript("solo/mapfix/" + m) } catch (e) { SoloLog("map fix " + m + " failed: " + e) } }
 
 SoloLog("main.nut loaded on " + GetMapName())
+// Queue the view at map spawn, including transitions while TAB was held.
+SoloServerCmd(::SoloFullscreen ? "ss_force_primary_fullscreen 1" : "ss_force_primary_fullscreen 0")
+SoloServerCmd("ss_pipsplit 0")
 SoloStartTimer(0.015)
 Solo.tickFns.append(SoloFullscreenTick)
 

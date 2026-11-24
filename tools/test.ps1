@@ -23,7 +23,7 @@ $soloStart = if (Test-Path $soloLog) { (Get-Item $soloLog).Length } else { 0 }
 $shotDir = Join-Path $GameDir 'portal2\screenshots'
 $t0 = Get-Date
 
-& "$PSScriptRoot\launch.ps1" -Map $Map -Windowed -Wait -TimeoutSec $TimeoutSec -Extra $Extra
+& "$PSScriptRoot\launch.ps1" -Map $Map -Windowed -Wait -TimeoutSec $TimeoutSec -Extra (@('+ss_force_primary_fullscreen', '0') + $Extra)
 
 if ($null -ne $progressBak) { Set-Content -NoNewline -Encoding ascii $progress $progressBak }
 elseif (Test-Path $progress) { Remove-Item $progress }
