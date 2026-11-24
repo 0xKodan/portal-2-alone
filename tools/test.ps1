@@ -24,7 +24,7 @@ $shotDir = Join-Path $GameDir 'portal2\screenshots'
 $t0 = Get-Date
 
 # Scripted tests drive the game through console commands, so skip gameplay mouse capture.
-& "$PSScriptRoot\launch.ps1" -Map $Map -Windowed -Wait -TimeoutSec $TimeoutSec -Extra (@('-nomouse', '+ss_force_primary_fullscreen', '0') + $Extra)
+& "$PSScriptRoot\launch.ps1" -Map $Map -Windowed -Minimized -Wait -TimeoutSec $TimeoutSec -Extra (@('-nomouse', '+ss_force_primary_fullscreen', '0') + $Extra)
 
 if ($null -ne $progressBak) { Set-Content -NoNewline -Encoding ascii $progress $progressBak }
 elseif (Test-Path $progress) { Remove-Item $progress }
