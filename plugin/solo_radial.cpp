@@ -508,6 +508,93 @@ static void UnpatchViewReset() {
     g_viewClient = nullptr;
 }
 
+// The native ping trace clips against tractor beams, then represents a beam hit as world geometry.
+// Tag that synthetic trace so the menu uses its own context while keeping the native hit point
+// and normal. Both sites are specific to this client build.
+static constexpr size_t kFunnelTraceSite = 0x3C23ED;
+static constexpr size_t kFunnelMenuSite = 0x3C2894;
+static const unsigned char kFunnelTraceOriginal[] = { 0x66, 0x83, 0x4D, 0xE2, 0x20 };
+static const unsigned char kFunnelMenuOriginal[] = { 0x8D, 0x4D, 0xA0, 0x51, 0xE8, 0xD3, 0x18, 0xEE, 0xFF };
+static const char g_funnelContext[] = "World.SoloFunnel";
+static char* g_funnelClient = nullptr;
+static char* g_funnelTraceContinue = nullptr;
+static char* g_funnelMenuContinue = nullptr;
+static char* g_funnelMenuReady = nullptr;
+static char* g_isNoPortalSurface = nullptr;
+
+static void __declspec(naked) TagFunnelTrace() {
+    __asm {
+        cmp byte ptr [g_coopView], 0
+        je native_flags
+        mov dword ptr [ebp-24h], offset g_funnelContext // trace.surface.name
+    native_flags:
+        or word ptr [ebp-1Eh], 20h                    // native SURF_NOPORTAL flag
+        jmp dword ptr [g_funnelTraceContinue]
+    }
+}
+
+static void __declspec(naked) SelectFunnelContext() {
+    __asm {
+        cmp byte ptr [g_coopView], 0
+        je world
+        cmp dword ptr [ebp-24h], offset g_funnelContext
+        jne world
+        lea edx, [ebp-2F8h]                           // native context string buffer
+        mov eax, offset g_funnelContext
+    copy_char:
+        mov cl, byte ptr [eax]
+        mov byte ptr [edx], cl
+        inc eax
+        inc edx
+        test cl, cl
+        jne copy_char
+        jmp dword ptr [g_funnelMenuReady]
+    world:
+        lea ecx, [ebp-60h]
+        push ecx
+        call dword ptr [g_isNoPortalSurface]
+        jmp dword ptr [g_funnelMenuContinue]
+    }
+}
+
+static bool WriteFunnelJump(char* site, void (*target)(), size_t length) {
+    unsigned char code[] = { 0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90 };
+    const unsigned rel = reinterpret_cast<unsigned>(target) - reinterpret_cast<unsigned>(site + 5);
+    memcpy(code + 1, &rel, sizeof(rel));
+    return HudWrite(site, code, length);
+}
+
+static void PatchFunnelMenu() {
+    if (g_funnelClient) return;
+    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+    if (!client) return;
+    char* trace = client + kFunnelTraceSite;
+    char* menu = client + kFunnelMenuSite;
+    if (!HudBytes(trace, kFunnelTraceOriginal, sizeof(kFunnelTraceOriginal))
+        || !HudBytes(menu, kFunnelMenuOriginal, sizeof(kFunnelMenuOriginal))) {
+        Log("radial: client.dll bytes differ, using native funnel context");
+        return;
+    }
+    g_funnelTraceContinue = trace + sizeof(kFunnelTraceOriginal);
+    g_funnelMenuContinue = menu + sizeof(kFunnelMenuOriginal);
+    g_funnelMenuReady = client + 0x3C291D; // native context is ready, continue with world-hit metadata
+    g_isNoPortalSurface = client + 0x2A4170;
+    if (!WriteFunnelJump(menu, &SelectFunnelContext, sizeof(kFunnelMenuOriginal))) return;
+    if (!WriteFunnelJump(trace, &TagFunnelTrace, sizeof(kFunnelTraceOriginal))) {
+        HudWrite(menu, kFunnelMenuOriginal, sizeof(kFunnelMenuOriginal));
+        return;
+    }
+    g_funnelClient = client;
+    Log("radial: funnel menu context installed");
+}
+
+static void UnpatchFunnelMenu() {
+    if (!g_funnelClient) return;
+    HudWrite(g_funnelClient + kFunnelTraceSite, kFunnelTraceOriginal, sizeof(kFunnelTraceOriginal));
+    HudWrite(g_funnelClient + kFunnelMenuSite, kFunnelMenuOriginal, sizeof(kFunnelMenuOriginal));
+    g_funnelClient = nullptr;
+}
+
 static void QuickInfoPatch();
 static bool HudPatch() {
     if (g_hudState) return g_hudState > 0;
@@ -878,14 +965,14 @@ public:
         if (g_engine) { HookMenu(); PatchAsianFontList(); m_loaded = true; }
         return g_engine != nullptr;
     }
-    virtual void Unload() { UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); }                // 1
+    virtual void Unload() { UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
     virtual void LevelInit(const char* map) {                                      // 5
         g_hudShow = 0; g_stackOn = false; g_counterOn = true;
         g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
-        if (g_coopView) PatchViewReset();
+        if (g_coopView) { PatchViewReset(); PatchFunnelMenu(); }
         else HudUnpatch();
         // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
         // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
