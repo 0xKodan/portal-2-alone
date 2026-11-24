@@ -15,7 +15,7 @@
 		MSW(t, 4.0); break
 	case 1:
 		local cs = Entities.FindByName(null, "collision_stairs")
-		SoloLog("MS collision_stairs at " + (cs ? SoloVecStr(cs.GetOrigin()) : "?"))
+		SoloLog("MS collision_stairs at " + (cs ? SoloVecStr(cs.GetOrigin()) + " ang " + SoloVecStr(cs.GetAngles()) + " f " + SoloVecStr(cs.GetForwardVector()) : "?"))
 		foreach (n in ["robo_rampa_01_panel"]) { local e = null; while ((e = Entities.FindByName(e, n)) != null) SoloLog("MS panel " + e + " at " + SoloVecStr(e.GetOrigin()) + " ang " + SoloVecStr(e.GetAngles())) }
 		Solo.bot.SetOrigin(MS.from); Solo.bot.SetVelocity(Vector(0, 0, 0))
 		Solo.human.SetOrigin(MS.from + Vector(160, 120, 0)); Solo.human.SetVelocity(Vector(0, 0, 0))
@@ -23,7 +23,18 @@
 		SoloServerCmd(format("cmd1 setang %.2f %.2f 0", a[0], a[1]))
 		MSW(t, 1.0); break
 	case 2:
-		SoloRadialDispatch({ cmd = "move_here", ent = -1, value = 0.0, pos = MS.goal, normal = Vector(0, 0, 1) })
+		// drop the bot at points up the stairs: where it lands is the real floor (entities included)
+		if (!("dy" in MS)) MS.dy <- -2880.0
+		else SoloLog("MS land y " + (MS.dy + 32) + ": z " + Solo.bot.GetOrigin().z + " (data " + SoloFindFloor(-2400, MS.dy + 32, -300, -560) + ")")
+		if (MS.dy >= -3200) {
+			Solo.bot.SetOrigin(Vector(-2400, MS.dy, -330)); Solo.bot.SetVelocity(Vector(0, 0, 0))
+			MS.dy -= 32; MS.until = t + 0.7; return
+		}
+		Solo.bot.SetOrigin(MS.from); Solo.bot.SetVelocity(Vector(0, 0, 0))
+		MS.until = t + 0.5; MS.stage = 20; return
+	case 20:
+		MS.stage = 2
+		SoloBotCommandGoTo(MS.goal)   // (a ping from the test spot reads as "through the exit door")
 		MSW(t, 2.5); break
 	case 3: SoloServerCmd("jpeg maze_stairs_a 85"); SoloLog("MS bot " + SoloVecStr(Solo.bot.GetOrigin())); MSW(t, 3.0); break
 	case 4: SoloServerCmd("jpeg maze_stairs_b 85"); SoloLog("MS bot " + SoloVecStr(Solo.bot.GetOrigin())); MSW(t, 4.0); break

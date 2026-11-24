@@ -27,11 +27,21 @@
 try { IncludeScript("solo/maps/" + GetMapName()) } catch (e) { printl("[SOLO] no brush floor data for " + GetMapName()) }
 printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 
+// entities whose floors are phantoms: left out by name, per map. mp_coop_tbeam_maze: the exit stairs are world brushes
+// the body really stands on; the folding panels drawn over them and the "collision_stairs" mover gave floors 100u off
+// (one sloped the wrong way) - the stairs looked like a wall and the bot stopped at the bottom.
+::SOLO_ENTFLOOR_SKIP <- {
+	mp_coop_tbeam_maze = ["collision_stairs", "robo_rampa_01_panel"]
+}
 ::SoloEntFloorScan <- function() {
-	local out = []
+	local out = [], map = GetMapName(), skip = map in SOLO_ENTFLOOR_SKIP ? SOLO_ENTFLOOR_SKIP[map] : []
 	foreach (cls in SOLO_ENTFLOOR_CLASSES) {
 		local e = null
-		while ((e = Entities.FindByClassname(e, cls)) != null) out.append(e)
+		while ((e = Entities.FindByClassname(e, cls)) != null) {
+			local n = e.GetName(), left = false
+			foreach (s in skip) if (n == s) left = true
+			if (!left) out.append(e)
+		}
 	}
 	SoloEntFloor.ents = out
 }
