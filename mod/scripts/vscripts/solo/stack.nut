@@ -13,7 +13,7 @@
 ::SOLO_STACK_ITEM_SECS <- 40.0   // one action may take that long before the stack goes on without it
 
 ::SOLO_STACK_NAMES <- {
-	move_here = "이동", funnel_ride = "터널 타기", portal_place_floor = "포탈 2 쏘기", portal_place_wall = "포탈 1 쏘기",
+	move_here = "이동", funnel_walk = "이동", funnel_ride = "터널 타기", portal_place_floor = "포탈 2 쏘기", portal_place_wall = "포탈 1 쏘기",
 	portal_enter = "포탈 들어가기", portal_exit = "포탈로 뛰어들기", box_pickup = "큐브 집기",
 	box_putdown = "큐브 내려놓기", look = "보기", countdown = "3초 대기"
 }
@@ -38,13 +38,16 @@
 	local copy = {}
 	foreach (k, v in sig) copy[k] <- v
 	// a move ping through a grating: resolved now, from where the human looks (at run time the eye is elsewhere)
-	if (sig.cmd == "funnel_ride" || (sig.cmd == "move_here" && fabs(sig.pos.x) < 65536)) {
+	if (sig.cmd == "funnel_ride") {
+		local fch = SoloDirectFunnelPing(sig.pos)
+		copy.funnelEnt <- fch != null ? ::SoloPingFunnelSeg.ent : null
+	} else if ((sig.cmd == "move_here" || sig.cmd == "funnel_walk") && fabs(sig.pos.x) < 65536) {
 		// through a funnel? decided now, from where the human looks (at run time the human may be elsewhere - after a swap
 		// the stored ping point seen from the new spot "went through" a funnel: the bot rode it instead of going to the
 		// button)
-		local fch = sig.cmd == "funnel_ride" ? SoloDirectFunnelPing(sig.pos) : SoloPingFunnel(sig)
+		local fch = sig.cmd == "move_here" ? SoloPingFunnel(sig) : null
 		copy.funnelEnt <- fch != null ? ::SoloPingFunnelSeg.ent : null
-		if (fch == null && sig.cmd == "move_here") {   // grating / hole checks also depend on the original line of sight
+		if (fch == null) {   // grating / hole checks also depend on the original line of sight
 			local g = SoloPingGrate(SoloSigPing(sig))
 			if ((g.pos - sig.pos).Length() > 1) { copy.pos = g.pos; copy.normal = Vector(0, 0, 1) }
 			else {
@@ -146,7 +149,7 @@ Solo.tickFns.append(SoloStackTick)
 	local c = sig.cmd
 	if (SoloSigPullsLever(sig)) return 9   // (the lever, tools/stackhud.py)
 	if (c.find("button") == 0) return 0
-	local m = { move_here = 1, funnel_ride = 1, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,
+	local m = { move_here = 1, funnel_walk = 1, funnel_ride = 1, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,
 		box_pickup = 6, box_putdown = 7, look = 8, countdown = 10 }
 	return c in m ? m[c] : 8
 }

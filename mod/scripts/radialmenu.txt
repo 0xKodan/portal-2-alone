@@ -157,6 +157,11 @@
 		}
 		"South"
 		{
+			"command"	"funnel_walk"
+			"icon"		"hud/commands/move_here"
+		}
+		"West"
+		{
 			"command"	"funnel_ride"
 			"icon"		"solo/cmd_funnel_ride"
 		}

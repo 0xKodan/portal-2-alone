@@ -171,6 +171,7 @@
 		return
 	}
 	switch (sig.cmd) {
+	case "funnel_walk":
 	case "funnel_ride":
 	case "move_here":
 		// the ping ray went through an excursion funnel: get in and ride it (funnel.nut)
@@ -178,7 +179,8 @@
 		local fch = null
 		if ("funnelEnt" in sig) {
 			if (sig.funnelEnt != null) foreach (ch in SoloFunnelChains()) foreach (sg in ch) if (sg.ent == sig.funnelEnt) { fch = ch; ::SoloPingFunnelSeg = sg }
-		} else fch = sig.cmd == "funnel_ride" ? SoloDirectFunnelPing(sig.pos) : SoloPingFunnel(sig)
+		} else if (sig.cmd == "funnel_ride") fch = SoloDirectFunnelPing(sig.pos)
+		else if (sig.cmd == "move_here") fch = SoloPingFunnel(sig)
 		if (fch != null) {
 			SoloLog(sig.cmd + ": ride funnel")
 			// already riding another one: change into the pinged one straight away (funnel.nut)
@@ -194,7 +196,7 @@
 			local e = SoloEntAnyByIndex(sig.ent)
 			if (e == null) { SoloHud("가리킨 곳을 알 수 없음", 1.0); break }
 			// a portal an excursion funnel comes out of: "go there" = into that funnel (not "stand on top of the portal")
-			if (e.GetClassname() == "prop_portal") {
+			if (sig.cmd == "move_here" && e.GetClassname() == "prop_portal") {
 				local fch = null
 				foreach (ch in SoloFunnelChains()) foreach (sg in ch) if ((sg.s - e.GetOrigin()).Length() < 24) { fch = ch; ::SoloPingFunnelSeg = sg }
 				if (fch != null) { SoloLog("move ping on a portal a funnel comes out of -> ride it"); SoloBotRideFunnel(fch); break }
