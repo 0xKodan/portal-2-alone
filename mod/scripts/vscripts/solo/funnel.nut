@@ -492,15 +492,18 @@
 			}
 		}
 	}
-	if (list.len() == 0) { SoloHud("봇: 유도 터널에 들어갈 자리를 못 찾음", 1.5); return }
 	list.sort(function(x, y) { return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0) })
 	local picks = []
+	// Sampling under the beam can miss the bot's floor when another floor lies above it.
+	if (SoloOnGround(Solo.bot) && !SoloInHazard(from) && SoloFunnelEntry(chain, from) != null) picks.append(from)
+	local maxPicks = picks.len() + 5
 	foreach (c in list) {
 		local far = true
 		foreach (p in picks) if ((p - c.pos).Length() < 96) far = false
 		if (far) picks.append(c.pos)
-		if (picks.len() >= 5) break
+		if (picks.len() >= maxPicks) break
 	}
+	if (picks.len() == 0) { SoloHud("봇: 유도 터널에 들어갈 자리를 못 찾음", 1.5); return }
 	SoloHud("봇: 유도 터널 타러 감", 1.2)
 	SoloBotRideFunnelTry(chain, picks, 0)
 }
