@@ -17,6 +17,7 @@
 // (centre + 36) reaches the beam's underside (axis - radius) - jumping adds SOLO_JUMP_UP. (Was missing the 36: a beam
 // 93u over the centre, an easy jump, was "out of reach" - mp_coop_tbeam_end.)
 ::SOLO_FUNNEL_JUMP <- 36.0 + 44.0 + 55.0 - 16.0
+::SOLO_FUNNEL_LEAP_SPEED <- 230.0
 ::SoloFunnelRev <- {}   // segment entity -> true when it was seen flowing backwards
 
 ::SoloFunnelSegs <- function() {
@@ -256,6 +257,25 @@
 			return
 		}
 		if (t - m.fpT > 8.0) { SoloBotMoveDone(false, "봇이 유도 터널에 못 들어감"); return }
+		if ("leapSeg" in w) {
+			// The beam can already slow the fall while the centre of the body is still outside its radius.
+			if (m.fpJ != 0.0 && t - m.fpJ > 2.5) {
+				SoloBotMoveDone(false, "봇이 유도 터널에 못 들어감")
+				return
+			}
+			if (m.fpJ == 0.0 && SoloOnGround(bot)) {
+				if (!SoloFunnelCanLeap(o, w.leapSeg)) { SoloBotMoveDone(false, "봇이 유도 터널로 뛸 자리를 못 찾음"); return }
+				m.fpJ = t
+				v.z = SOLO_JUMP_SPEED
+				SoloLog("funnel: jumping into vertical beam from " + SoloVecStr(o))
+			}
+			if (m.fpJ != 0.0) {
+				local d = SoloFlat(w.leapSeg.s - o), speed = d.Length() * 10.0
+				local want = SoloNorm(d) * (speed < SOLO_FUNNEL_LEAP_SPEED ? speed : SOLO_FUNNEL_LEAP_SPEED)
+				bot.SetVelocity(Vector(want.x, want.y, v.z))
+			}
+			return
+		}
 		// head for the nearest point of the beam we can get to - not one overhead out of jumping reach (mp_coop_tbeam_laser_1:
 		// the chain's second segment ran 150u over the bot, which jumped at it again and again instead of stepping off
 		// the ledge into the first one below); jump when the chosen point is overhead
@@ -406,7 +426,50 @@
 	return null
 }
 ::SoloPingFunnelSeg <- null   // the segment SoloPingFunnel found (a chain's parts are separate beams through portals)
+
+// A vertical beam can catch the bot below the takeoff ledge, so the landing point need not have a floor.
+::SoloFunnelCanLeap <- function(p, sg) {
+	local d = SoloFlat(sg.s - p), gap = d.Length() - (SOLO_FUNNEL_R - 10.0)
+	if (gap <= 0 || gap > 290 || p.z + 36 > sg.s.z + sg.len + 100) return false
+	local dir = SoloNorm(d), side = Vector(-dir.y, dir.x, 0) * SOLO_HALF
+	local duration = gap / SOLO_FUNNEL_LEAP_SPEED, last = p
+	local steps = ceil(gap / 24.0).tointeger()
+	for (local i = 1; i <= steps; i++) {
+		local t = duration * i / steps
+		local q = p + dir * (t * SOLO_FUNNEL_LEAP_SPEED) + Vector(0, 0, SOLO_JUMP_SPEED * t - 0.5 * SOLO_GRAVITY * t * t)
+		if (SoloInHazard(q)) return false
+		foreach (z in [4.0, SOLO_KNEE, SOLO_HEAD]) {
+			local lift = Vector(0, 0, z), a = last + lift, b = q + lift
+			if (SoloSegmentBlocked(a, b) || SoloSegmentInEntSolid(a, b, 0.0)) return false
+			foreach (off in [Vector(0, 0, 0), side, side * -1])
+				if (SoloTrace(a + off, b + off, SoloIgnore()).hit) return false
+		}
+		last = q
+	}
+	return last.z + 36 >= sg.s.z + 8 && last.z + 36 <= sg.s.z + sg.len - 8
+}
+
 ::SoloBotRideFunnel <- function(chain) {
+	local sg = ::SoloPingFunnelSeg
+	if (sg != null && fabs(sg.f.z) > 0.99 && SoloSettled() && SoloFunnelInside(Solo.bot) == null) {
+		local from = SoloBotFloor(), goal = Vector(sg.s.x, sg.s.y, from.z)
+		SoloBot.move = null
+		SoloBot.pending = null
+		SoloBot.doorWait = null
+		SoloHud("봇: 유도 터널 타러 감", 1.2)
+		SoloPathStart(from, goal, function(path, partial) : (chain, goal) {
+			if (path == null) { SoloBotRideFunnelFromFloor(chain); return }
+			SoloBotFollow(path, goal, function(ok) : (chain) { if (!ok) SoloBotRideFunnelFromFloor(chain) })
+		}, function(p) : (chain, sg) {
+			if (!SoloFunnelCanLeap(p, sg)) return null
+			return { pos = p, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, leapSeg = sg } }
+		})
+		return
+	}
+	SoloBotRideFunnelFromFloor(chain)
+}
+
+::SoloBotRideFunnelFromFloor <- function(chain) {
 	// where to get in from: floor spots from which the beam can be reached, nearest to the bot first (height counts
 	// double); tried in turn when the way to one is not found (mp_coop_tbeam_polarity: the nearest was up on something
 	// the bot could not get onto, and it gave up)
