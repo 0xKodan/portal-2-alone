@@ -16,6 +16,7 @@
 // Squirrel's clock() (CPU seconds) when the game exposes it: path work is then sliced by time, not by count
 ::SoloClockFn <- ("clock" in getroottable()) ? getroottable()["clock"] : null
 ::SOLO_PATH_SLICE <- 0.003
+::SoloPathMapHazards <- null
 
 ::SoloPath <- {
 	search = null     // active search state
@@ -66,6 +67,7 @@
 		local o = e.GetOrigin()
 		SoloPath.hazards.append({ mins = o + e.GetBoundingMins(), maxs = o + e.GetBoundingMaxs() })
 	}
+	if (::SoloPathMapHazards != null) ::SoloPathMapHazards(SoloPath.hazards)
 	SoloRefreshObstacles()
 }
 
