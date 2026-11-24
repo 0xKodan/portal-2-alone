@@ -456,6 +456,58 @@ static bool HudWrite(char* at, const unsigned char* with, size_t n) {
     FlushInstructionCache(GetCurrentProcess(), at, n);
     return true;
 }
+
+// The client player reset queues ss_force_primary_fullscreen 0 or 1 (RVA 0x27DC3A).
+// Keep the current view during co-op: solo.cfg selects fullscreen before the map loads,
+// and the TAB binding temporarily selects PIP. Forward the original command in other modes.
+static bool g_coopView = false;
+static char* g_viewClient = nullptr;
+static const unsigned char g_viewCommand[] = { 0x8B, 0x01, 0x8B, 0x50, 0x1C, 0xFF, 0xD2 };
+
+static int ClientConVarInt(size_t parentRva) {
+    const char* parent = *reinterpret_cast<char**>(g_viewClient + parentRva);
+    return *reinterpret_cast<const int*>(parent + 0x30);
+}
+
+static void __fastcall KeepSoloView(void* engine, void*, const char* command) {
+    if (g_coopView && (ClientConVarInt(0x9F5104) != 0 || ClientConVarInt(0x9F4FA4) == 2)) return;
+    typedef void(__thiscall* ClientCmd)(void*, const char*);
+    (*reinterpret_cast<ClientCmd**>(engine))[7](engine, command);
+}
+
+static void PatchViewReset() {
+    if (g_viewClient) return;
+    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+    if (!client) return;
+    // Both ConVar parent pointers are read from these instructions by the viewport code.
+    // Validate their operands and the two reset commands before replacing the virtual call.
+    const unsigned fullscreenParent = reinterpret_cast<unsigned>(client + 0x9F5104);
+    const unsigned pipParent = reinterpret_cast<unsigned>(client + 0x9F4FA4);
+    const char resetOff[] = "ss_force_primary_fullscreen 0";
+    const char resetOn[] = "ss_force_primary_fullscreen 1";
+    char* call = client + 0x27DC4C;
+    if (!HudBytes(call, g_viewCommand, sizeof(g_viewCommand))
+        || !HudBytes(client + 0x1CD1A3, reinterpret_cast<const unsigned char*>(&fullscreenParent), sizeof(fullscreenParent))
+        || !HudBytes(client + 0x1CD1F5, reinterpret_cast<const unsigned char*>(&pipParent), sizeof(pipParent))
+        || !HudBytes(client + 0x7BC304, reinterpret_cast<const unsigned char*>(resetOff), sizeof(resetOff))
+        || !HudBytes(client + 0x7BC324, reinterpret_cast<const unsigned char*>(resetOn), sizeof(resetOn))) {
+        Log("view: client.dll bytes differ, using scripted fullscreen recovery");
+        return;
+    }
+    unsigned char patch[] = { 0xE8, 0, 0, 0, 0, 0x90, 0x90 };
+    const unsigned rel = reinterpret_cast<unsigned>(&KeepSoloView) - reinterpret_cast<unsigned>(call + 5);
+    memcpy(patch + 1, &rel, sizeof(rel));
+    g_viewClient = client;
+    if (HudWrite(call, patch, sizeof(patch))) Log("view: guarded fullscreen reset");
+    else g_viewClient = nullptr;
+}
+
+static void UnpatchViewReset() {
+    if (!g_viewClient) return;
+    HudWrite(g_viewClient + 0x27DC4C, g_viewCommand, sizeof(g_viewCommand));
+    g_viewClient = nullptr;
+}
+
 static void QuickInfoPatch();
 static bool HudPatch() {
     if (g_hudState) return g_hudState > 0;
@@ -826,13 +878,15 @@ public:
         if (g_engine) { HookMenu(); PatchAsianFontList(); m_loaded = true; }
         return g_engine != nullptr;
     }
-    virtual void Unload() { UnhookMenu(); m_loaded = false; Log("unloaded"); }                                    // 1
+    virtual void Unload() { UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); }                // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
     virtual void LevelInit(const char* map) {                                      // 5
         g_hudShow = 0; g_stackOn = false; g_counterOn = true;
-        if (!map || _strnicmp(map, "mp_coop_", 8) != 0) HudUnpatch();
+        g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
+        if (g_coopView) PatchViewReset();
+        else HudUnpatch();
         // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
         // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
         // precache them here, while the level loads.
