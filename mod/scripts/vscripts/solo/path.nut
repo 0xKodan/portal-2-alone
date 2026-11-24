@@ -314,12 +314,12 @@
 ::SOLO_DIRS <- [Vector(1, 0, 0), Vector(-1, 0, 0), Vector(0, 1, 0), Vector(0, -1, 0),
 	Vector(0.7071, 0.7071, 0), Vector(0.7071, -0.7071, 0), Vector(-0.7071, 0.7071, 0), Vector(-0.7071, -0.7071, 0)]
 
-// Start a search from floor point `from` to floor point `goal`. `done(path or null)` is called later.
-::SoloPathStart <- function(from, goal, done) {
+// With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
+::SoloPathStart <- function(from, goal, done, goalWaypoint = null) {
 	SoloRefreshHazards()
 	local start = { key = SoloKey(from), pos = from, g = 0.0, f = (goal - from).Length(), prev = null, type = "walk", portal = null }
 	SoloPath.search = {
-		goal = goal, done = done, open = [start], best = { [start.key] = start }, closed = {},
+		goal = goal, goalWaypoint = goalWaypoint, done = done, open = [start], best = { [start.key] = start }, closed = {},
 		expanded = 0, portals = SoloPortalEdges(), nearest = start, t0 = Time(),
 		cur = null, budget = SoloPath.budget, okTicks = 0, funnels = SoloFunnelEdges()
 	}
@@ -335,13 +335,13 @@
 
 ::SoloPathCancel <- function() { SoloPath.search = null }
 
-::SoloPathFinish <- function(s, node, reached) {
+::SoloPathFinish <- function(s, node, reached, waypoint = null) {
 	// unwind
 	local raw = []
 	for (local n = node; n != null; n = n.prev) raw.insert(0, n)
 	local path = []
 	foreach (n in raw) path.append({ pos = n.pos, type = n.type, portal = n.portal })
-	if (reached) path.append({ pos = s.goal, type = "walk", portal = null })
+	if (reached) path.append(waypoint != null ? waypoint : { pos = s.goal, type = "walk", portal = null })
 	// centring, then smoothing, spread over the next ticks (doing it all at once hit the script time limit)
 	s.ce <- { path = path, i = 1, reached = reached }
 }
@@ -437,8 +437,10 @@
 		s.expanded++
 		local hd = (s.goal - cur.pos).Length()
 		if (hd < (s.goal - s.nearest.pos).Length()) s.nearest = cur
-		// goal reached: close enough and directly walkable
-		if (SoloFlat(s.goal - cur.pos).Length() < SOLO_CELL * 1.5 && fabs(s.goal.z - cur.pos.z) < SOLO_JUMP_UP
+		if (s.goalWaypoint != null) {
+			local waypoint = s.goalWaypoint(cur.pos)
+			if (waypoint != null) { s.cur = null; SoloPathFinish(s, cur, true, waypoint); return }
+		} else if (SoloFlat(s.goal - cur.pos).Length() < SOLO_CELL * 1.5 && fabs(s.goal.z - cur.pos.z) < SOLO_JUMP_UP
 			&& SoloClearBetween(cur.pos, s.goal, s.goal.z - cur.pos.z)) { s.cur = null; SoloPathFinish(s, cur, true); return }
 		SoloPathExpand(s, cur)
 		s.cur = null
