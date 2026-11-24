@@ -171,15 +171,16 @@
 		return
 	}
 	switch (sig.cmd) {
+	case "funnel_ride":
 	case "move_here":
 		// the ping ray went through an excursion funnel: get in and ride it (funnel.nut)
 		// (a stacked ping was judged when it was stacked: funnelEnt - the beam, or null)
 		local fch = null
 		if ("funnelEnt" in sig) {
 			if (sig.funnelEnt != null) foreach (ch in SoloFunnelChains()) foreach (sg in ch) if (sg.ent == sig.funnelEnt) { fch = ch; ::SoloPingFunnelSeg = sg }
-		} else fch = SoloPingFunnel(sig)
+		} else fch = sig.cmd == "funnel_ride" ? SoloDirectFunnelPing(sig.pos) : SoloPingFunnel(sig)
 		if (fch != null) {
-			SoloLog("move ping through a funnel")
+			SoloLog(sig.cmd + ": ride funnel")
 			// already riding another one: change into the pinged one straight away (funnel.nut)
 			// (another beam - also another part of the same chain, the beam on the far side of a portal: mp_coop_tbeam_polarity2)
 			local inf = SoloFunnelInside(Solo.bot)
@@ -187,6 +188,7 @@
 			SoloBotRideFunnel(fch)
 			break
 		}
+		if (sig.cmd == "funnel_ride") { SoloHud("가리킨 유도 터널을 찾지 못함", 1.2); break }
 		// "move here" on an entity (a lift platform, ...): the ping carries the entity, not a point - stand on top of it
 		if (sig.ent >= 0 && (fabs(sig.pos.x) > 65536 || fabs(sig.pos.z) > 65536)) {
 			local e = SoloEntAnyByIndex(sig.ent)

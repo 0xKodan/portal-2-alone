@@ -143,6 +143,25 @@
 		}
 	}
 	//--------------------------------------------------------------
+	"Command,World.SoloFunnel"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"hud/commands/countdown"
+		}
+		"Center"
+		{
+			"command"	"look"
+			"icon"		"hud/commands/generic_look"
+		}
+		"South"
+		{
+			"command"	"funnel_ride"
+			"icon"		"solo/cmd_funnel_ride"
+		}
+	}
+	//--------------------------------------------------------------
 	"Command,World.Wall"
 	{
 		"North"

@@ -427,6 +427,23 @@
 }
 ::SoloPingFunnelSeg <- null   // the segment SoloPingFunnel found (a chain's parts are separate beams through portals)
 
+// The dedicated menu already has a native beam hit. Match its surface point to the active segment,
+// even while the human rides the beam or the client flips the underside's normal.
+::SoloDirectFunnelPing <- function(pos) {
+	local chain = null, best = 12.0
+	foreach (ch in SoloFunnelChains()) foreach (sg in ch) {
+		local along = SoloDot(pos - sg.s, sg.f)
+		if (along < -4 || along > sg.len + 4) continue
+		local off = pos - (sg.s + sg.f * along)
+		local error = fabs(off.Length() - SOLO_FUNNEL_R)
+		if (error >= best) continue
+		best = error
+		chain = ch
+		::SoloPingFunnelSeg = sg
+	}
+	return chain
+}
+
 // A vertical beam can catch the bot below the takeoff ledge, so the landing point need not have a floor.
 ::SoloFunnelCanLeap <- function(p, sg) {
 	local d = SoloFlat(sg.s - p), gap = d.Length() - (SOLO_FUNNEL_R - 10.0)
