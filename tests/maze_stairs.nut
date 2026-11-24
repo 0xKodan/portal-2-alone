@@ -1,7 +1,7 @@
 // mp_coop_tbeam_maze: the bot must walk up the stairs by the exit door (an animated staircase: robo_rampa panels, with
 // an invisible func_movelinear "collision_stairs" ramp as their collision). User report: it stopped at the bottom.
 // Raise them as the map does (the button proxy's relay: collision_stairs Open + the ramp relays), send the bot up,
-// screenshots from the side, log what it stood on.
+// screenshots from the side, log what it stood on. Then reproduce the reported approach to the open exit door.
 ::MS <- { stage = 0, until = 0.0, from = Vector(-2186, -3192, -479), goal = Vector(-2373.1, -3154.1, -361.3) }
 ::MSW <- function(t, s) { MS.until = t + s; MS.stage++ }
 ::MSStep <- function(t) {
@@ -42,6 +42,16 @@
 		local d = (Solo.bot.GetOrigin() - MS.goal).Length()
 		SoloTest(d < 64, "maze_stairs_bot_up", "bot " + SoloVecStr(Solo.bot.GetOrigin()) + " " + d + "u from the goal")
 		SoloServerCmd("jpeg maze_stairs_c 85")
+		EntFire("@exit_door", "Open")
+		Solo.bot.SetOrigin(Vector(-2367, -3142.4, -363)); Solo.bot.SetVelocity(Vector(0, 0, 0))
+		MSW(t, 2.0); break
+	case 6:
+		foreach (lift in SoloExitLifts()) if (lift.color == SoloPlayerColor(Solo.bot)) { MS.lift <- lift; break }
+		if ("lift" in MS) SoloBotGoToLift(MS.lift)
+		MSW(t, 12.0); break
+	case 7:
+		SoloTest("lift" in MS && SoloInLift(MS.lift, Solo.bot), "maze_stairs_bot_through_exit", "bot " + SoloVecStr(Solo.bot.GetOrigin()))
+		SoloServerCmd("jpeg maze_stairs_exit 85")
 		SoloServerCmdDelayed("quit", 0.5); MS.stage = 100; break
 	}
 }
