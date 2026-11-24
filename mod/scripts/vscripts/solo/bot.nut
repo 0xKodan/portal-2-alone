@@ -75,12 +75,13 @@
 	// (asked once per spot; the answer comes back a frame later in SoloShotTraceDone), else the script's estimate
 	local eye = bot.EyePosition(), aimAt = ping.pos + ping.normal * 1.5
 	if (::SoloShotEngine != false && !("engineChecked" in ping)) {
-		::SoloShotReq = { idx = idx, ping = ping, aimAt = aimAt, t = Time() }
+		local req = { idx = idx, ping = ping, aimAt = aimAt, t = Time() }
+		::SoloShotReq = req
 		SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", bot.entindex(), eye.x, eye.y, eye.z, aimAt.x, aimAt.y, aimAt.z))
-		SoloLater(0.6, function() : (idx, ping) {   // no answer: no plugin trace - the estimate from now on
-			if (::SoloShotReq == null || ::SoloShotReq.ping != ping) return
-			::SoloShotReq = null; ::SoloShotEngine = false
-			SoloLog("shot line: no answer from the plugin - script estimate from now on")
+		SoloLater(0.6, function() : (idx, ping, req) {
+			if (::SoloShotReq != req) return
+			::SoloShotReq = null
+			SoloLog("shot line: no answer from the plugin - estimating this shot")
 			ping.engineChecked <- true
 			SoloBotFire(idx, ping)
 		})
@@ -171,13 +172,17 @@
 
 // A floor spot near the bot from which its eye sees `aimAt` (rings around the target, nearest to the bot wins)
 // walk to `spot`, then shoot again (checked anew from there)
-::SoloFireGo <- function(idx, ping, spot) {
+::SoloFireGo <- function(idx, ping, spot, onUnreachable = null) {
 	if ("engineChecked" in ping) delete ping.engineChecked
 	if ("engineClear" in ping) delete ping.engineClear
 	SoloLog("fire: walking to " + SoloVecStr(spot) + " to shoot from there")
 	SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
 	::SoloReplanBudget = 1
-	SoloBotGoToThen(spot, [], function(ok) : (idx, ping) { if (ok) SoloBotFire(idx, ping); else SoloHud("봇이 쏠 자리까지 못 감", 1.5) })
+	SoloBotGoToThen(spot, [], function(ok) : (idx, ping, onUnreachable) {
+		if (ok) SoloBotFire(idx, ping)
+		else if (onUnreachable != null) onUnreachable()
+		else SoloHud("봇이 쏠 자리까지 못 감", 1.5)
+	})
 }
 // floor spots around the target (rings out to 700u, own level +-200), nearest to the bot first - not checked for sight
 ::SoloFireSpots <- function(aimAt, awayFrom) {
@@ -205,7 +210,8 @@
 	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud("봇이 쏠 수 있는 자리를 못 찾음", 1.5); return }
 	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
 	::SoloShotReq = { kind = "spot", aimAt = aimAt, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
-		if (clear) SoloFireGo(idx, ping, list[i].pos); else SoloFireSpotEngine(idx, ping, aimAt, list, i + 1)
+		local next = function() : (idx, ping, aimAt, list, i) { SoloFireSpotEngine(idx, ping, aimAt, list, i + 1) }
+		if (clear) SoloFireGo(idx, ping, list[i].pos, next); else next()
 	} }
 	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", Solo.bot.entindex(), e.x, e.y, e.z, aimAt.x, aimAt.y, aimAt.z))
 }
