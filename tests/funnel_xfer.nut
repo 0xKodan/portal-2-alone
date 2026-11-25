@@ -23,8 +23,11 @@
 		FXW(t, 0.6); break
 	case 2:
 		SoloTest(SoloFunnelInside(Solo.bot) != null, "funnel_xfer_bot_in_horizontal", "bot " + SoloVecStr(Solo.bot.GetOrigin()))
-		// a ping on the vertical funnel's side
-		SoloRadialDispatch({ cmd = "move_here", ent = -1, value = 0.0, pos = Vector(-128, -1240, 300), normal = Vector(0, 1, 0) })
+		// The dedicated ride ping must switch segments even though the portal joins them.
+		SoloOnRadial(-1, "signify funnel_ride -1 0.00 -140.11 -1226.35 96.68 -0.22 0.98 0.00")
+		local move = SoloBot.move
+		local switching = move != null && move.path[move.k].type == "funnel" && "xfer" in move.path[move.k].portal
+		SoloTest(switching, "funnel_ride_starts_transfer", "bot " + SoloVecStr(Solo.bot.GetOrigin()))
 		FXW(t, 6.0); break
 	case 3:
 		local c = Solo.bot.GetOrigin() + Vector(0, 0, 36), inV = false

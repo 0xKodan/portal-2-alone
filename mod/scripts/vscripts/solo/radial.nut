@@ -186,7 +186,7 @@
 			// already riding another one: change into the pinged one straight away (funnel.nut)
 			// (another beam - also another part of the same chain, the beam on the far side of a portal: mp_coop_tbeam_polarity2)
 			local inf = SoloFunnelInside(Solo.bot)
-			if (sig.cmd == "funnel_ride" && inf != null && inf.chain[0].ent == fch[0].ent) {
+			if (sig.cmd == "funnel_ride" && inf != null && inf.seg.ent == ::SoloPingFunnelSeg.ent) {
 				SoloPathCancel()
 				SoloBot.pending = null
 				SoloBot.doorWait = null
