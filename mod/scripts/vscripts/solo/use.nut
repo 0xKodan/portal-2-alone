@@ -179,6 +179,8 @@
 		if (spot == null) { SoloHud("봇이 큐브 옆에 설 곳이 없음", 1.5); return }
 		SoloLog("pickup " + cube + " at " + SoloVecStr(cube.GetOrigin()) + " from spot " + SoloVecStr(spot))
 		SoloHud("봇: 큐브 집으러 감", 1.0)
+		::SoloReplanBudget = 1
+		SoloBot.ledgeTries <- 0
 		SoloBotGoThenDo(spot, "봇이 큐브까지 못 감", function() : (cube) {
 			if (!cube.IsValid()) return
 			if ((cube.GetOrigin() - Solo.bot.EyePosition()).Length() > 130) { SoloHud("큐브가 너무 멀리 있음", 1.5); return }
