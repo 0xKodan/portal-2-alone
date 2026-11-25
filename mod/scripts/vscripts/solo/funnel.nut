@@ -176,6 +176,18 @@
 			local in8 = sg.s + sg.f * (a < 8 ? 8.0 : (a > sg.len - 8 ? sg.len - 8 : a))
 			if (SoloTrace(c, in8, SoloIgnore()).hit) ok = false
 		}
+		// The next floor cell can be inside the beam, where ordinary walk edges stop.
+		// From the last dry cell, check the short walk to an explicit boarding point.
+		if (!ok && beside && h >= SOLO_FUNNEL_R - 8 && h < SOLO_FUNNEL_R - 8 + SOLO_CELL
+			&& v.z >= -24 && v.z < SOLO_FUNNEL_JUMP) {
+			local q = p + SoloNorm(SoloFlat(v)) * (h - (SOLO_FUNNEL_R - 9))
+			local f = SoloFindFloor(q.x, q.y, p.z + SOLO_STEP_UP + 2, p.z - SOLO_STEP_UP - 2)
+			if (f != null && !SoloInHazard(f) && SoloWalkable(p, f)) {
+				local delta = A - (f + Vector(0, 0, 36))
+				ok = delta.z >= -24 && delta.z < SOLO_FUNNEL_JUMP
+					&& !SoloTrace(f + Vector(0, 0, 36), A, SoloIgnore()).hit
+			}
+		}
 		if (!ok && v.z < 0 && v.z > -220 && h < SOLO_FUNNEL_R + 40 && SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) ok = true
 		// or leap off a ledge across open air into it (level or lower, up to ~160u past its edge - mp_coop_tbeam_polarity:
 		// the beam ran 200u out from the platform's edge and 64u under it; nothing else got the bot in)
