@@ -35,14 +35,18 @@ Solo.tickFns.append(SoloPaintHallTick)
 
 ::SoloMapPingFloor = function(ping, dest) {
 	local h = SoloPaintHall
-	if (!h.active || dest.z >= h.z - 40.0) return dest
+	if (!h.active) return null
 	local p = ping.pos, o = Solo.human.GetOrigin()
-	if (o.x < h.minX - 24.0 || o.x > h.maxX + 24.0 || fabs(o.y - h.y) > 56.0 || fabs(o.z - h.z) > 32.0) return dest
-	if (p.x < h.minX - 24.0 || p.x > h.maxX + 24.0 || fabs(p.y - h.y) > 96.0 || p.z < h.z - 64.0 || p.z > h.z + 128.0) return dest
+	if (o.x < h.minX - 24.0 || o.x > h.maxX + 96.0 || fabs(o.y - h.y) > 56.0 || fabs(o.z - h.z) > 32.0) return null
+	if (p.x < h.minX - 24.0 || p.x > h.maxX + 24.0 || fabs(p.y - h.y) > 96.0 || p.z < h.z - 64.0 || p.z > h.z + 128.0) return null
+	if (dest.z >= h.z - 40.0) {
+		// A floor hit on the deck (including the lip at its eastern end) is a plain move.
+		if (ping.isFloor && fabs(dest.z - h.z) <= 12.0 && fabs(dest.y - h.y) <= h.halfWidth) return dest
+		return null
+	}
 	// A ping on the wall beside the deck can project past the handrail to the pit.
 	// Keep the longitudinal position and pull the target inside the rails.
 	local x = SoloPaintHallClamp(dest.x, h.minX + 16.0, h.maxX - 16.0)
 	local y = SoloPaintHallClamp(dest.y, h.y - 16.0, h.y + 16.0)
-	local floor = SoloFindFloor(x, y, h.z + 4.0, h.z - 4.0)
-	return floor != null ? floor : dest
+	return SoloFindFloor(x, y, h.z + 4.0, h.z - 4.0)
 }

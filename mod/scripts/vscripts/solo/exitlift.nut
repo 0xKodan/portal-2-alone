@@ -166,7 +166,20 @@
 }
 Solo.tickFns.append(SoloExitLiftTick)
 
-// Entry point for move pings: exit-aware SoloBotCommandGoTo
+::SoloMapPingFloor <- null
+::SoloBotCommandMovePing <- function(ping, raw) {
+	local dest = SoloPingFloorPoint(ping)
+	local floor = SoloMapPingFloor != null ? SoloMapPingFloor(ping, dest) : null
+	if (floor != null) {
+		SoloLog("move ping " + SoloVecStr(raw) + " resolved to map floor " + SoloVecStr(floor))
+		// The map confirmed a floor target. Do not infer a door from the nearby raw hit.
+		SoloBotCommandMove(floor, null)
+		return
+	}
+	SoloBotCommandMove(dest, raw)
+}
+
+// Entry point for a floor destination: exit-aware SoloBotCommandGoTo
 ::SoloBotCommandMove <- function(dest, raw) {
 	::SoloReplanBudget = 1
 	SoloBot.ledgeTries <- 0

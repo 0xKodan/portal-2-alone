@@ -14,7 +14,7 @@
 ::SoloCmd_Move <- function() {
 	if (!SoloRequireReady()) return
 	local p = SoloPingOrComplain(); if (p == null) return
-	SoloBotCommandMove(SoloPingFloorPoint(p), p.pos)
+	SoloBotCommandMovePing(p, p.pos)
 }
 
 ::SoloCmd_Portal1 <- function() {
