@@ -255,8 +255,11 @@
 		local entry = null, exit = null
 		local po = p.GetOrigin(), qo = q.GetOrigin()
 		if (fabs(np.z) < 0.5) {   // wall portal: walk in from the floor in front of it
-			local f = SoloFindFloor(po.x + np.x * 24, po.y + np.y * 24, po.z + 8, po.z - 160)
-			if (f != null && po.z - f.z < 130) entry = f   // raised portals: the bot jumps in (bot.nut portal waypoint)
+			// A bridge can stop short of the wall. Also try the approach used by SoloBotEnterPortal.
+			foreach (dist in [24.0, 40.0]) {
+				local f = SoloFindFloor(po.x + np.x * dist, po.y + np.y * dist, po.z + 8, po.z - 160)
+				if (f != null && po.z - f.z < 130) { entry = f; break }   // raised portals: the bot jumps in
+			}
 		} else if (np.z > 0.5) entry = po   // floor portal: step onto it and fall in
 		// exits: a wall portal anywhere up a wall drops us onto whatever is below in front of it (no fall damage -
 		// mp_coop_wall_block: a portal high on the far wall was searched only 160u down, found nothing and the pair
