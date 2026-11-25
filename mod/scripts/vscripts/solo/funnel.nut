@@ -520,17 +520,40 @@
 		if (far) picks.append(c.pos)
 		if (picks.len() >= maxPicks) break
 	}
-	if (picks.len() == 0) { SoloHud("봇: 유도 터널에 들어갈 자리를 못 찾음", 1.5); return }
 	SoloHud("봇: 유도 터널 타러 감", 1.2)
 	SoloBotRideFunnelTry(chain, picks, 0)
 }
 ::SoloBotRideFunnelTry <- function(chain, picks, i) {
-	if (i >= picks.len()) { SoloHud("봇: 유도 터널까지 갈 길을 못 찾음", 1.5); return }
+	if (i >= picks.len()) { SoloBotRideFunnelSearch(chain); return }
 	local best = picks[i]
 	SoloLog("funnel ping: get in from " + SoloVecStr(best) + " (spot " + (i + 1) + " of " + picks.len() + ")")
 	::SoloReplanBudget = 1
 	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, Q = best } }],
 		function(ok) : (chain, picks, i) { if (!ok && SoloFunnelInside(Solo.bot) == null) SoloBotRideFunnelTry(chain, picks, i + 1) })
 }
+
+// The sampled spots can all land on a higher or disconnected floor. Look for a boarding
+// waypoint on a floor the bot can actually reach, using the closest beam point as a guide.
+::SoloBotRideFunnelSearch <- function(chain) {
+	local from = SoloBotFloor(), guide = null, best = null
+	foreach (sg in chain) {
+		local a = SoloDot(from - sg.s, sg.f)
+		local p = sg.s + sg.f * (a < 0 ? 0 : (a > sg.len ? sg.len : a))
+		local d = (p - from).Length()
+		if (best == null || d < best) { best = d; guide = p }
+	}
+	SoloBot.move = null
+	SoloBot.pending = null
+	SoloBot.doorWait = null
+	SoloLog("funnel ping: searching reachable entry near " + SoloVecStr(guide))
+	SoloPathStart(from, guide, function(path, partial) {
+		if (path == null) { SoloHud("봇: 유도 터널까지 갈 길을 못 찾음", 1.5); return }
+		SoloBotFollow(path, path[path.len() - 1].pos, null)
+	}, function(p) : (chain) {
+		if (SoloFunnelEntry(chain, p) == null) return null
+		return { pos = p, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, Q = p } }
+	})
+}
+
 // (No getting off by itself while riding with nothing to do: hanging at the end of a beam - against a button, or
 // while the player thinks - can be exactly what is wanted. Only a move order gets it out: SoloBotFunnelTick.)
