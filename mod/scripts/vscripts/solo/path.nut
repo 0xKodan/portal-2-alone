@@ -18,6 +18,7 @@
 ::SOLO_PATH_SLICE <- 0.003
 ::SoloPathMapHazards <- null
 ::SoloPathMapObstacles <- null
+::SoloMapPathGuide <- null
 
 ::SoloPath <- {
 	search = null     // active search state
@@ -318,6 +319,12 @@
 ::SOLO_DIRS <- [Vector(1, 0, 0), Vector(-1, 0, 0), Vector(0, 1, 0), Vector(0, -1, 0),
 	Vector(0.7071, 0.7071, 0), Vector(0.7071, -0.7071, 0), Vector(-0.7071, 0.7071, 0), Vector(-0.7071, -0.7071, 0)]
 
+::SoloPathEstimate <- function(s, pos) {
+	if (s.guide != null && pos.z <= s.guide.pos.z + SOLO_JUMP_UP)
+		return (s.guide.pos - pos).Length() + s.guide.cost
+	return (s.goal - pos).Length()
+}
+
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
 ::SoloPathStart <- function(from, goal, done, goalWaypoint = null) {
 	SoloRefreshHazards()
@@ -325,8 +332,10 @@
 	SoloPath.search = {
 		goal = goal, goalWaypoint = goalWaypoint, done = done, open = [start], best = { [start.key] = start }, closed = {},
 		expanded = 0, portals = SoloPortalEdges(), nearest = start, t0 = Time(),
-		cur = null, budget = SoloPath.budget, okTicks = 0, funnels = SoloFunnelEdges()
+		cur = null, budget = SoloPath.budget, okTicks = 0, funnels = SoloFunnelEdges(),
+		guide = goalWaypoint == null && ::SoloMapPathGuide != null ? ::SoloMapPathGuide(from, goal) : null
 	}
+	start.f = SoloPathEstimate(SoloPath.search, from)
 	SoloPath.search.fsegs <- SoloFunnelSegs()
 	SoloGelSearchInit(SoloPath.search)
 	// starting inside an excursion funnel: the way out is along it (funnel.nut)
@@ -505,7 +514,7 @@
 	if (key in s.closed) return
 	local g = cur.g + cost + SoloWallCost(s, key, pos)
 	if (key in s.best && s.best[key].g <= g) return
-	local n = { key = key, pos = pos, g = g, f = g + (s.goal - pos).Length(), prev = cur, type = type, portal = portal }
+	local n = { key = key, pos = pos, g = g, f = g + SoloPathEstimate(s, pos), prev = cur, type = type, portal = portal }
 	if (gel != null) n.gel <- gel
 	s.best[key] <- n
 	SoloHeapPush(s.open, n)
