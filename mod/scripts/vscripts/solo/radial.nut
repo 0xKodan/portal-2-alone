@@ -152,6 +152,13 @@
 }
 
 ::SoloRadialOverride <- null   // map fixes: function(sig) -> true when it handled the ping
+::SoloLookAt <- function(sig, target) {
+	// The ping menu can't target a lever directly: its trace hits the wall behind it.
+	local lever = SoloSigLever(sig)
+	if (lever != null) { SoloUseCancel(); SoloUse.reach = null; SoloLog("look ping on a lever -> pull it"); SoloBotPullLever(lever); return }
+	SoloBotFace(target)
+}
+
 ::SoloRadialDispatch <- function(sig) {
 	if (::SoloRadialOverride != null && ::SoloRadialOverride(sig)) return
 	if (SoloStackIntercept(sig)) return   // the countdown ping's action stack (stack.nut)
@@ -278,18 +285,27 @@
 		SoloBotPutDownHere()   // the ping is made while looking at the cube the bot carries
 		break
 	case "look":
-		// a ping on an entity (a laser catcher, ...) carries the entity instead of a point: aim at its centre
-		if (sig.ent >= 0 && (fabs(sig.pos.x) > 65536 || fabs(sig.pos.z) > 65536)) {
-			local e = SoloEntAnyByIndex(sig.ent)
+		local target = sig.pos
+		// Entity-only pings use FLT_MAX coordinates. Also aim at the centre of a laser receiver.
+		local e = sig.ent >= 0 ? SoloEntAnyByIndex(sig.ent) : null
+		if (fabs(target.x) > 65536 || fabs(target.y) > 65536 || fabs(target.z) > 65536) {
 			if (e == null) { SoloHud("가리킨 곳을 알 수 없음", 1.0); break }
-			sig.pos = e.GetCenter()
+			target = e.GetCenter()
+		} else if (e != null && SoloIsClass(e, ["prop_laser_catcher", "prop_laser_relay"])) target = e.GetCenter()
+		local old = SoloUse.laser
+		if (old != null && old.move != null && old.move == SoloBot.move) SoloBotStop()
+		SoloUse.laser = null
+		local held = SoloUse.held
+		if (SoloIsReflectCube(held) && SoloHolding(held)) {
+			local look = clone sig
+			look.pos = target
+			SoloUse.laser = { cube = held, index = SoloEntIndex(held), sig = look, target = target,
+				point = null, beams = [], request = 0, attempt = 0, move = null }
+			SoloLaserProbe(SoloUse.laser)
+			break
 		}
-		// carrying a reflection cube: point the laser there instead of just looking
-		if (SoloIsReflectCube(SoloUse.held) && SoloHolding(SoloUse.held)) { SoloLog("look ping with a reflection cube -> aim the laser at " + SoloVecStr(sig.pos)); SoloBotAimCube(SoloUse.held, sig.pos, 0); break }
-		// a look ping on a lever = pull it (the ping menu can't target a lever: its trace hits the wall behind it)
-		local lever = SoloSigLever(sig)
-		if (lever != null) { SoloUseCancel(); SoloUse.reach = null; SoloLog("look ping on a lever -> pull it"); SoloBotPullLever(lever); break }
-		SoloBotFace(sig.pos)
+		if (target != sig.pos) { sig = clone sig; sig.pos = target }
+		SoloLookAt(sig, target)
 		break
 	case "countdown":
 		SoloBotCountdown(sig)

@@ -12,6 +12,7 @@
 	later = []         // [{ t, fn }]
 	wait = null        // door pass: { dest, front, until, nextTry, door }
 	reach = null       // armed pedestal press: { btn, until } - pressed the moment the bot gets within reach (mid-air too)
+	laser = null       // pending look ping with a reflection cube
 }
 
 ::SoloLater <- function(delay, fn) { SoloUse.later.append({ t = Time() + delay, fn = fn }) }
@@ -361,28 +362,119 @@
 }
 Solo.tickFns.append(SoloLeverHintTick)
 
-// Look ping while the bot carries a reflection cube: turn so the cube sends the laser at the pinged point. A carried
-// cube keeps its yaw relative to the carrier's view and its beam leaves along its forward axis, but turning also swings
-// the cube around the bot - so measure and correct a few times. (The beam stays level: a carried cube does not tilt.)
 ::SoloIsReflectCube <- function(e) {
 	return e != null && e.IsValid() && e.GetModelName().tolower().find("reflection") != null
 }
-::SoloYawOf <- function(v) { return atan2(v.y, v.x) * 180.0 / PI }
-::SoloBotAimCube <- function(cube, target, step) {
-	if (!cube.IsValid() || SoloUse.held != cube) return
-	local cf = SoloFlat(cube.GetForwardVector()), want = SoloFlat(target - cube.GetCenter())
-	if (want.Length() < 8 || cf.Length() < 0.1) return
-	local dy = SoloYawOf(want) - SoloYawOf(cf)
-	while (dy > 180) dy -= 360
-	while (dy < -180) dy += 360
-	if (fabs(dy) < 1.0 || step >= 5) {
-		SoloLog("laser aim: " + (fabs(dy) < 1.0 ? "on target" : "stopped") + " (off " + dy + " deg) after " + step + " turn(s)")
-		if (step > 0) SoloHud(fabs(dy) < 3.0 ? "봇: 레이저를 그쪽으로 굴절" : "봇: 레이저 조준이 안 맞음", 1.2)
+
+::SoloLaserRequest <- 0
+::SoloLaserProbe <- function(job) {
+	local args = ""
+	local e = null
+	while ((e = Entities.FindByClassname(e, "env_portal_laser")) != null) args += " " + SoloEntIndex(e)
+	job.beams = []
+	::SoloLaserRequest++
+	job.request = ::SoloLaserRequest
+	local request = job.request
+	if (args == "") { SoloLaserSampleDone(request); return }
+	SoloServerCmd("cmd1 solo_laser_probe " + request + args)
+	SoloLater(0.5, function() : (request) { SoloLaserSampleDone(request) })
+}
+
+::SoloLaserSample <- function(request, reflector, sx, sy, sz, ex, ey, ez) {
+	local job = SoloUse.laser
+	if (job == null || job.request != request) return
+	local start = Vector(sx, sy, sz), end = Vector(ex, ey, ez), delta = end - start
+	if (delta.Length() > 1.0) job.beams.append({ start = start, delta = delta, reflector = reflector })
+}
+
+::SoloLaserClosest <- function(beam, pos) {
+	local t = SoloDot(pos - beam.start, beam.delta) / SoloDot(beam.delta, beam.delta)
+	return beam.start + beam.delta * (t < 0 ? 0.0 : (t > 1 ? 1.0 : t))
+}
+
+::SoloLaserFinish <- function(message) {
+	SoloUse.laser = null
+	SoloLog("laser aim: " + message)
+	SoloHud(message, 1.2)
+}
+
+::SoloLaserSampleDone <- function(request) {
+	local job = SoloUse.laser
+	if (job == null || job.request != request) return
+	job.request = 0
+	local cube = job.cube
+	if (SoloUse.held != cube || !SoloHolding(cube)) { SoloUse.laser = null; return }
+	local c = cube.GetCenter(), best = null, nearest = 128.0
+	local reflected = false
+	foreach (beam in job.beams) {
+		if (beam.reflector == job.index) {
+			reflected = true
+			if ((SoloLaserClosest(beam, job.target) - job.target).Length() < 20.0) {
+				SoloLaserFinish("봇: 레이저를 그쪽으로 굴절")
+				return
+			}
+			continue
+		}
+		local p = SoloLaserClosest(beam, c), d = (p - c).Length()
+		if (d >= nearest || (d > 1.0 && SoloTrace(c, p, Solo.bot).hit)) continue
+		best = p
+		nearest = d
+	}
+	if (job.point == null) {
+		if (best == null) { SoloUse.laser = null; SoloLookAt(job.sig, job.target); return }
+		if (!SoloSettled() || !SoloOnGround(Solo.bot)) { SoloLaserFinish("봇: 착지한 뒤에 레이저 조준 가능"); return }
+		SoloBotStop()
+		SoloUse.laser = job
+		job.point = best
+		SoloLog("laser aim: beam at " + SoloVecStr(best) + " -> " + SoloVecStr(job.target))
+	}
+	if (job.attempt >= 5 || best == null) {
+		SoloLaserFinish(reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음")
 		return
 	}
-	local ea = SoloEyeAngles("bot")
-	SoloBotCmd(format("setang %.2f %.2f 0", ea.x, ea.y + dy))
-	SoloLater(0.35, function() : (cube, target, step) { SoloBotAimCube(cube, target, step + 1) })
+
+	// A carried cube stays upright. Set the view pitch for beam height and the cube's yaw for the target.
+	// Turning also swings the cube around the bot, so measure the new hold position before moving.
+	local point = job.point, aim = SoloFlat(job.target - point), fwd = SoloFlat(cube.GetForwardVector())
+	if (aim.Length() < 8.0 || fwd.Length() < 0.1) { SoloLaserFinish("봇: 레이저 방향을 잡을 수 없음"); return }
+	local eye = SoloEyeAngles("bot")
+	local yawError = SoloVecAng(aim)[1] - SoloVecAng(fwd)[1]
+	if (yawError > 180) yawError -= 360
+	if (yawError < -180) yawError += 360
+	// Close to the floor, intersect the bottom half of the cube instead of
+	// driving the grip into the floor to align the two centres.
+	local wantedZ = point.z + 12.0
+	local height = sin(eye.x / SOLO_DEG) + (c.z - wantedZ) / SOLO_HOLD_DIST
+	height = height < -0.8 ? -0.8 : (height > 0.8 ? 0.8 : height)
+	local pitch = atan2(height, sqrt(1.0 - height * height)) * SOLO_DEG
+	local angles = format("setang %.2f %.2f 0", pitch, eye.y + yawError)
+	job.attempt++
+	SoloLog("laser aim: step " + job.attempt + " cube " + SoloVecStr(c) + " eye " + SoloVecStr(eye) + " -> " + angles)
+	if (fabs(yawError) >= 1.0 || (fabs(c.z - wantedZ) > 6.0 && fabs(pitch - eye.x) > 3.0)) {
+		SoloBotCmd(angles)
+		SoloLater(0.4, function() : (job) { if (SoloUse.laser == job) SoloLaserProbe(job) })
+		return
+	}
+
+	local origin = Solo.bot.GetOrigin(), shift = SoloFlat(point - c)
+	if (shift.Length() < 5.0 || shift.Length() > 160.0) {
+		SoloLaserFinish(reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음")
+		return
+	}
+	local dest = origin + shift
+	local floor = SoloFindFloor(dest.x, dest.y, origin.z + 16, origin.z - 16)
+	if (floor == null || SoloInHazard(floor) || !SoloWalkableWide(origin, floor)) {
+		SoloLaserFinish("봇: 레이저에 큐브를 맞출 자리가 없음")
+		return
+	}
+	SoloBotFollow([{ pos = floor, type = "walk", portal = null, arrive = 4.0 }], floor, function(ok) : (job, angles) {
+		if (SoloUse.laser != job) return
+		if (!ok) { SoloLaserFinish("봇: 레이저에 큐브를 맞출 수 없음"); return }
+		SoloBotCmd(angles)
+		SoloLater(0.5, function() : (job) { if (SoloUse.laser == job) SoloLaserProbe(job) })
+	})
+	job.move = SoloBot.move
+	job.move.keepFacing <- true
 }
 
 // "Put down" ping: the human looks at the cube the bot carries -> drop it right there.
@@ -570,7 +662,7 @@ Solo.tickFns.append(SoloUseTick)
 // A new user command cancels waiting at a door and scheduled steps of an older command
 // (not the armed button press: getting the bot into flight takes portal pings and moves, which cancel - it times out,
 // or a stop / move / other ping clears it)
-::SoloUseCancel <- function() { SoloUse.wait = null; SoloUse.later = [] }
+::SoloUseCancel <- function() { SoloUse.wait = null; SoloUse.later = []; SoloUse.laser = null }
 
 // ---------------------------------------------------------------- pressing a button in flight
 ::SOLO_REACH <- 96.0

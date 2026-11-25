@@ -253,6 +253,40 @@ static bool HandleIs(void* ent, int idx) {
     unsigned int h = EntHandle(ent);
     return h != 0xFFFFFFFF && (int)(h & 0x7FF) == idx;
 }
+
+// Portal 2 server.dll: the TurnOn input installs StrikeThink as the primary think
+// function (+0xC); TurnOff clears it. DT_PortalLaser supplies the two beam endpoints
+// and the reflector that spawned a reflected beam.
+static void ProbeLasers(const CCommand& args) {
+    const int request = atoi(args.argv[1]);
+    char line[256];
+    HMODULE server = GetModuleHandleA("server.dll");
+    if (server && g_edictBase) __try {
+        char* base = reinterpret_cast<char*>(server);
+        auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+        auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+        if (nt->FileHeader.TimeDateStamp == 0x6AA0746A && nt->OptionalHeader.SizeOfImage == 0x978000) {
+            for (int i = 2; i < args.argc; i++) {
+                int idx = atoi(args.argv[i]);
+                if (idx <= 0 || idx >= 2048) continue;
+                auto* ent = static_cast<char*>(EdictEnt(g_edictBase + idx * g_edictSize));
+                if (!HandleIs(ent, idx) || *reinterpret_cast<char**>(ent + 0xC) != base + 0x3B5A40) continue;
+                auto* start = reinterpret_cast<const float*>(ent + 0x768);
+                auto* end = reinterpret_cast<const float*>(ent + 0x774);
+                unsigned int reflector = *reinterpret_cast<unsigned int*>(ent + 0x764);
+                int cube = reflector & 0xFFFF;
+                if (cube >= 2048 || EntHandle(EdictEnt(g_edictBase + cube * g_edictSize)) != reflector) cube = -1;
+                _snprintf_s(line, sizeof(line), _TRUNCATE,
+                    "script if (\"SoloLaserSample\" in getroottable()) SoloLaserSample(%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f)\n",
+                    request, cube, start[0], start[1], start[2], end[0], end[1], end[2]);
+                ServerCommand(line);
+            }
+        } else Log("laser probe: unknown server build");
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("laser probe: fault"); }
+    _snprintf_s(line, sizeof(line), _TRUNCATE,
+        "script if (\"SoloLaserSampleDone\" in getroottable()) SoloLaserSampleDone(%d)\n", request);
+    ServerCommand(line);
+}
 // learn the edict array from a command client's edict (player entity 1 or 2)
 static void LearnEdicts(void* clientEdict) {
     if (g_edictBase || !clientEdict) return;
@@ -1241,6 +1275,10 @@ public:
             _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloGelProbeDone\" in getroottable()) SoloGelProbeDone(%d, %u)\n",
                         atoi(args.argv[1]), mask);
             ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_laser_probe") == 0 && args.argc >= 2) {
+            ProbeLasers(args);
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_shottrace") == 0 && args.argc >= 8) {
