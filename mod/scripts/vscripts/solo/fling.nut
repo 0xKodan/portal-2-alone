@@ -95,7 +95,7 @@
 
 ::SoloBotFlyIntoPortal <- function(portal) {
 	local n = portal.GetForwardVector()
-	if (n.z < 0.5) { SoloBotEnterPortal(portal); return }   // wall / ceiling portals: the normal way
+	if (n.z < 0.5) { SoloBotEnterPortal(portal); return }   // the wall approach uses any propulsion paint underfoot
 	local L = SoloFlingLaunch(portal)
 	if (L == null) { SoloHud("봇: 뛰어들 자리를 못 찾음 - 걸어서 들어감", 1.5); SoloBotEnterPortal(portal); return }
 	SoloLog("fling: launch " + SoloVecStr(L.pos) + " v " + SoloVecStr(L.v) + " -> portal " + SoloVecStr(portal.GetOrigin()))
@@ -125,7 +125,19 @@
 
 ::SoloFlingTick <- function(t) {
 	local f = SoloFling.s
-	if (f == null || f.phase != "air" || !Solo.ready) return
+	if (f == null || !Solo.ready) return
+	if (f.phase == "coast") {
+		if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { SoloFling.s = null; return }
+		if (t - f.t0 > 4.0) { SoloFling.s = null; SoloHud("봇: 포탈에서 나온 뒤 착지하지 못함"); return }
+		local o = Solo.bot.GetOrigin(), v = Solo.bot.GetVelocity()
+		if (t - f.t0 < 0.18 || v.z > 0 || !SoloGelGroundContact(o)) return
+		SoloFling.s = null
+		if (o.z < f.goal.z - 64) SoloLog("propulsion: landed below the crusher lane; searching from the landing")
+		SoloLog("propulsion: continuing to button from " + SoloVecStr(o))
+		SoloBotCommandMove(f.goal, null)
+		return
+	}
+	if (f.phase != "air") return
 	local bot = Solo.bot, o = bot.GetOrigin()
 	if ((o - f.last).Length() > 72) { SoloFling.s = null; SoloLog("fling: through the portal at speed " + bot.GetVelocity().Length()); return }
 	f.last = o
