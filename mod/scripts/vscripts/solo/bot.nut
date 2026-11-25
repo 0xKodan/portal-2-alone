@@ -548,10 +548,13 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if ((o - m.lastOrg).Length() > 72 && !assistJump) {   // (two portals side by side on one wall are ~95u apart)
 		local j = m.k
 		while (j < m.path.len() && m.path[j].type != "portal") j++
-		SoloLog("bot teleported " + SoloVecStr(m.lastOrg) + " -> " + SoloVecStr(o) + (j < m.path.len() ? " (portal " + m.path[j].portal + ")" : " (unplanned)"))
+		local inVel = ("portalInVel" in m) ? " v in " + SoloVecStr(m.portalInVel) : ""
+		SoloLog("bot teleported " + SoloVecStr(m.lastOrg) + " -> " + SoloVecStr(o) + (j < m.path.len() ? " (portal " + m.path[j].portal + ")" : " (unplanned)") +
+			inVel + " v out " + SoloVecStr(v))
+		if ("portalInVel" in m) delete m.portalInVel
 		// came out falling (a floor portal under a ceiling portal = an infinite fall): drop straight down - the
 		// walking speed it went in with would carry it a bit sideways on every pass until it fell out of the loop
-		local nv = bot.GetVelocity()
+		local nv = v
 		local boosted = j < m.path.len() && ("speedRun" in m) && m.speedRun.speed > SOLO_WALK_SPEED + 40 &&
 			(m.path[j].portal.IsValid() && fabs(m.path[j].portal.GetForwardVector().z) < 0.5)
 		if (boosted) {
@@ -571,6 +574,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// portal waypoint: aim through the portal (the teleport check above advances past it)
 	if (wp.type == "portal") {
 		m.lastOrg = o
+		m.portalInVel <- v
 		if (t - m.wpT0 > 6.0) { SoloBotMoveDone(false, "봇이 포탈에 못 들어감"); return }
 		if (!wp.portal.IsValid() || ((wp.portal in SoloPortal.info) && !SoloPortalOpen(wp.portal))) {
 			SoloBotMoveDone(false, "봇: 포탈이 닫힘"); return
