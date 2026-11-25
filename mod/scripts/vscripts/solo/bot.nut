@@ -626,6 +626,22 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local leap = wp.type == "leap" || wp.type == "leapjump"
 	if (wp.type == "drop" || leap) {
 		local onGround = SoloOnGround(bot)
+		// A rising stair can fill the planned drop while the bot is walking to it (mp_coop_catapult_1).
+		// Give the floor geometry time to update, then keep the original destination and arrival action.
+		if (wp.type == "drop" && onGround && "retry" in m && ::SoloReplanBudget > 0 && SoloFlat(wp.pos - o).Length() < 64) {
+			local floorZ = SoloEntFloorZ(wp.pos.x, wp.pos.y, o.z + SOLO_JUMP_UP + 4, wp.pos.z + 24)
+			if (floorZ != null) {
+				if (!("dropChangedAt" in m)) m.dropChangedAt <- t
+				bot.SetVelocity(Vector(0, 0, v.z))
+				if (t - m.dropChangedAt >= 0.5) {
+					::SoloReplanBudget--
+					SoloLog(format("drop floor rose from %.1f to %.1f - re-plan to %s", wp.pos.z, floorZ, SoloVecStr(m.goal)))
+					m.retry()
+				}
+				return
+			}
+		}
+		if ("dropChangedAt" in m) delete m.dropChangedAt
 		// (a leap that landed - possibly on a moving platform at another height - counts once we are over the landing)
 		local landed = leap && ("leapJumped" in m) && m.leapJumped && onGround && SoloFlat(wp.pos - o).Length() < 64
 		if (landed || (fabs(o.z - wp.pos.z) < 40 && onGround && (!leap || SoloFlat(wp.pos - o).Length() < 48))) {
