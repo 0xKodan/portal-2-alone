@@ -24,6 +24,8 @@
 #include <stdlib.h>
 #include <stddef.h>
 #include <float.h>
+#include <math.h>
+#include <vector>
 
 typedef void* (*CreateInterfaceFn)(const char* name, int* ret);
 typedef void (*MsgFn)(const char* fmt, ...);
@@ -422,7 +424,7 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
 // 3 ClipRayToEntity, 4 ClipRayToCollideable (4 args each), 5 TraceRay (the big one). Ray_t is the CS:GO-style one:
 // four VectorAligned, then a world-axis-transform pointer at 0x40 and the bools at 0x44 (the trace code tests
 // [ray+0x44]). trace_t (CGameTrace): endpos 12, plane normal 24, fraction 44, contents 48, startsolid 55,
-// surface.name 60, surface.flags 66.
+// surface.name 60, surface.flags 66, hit entity 76.
 //   solo_shottrace <skip entity> sx sy sz ex ey ez [mask] -> script SoloShotTraceDone(ok, frac, x, y, z, nx, ny, nz, contents, flags, "surface")
 static void* g_enginetrace = nullptr;
 static void* g_modelInfo = nullptr;
@@ -434,15 +436,29 @@ struct alignas(16) SoloRay {
 static_assert(offsetof(SoloRay, isRay) == 0x44, "Ray_t layout");
 class SoloSkipFilter {   // ITraceFilter: ShouldHitEntity(IHandleEntity*, int mask), GetTraceType()
 public:
-    virtual bool ShouldHitEntity(void* ent, int) { return ent != skip; }
+    virtual bool ShouldHitEntity(void* ent, int) {
+        if (ent == skip) return false;
+        for (int i = 0; i < bridgeCount; ++i) if (ent == bridges[i]) return false;
+        return true;
+    }
     virtual int GetTraceType() { return worldOnly ? 1 : 0; }
+
+    bool SkipBridge(void* ent) {
+        if (!ent || bridgeCount == ARRAYSIZE(bridges) || !ShouldHitEntity(ent, 0)) return false;
+        bridges[bridgeCount++] = ent;
+        return true;
+    }
+
     void* skip = nullptr;
     bool worldOnly = false;
+private:
+    void* bridges[16];
+    int bridgeCount = 0;
 };
 // Portal 2's MASK_SHOT_PORTAL: CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_MOVEABLE | CONTENTS_MONSTER (grates - railings,
 // fences - are not in it)
 static const unsigned int SOLO_MASK_SHOT_PORTAL = 0x1 | 0x2 | 0x4000 | 0x2000000;
-static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int mask, char* out, size_t outLen) {
+static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int mask, bool portalShot, char* out, size_t outLen) {
     if (!g_enginetrace) return false;
     SoloRay ray = {};
     for (int i = 0; i < 3; i++) { ray.start[i] = a[i]; ray.delta[i] = b[i] - a[i]; }
@@ -453,7 +469,15 @@ static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int 
     alignas(16) char tr[256] = {};
     __try {
         typedef void(__thiscall * TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
-        reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5])(g_enginetrace, ray, mask, &filter, tr);
+        auto traceRay = reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5]);
+        // Trace the same segment again so nearby walls or glass still block the shot.
+        for (;;) {
+            traceRay(g_enginetrace, ray, mask, &filter, tr);
+            if (!portalShot) break;
+            const char* surface = *reinterpret_cast<const char* const*>(tr + 60);
+            if (!surface || strcmp(surface, "hard_light_bridge") != 0) break;
+            if (!filter.SkipBridge(*reinterpret_cast<void* const*>(tr + 76))) break;
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("shottrace: fault"); return false; }
     const float* endpos = reinterpret_cast<const float*>(tr + 12);
     const float* normal = reinterpret_cast<const float*>(tr + 24);
@@ -626,6 +650,7 @@ static unsigned char g_funnelLoopOriginal[] = { 0x33, 0xFF, 0x39, 0x3D, 0, 0, 0,
 static const unsigned char kRadialSetupOriginal[] = { 0xE8, 0x1D, 0xF1, 0xFF, 0xFF };
 static const unsigned char kRadialSignifyOriginal[] = { 0xE8, 0x2F, 0xFC, 0xFF, 0xFF };
 static const char g_funnelContext[] = "World.SoloFunnel";
+static const char kCatapultContext[] = "Entity.SoloCatapult";
 static char* g_funnelClient = nullptr;
 static char* g_funnelTraceContinue = nullptr;
 static char* g_funnelMenuContinue = nullptr;
@@ -809,6 +834,121 @@ static void UnpatchFunnelMenu() {
     if (!g_funnelClient) return;
     for (const auto& patch : kFunnelPatches) HudWrite(g_funnelClient + patch.rva, patch.original, patch.length);
     g_funnelClient = nullptr;
+}
+
+// Most faith plate props are non-solid. Check their visible surface against the native
+// ping segment, which already ends at the first solid target or synthetic beam hit.
+struct CatapultTarget {
+    float origin[3];
+    float axes[3][3];
+};
+static std::vector<CatapultTarget> g_catapultTargets;
+
+static float CatapultHit(const CatapultTarget& plate, const float* start, const float* end, float limit) {
+    // The resting model is 128 by 64 and its visible top is just above the origin.
+    const float mins[] = { -64, -32, -8 }, maxs[] = { 64, 32, 8 };
+    float enter = 0, leave = limit;
+    for (int axis = 0; axis < 3; ++axis) {
+        float offset = 0, delta = 0;
+        for (int i = 0; i < 3; ++i) {
+            offset += (start[i] - plate.origin[i]) * plate.axes[axis][i];
+            delta += (end[i] - start[i]) * plate.axes[axis][i];
+        }
+        if (fabsf(delta) < 0.0001f) {
+            if (offset < mins[axis] || offset > maxs[axis]) return FLT_MAX;
+            continue;
+        }
+        const float a = (mins[axis] - offset) / delta;
+        const float b = (maxs[axis] - offset) / delta;
+        enter = fmaxf(enter, fminf(a, b));
+        leave = fminf(leave, fmaxf(a, b));
+        if (enter > leave) return FLT_MAX;
+    }
+    return enter;
+}
+
+static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float* pos, float* normal) {
+    const CatapultTarget* best = nullptr;
+    float nearest = 1.0f;
+    for (const CatapultTarget& plate : g_catapultTargets) {
+        const float hit = CatapultHit(plate, ray, ray + 3, nearest);
+        if (hit <= nearest) { nearest = hit; best = &plate; }
+    }
+    if (!best) return false;
+    memcpy(context, kCatapultContext, sizeof(kCatapultContext));
+    memcpy(pos, best->origin, sizeof(best->origin));
+    memcpy(normal, best->axes[2], sizeof(best->axes[2]));
+    return true;
+}
+
+static constexpr size_t kCatapultMenuSite = 0x3C26E2;
+static const unsigned char kCatapultMenuOriginal[] = {
+    0x83, 0x7D, 0xEC, 0x00, 0x0F, 0x84, 0x21, 0x01, 0x00, 0x00
+};
+static char* g_catapultMenuSite = nullptr;
+static char* g_catapultEntityContinue = nullptr;
+static char* g_catapultWorldContinue = nullptr;
+static char* g_catapultMenuReady = nullptr;
+
+static void __declspec(naked) SelectCatapultContext() {
+    __asm {
+        cmp byte ptr [g_coopView], 0
+        je native_context
+        cmp dword ptr [ebx+0Ch], 0                    // command menu only
+        jne native_context
+        cmp dword ptr [g_samplingFunnelWalk], 0
+        jne native_context
+        cmp dword ptr [ebp-24h], offset g_funnelContext
+        je native_context
+        lea eax, [ebp-84h]                           // menu normal
+        push eax
+        lea eax, [ebp-6Ch]                           // menu position
+        push eax
+        lea eax, [ebp-2F8h]                          // menu context
+        push eax
+        lea eax, [ebp-60h]                           // trace start and end positions
+        push eax
+        call SelectCatapultTarget
+        add esp, 16
+        test al, al
+        je native_context
+        xor esi, esi                                 // send the selected plate's origin
+        jmp dword ptr [g_catapultMenuReady]
+    native_context:
+        cmp dword ptr [ebp-14h], 0                    // native trace entity check
+        je world_hit
+        jmp dword ptr [g_catapultEntityContinue]
+    world_hit:
+        jmp dword ptr [g_catapultWorldContinue]
+    }
+}
+
+static void PatchCatapultMenu() {
+    if (g_catapultMenuSite) return;
+    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+    if (!client) return;
+    char* site = client + kCatapultMenuSite;
+    if (!HudBytes(site, kCatapultMenuOriginal, sizeof(kCatapultMenuOriginal))) {
+        Log("radial: client.dll bytes differ, catapult menu unavailable");
+        return;
+    }
+    g_catapultEntityContinue = site + sizeof(kCatapultMenuOriginal);
+    g_catapultWorldContinue = client + 0x3C280D;
+    g_catapultMenuReady = client + 0x3C2920;
+    unsigned char patch[] = { 0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90, 0x90 };
+    const unsigned rel = reinterpret_cast<unsigned>(&SelectCatapultContext) - reinterpret_cast<unsigned>(site + 5);
+    memcpy(patch + 1, &rel, sizeof(rel));
+    if (HudWrite(site, patch, sizeof(patch))) {
+        g_catapultMenuSite = site;
+        Log("radial: catapult menu context installed");
+    }
+}
+
+static void UnpatchCatapultMenu() {
+    if (!g_catapultMenuSite) return;
+    HudWrite(g_catapultMenuSite, kCatapultMenuOriginal, sizeof(kCatapultMenuOriginal));
+    g_catapultMenuSite = nullptr;
+    g_catapultTargets.clear();
 }
 
 static void QuickInfoPatch();
@@ -1186,14 +1326,14 @@ public:
         if (g_engine) { HookMenu(); PatchAsianFontList(); m_loaded = true; }
         return g_engine != nullptr;
     }
-    virtual void Unload() { UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
+    virtual void Unload() { UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
     virtual void LevelInit(const char* map) {                                      // 5
         g_hudShow = 0; g_stackOn = false; g_counterOn = true;
         g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
-        if (g_coopView) { PatchViewReset(); PatchFunnelMenu(); }
+        if (g_coopView) { PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); }
         else HudUnpatch();
         // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
         // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
@@ -1209,7 +1349,7 @@ public:
     }
     virtual void ServerActivate(void*, int, int) {}                                // 6
     virtual void GameFrame(bool) { PerfFrame(); }                                  // 7
-    virtual void LevelShutdown() { g_hudShow = 0; g_stackOn = false; }                                // 8
+    virtual void LevelShutdown() { g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -1220,6 +1360,16 @@ public:
     virtual PLUGIN_RESULT ClientCommand(void* edict, const CCommand& args) {      // 16
         if (args.argc <= 0 || !args.argv[0]) return PLUGIN_CONTINUE;
         LearnEdicts(edict);
+        if (_stricmp(args.argv[0], "solo_radial_catapult") == 0 && args.argc == 13) {
+            if (g_coopView && g_catapultMenuSite) {
+                CatapultTarget plate;
+                for (int i = 0; i < 3; ++i) plate.origin[i] = static_cast<float>(atof(args.argv[1 + i]));
+                for (int axis = 0; axis < 3; ++axis)
+                    for (int i = 0; i < 3; ++i) plate.axes[axis][i] = static_cast<float>(atof(args.argv[4 + axis * 3 + i]));
+                g_catapultTargets.push_back(plate);
+            }
+            return PLUGIN_STOP;
+        }
         if (_stricmp(args.argv[0], "solo_setfirer") == 0 && args.argc >= 4) {
             int p = atoi(args.argv[1]), nw = atoi(args.argv[2]), od = atoi(args.argv[3]);
             bool ok = SetFirer(p, nw, od);
@@ -1285,8 +1435,9 @@ public:
             float a[3] = { (float)atof(args.argv[2]), (float)atof(args.argv[3]), (float)atof(args.argv[4]) };
             float b[3] = { (float)atof(args.argv[5]), (float)atof(args.argv[6]), (float)atof(args.argv[7]) };
             char res[256], line[384];
-            unsigned int mask = args.argc >= 9 ? (unsigned int)strtoul(args.argv[8], nullptr, 0) : SOLO_MASK_SHOT_PORTAL;
-            bool ok = ShotTrace(atoi(args.argv[1]), a, b, mask, res, sizeof(res));
+            bool portalShot = args.argc == 8;
+            unsigned int mask = portalShot ? SOLO_MASK_SHOT_PORTAL : (unsigned int)strtoul(args.argv[8], nullptr, 0);
+            bool ok = ShotTrace(atoi(args.argv[1]), a, b, mask, portalShot, res, sizeof(res));
             if (ok) _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(1, %s)\n", res);
             else _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, \"\")\n");
             ServerCommand(line);
