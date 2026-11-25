@@ -328,6 +328,7 @@
 		cur = null, budget = SoloPath.budget, okTicks = 0, funnels = SoloFunnelEdges()
 	}
 	SoloPath.search.fsegs <- SoloFunnelSegs()
+	SoloGelSearchInit(SoloPath.search)
 	// starting inside an excursion funnel: the way out is along it (funnel.nut)
 	local inf = Solo.ready ? SoloFunnelInside(Solo.bot) : null
 	if (inf != null && (Solo.bot.GetOrigin() - from).Length() < 96) SoloPath.search.inFunnel <- inf
@@ -344,7 +345,11 @@
 	local raw = []
 	for (local n = node; n != null; n = n.prev) raw.insert(0, n)
 	local path = []
-	foreach (n in raw) path.append({ pos = n.pos, type = n.type, portal = n.portal })
+	foreach (n in raw) {
+		local wp = { pos = n.pos, type = n.type, portal = n.portal }
+		if ("gel" in n) wp.gel <- n.gel
+		path.append(wp)
+	}
 	if (reached) path.append(waypoint != null ? waypoint : { pos = s.goal, type = "walk", portal = null })
 	// centring, then smoothing, spread over the next ticks (doing it all at once hit the script time limit)
 	s.ce <- { path = path, i = 1, reached = reached }
@@ -417,6 +422,7 @@
 		s.done(reached ? path : null, path)
 		return
 	}
+	if (!SoloGelSearchReady(s, t)) return
 	// The script time limit (SQQuerySuspend) can kill this tick mid-expansion (maps with many entity floors make
 	// every probe expensive). The node being expanded would then stay closed without its neighbours - a hole in
 	// the search. Put it back and do less work per tick from now on.
@@ -428,12 +434,22 @@
 		s.okTicks = 0
 		if (s.budget > 1) { s.budget = s.budget / 2; SoloLog("path: tick cut short, budget now " + s.budget) }
 	} else if (++s.okTicks >= 20 && s.budget < SoloPath.budget) { s.budget++; s.okTicks = 0 }
-	local budget = s.budget
+	local budget = s.budget, gelBudget = 2
 	// keep each tick short (long script ticks stall the game's frame): stop after SOLO_PATH_SLICE seconds of CPU
 	local c0 = SoloClockFn != null ? SoloClockFn() : 0.0
 	while (budget-- > 0) {
 		if (SoloClockFn != null && SoloClockFn() - c0 > SOLO_PATH_SLICE) break
-		if (s.open.len() == 0 || s.expanded >= SoloPath.maxNodes) { SoloPathFinish(s, s.nearest, false); return }
+		if (gelBudget > 0 && SoloGelExpandNext(s, t)) {
+			gelBudget--
+			if (s.gel.pending.len() > 0) return
+			continue
+		}
+		if (SoloGelFlush(s, t, false)) return
+		if (s.open.len() == 0 || s.expanded >= SoloPath.maxNodes) {
+			if (("gel" in s) && s.gel.nodes.len() > 0) return
+			if (!SoloGelFlush(s, t, true)) SoloPathFinish(s, s.nearest, false)
+			return
+		}
 		local cur = SoloHeapPop(s.open)
 		if (cur.key in s.closed) continue
 		s.cur = cur
@@ -447,8 +463,10 @@
 		} else if (SoloFlat(s.goal - cur.pos).Length() < SOLO_CELL * 1.5 && fabs(s.goal.z - cur.pos.z) < SOLO_JUMP_UP
 			&& SoloClearBetween(cur.pos, s.goal, s.goal.z - cur.pos.z)) { s.cur = null; SoloPathFinish(s, cur, true); return }
 		SoloPathExpand(s, cur)
+		SoloGelQueue(s, cur)
 		s.cur = null
 	}
+	SoloGelFlush(s, t, true)
 }
 
 // Extra cost for a cell hugging a wall or corner (body half-width 16 + margin): the search then keeps to the
@@ -480,14 +498,15 @@
 	}
 	return false
 }
-::SoloPathPush <- function(s, cur, pos, cost, type, portal) {
+::SoloPathPush <- function(s, cur, pos, cost, type, portal, gel = null) {
 	if (SoloInHazard(pos)) return
-	if (type != "funnel" && type != "portal" && SoloPathCrossesFunnel(s, cur.pos, pos)) return
+	if (type != "funnel" && type != "portal" && gel == null && SoloPathCrossesFunnel(s, cur.pos, pos)) return
 	local key = SoloKey(pos)
 	if (key in s.closed) return
 	local g = cur.g + cost + SoloWallCost(s, key, pos)
 	if (key in s.best && s.best[key].g <= g) return
 	local n = { key = key, pos = pos, g = g, f = g + (s.goal - pos).Length(), prev = cur, type = type, portal = portal }
+	if (gel != null) n.gel <- gel
 	s.best[key] <- n
 	SoloHeapPush(s.open, n)
 }
