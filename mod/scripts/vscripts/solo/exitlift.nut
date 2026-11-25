@@ -7,7 +7,11 @@
 ::SOLO_EXIT_NEAR_Z <- 192.0
 ::SOLO_EXIT_SNAP <- 192.0    // if walking in fails but the bot is this close, place it inside
 
-// [{ ent, color = "blue"|"orange", prefix, center, mins, maxs, floor }]
+::SoloExitLiftBounds <- function(e, color, prefix) {
+	local o = e.GetOrigin(), mins = o + e.GetBoundingMins(), maxs = o + e.GetBoundingMaxs()
+	return { ent = e, color = color, prefix = prefix, center = (mins + maxs) * 0.5, mins = mins, maxs = maxs, floor = null }
+}
+
 ::SoloExitLifts <- function() {
 	local out = [], e = null
 	while ((e = Entities.FindByClassname(e, "trigger_playerteam")) != null) {
@@ -20,19 +24,58 @@
 			if (head.len() >= tag.len() && head.slice(head.len() - tag.len()) == tag) { color = c; prefix = head.slice(0, head.len() - tag.len()) }
 		}
 		if (color == null) continue
-		local o = e.GetOrigin(), mins = o + e.GetBoundingMins(), maxs = o + e.GetBoundingMaxs()
-		local c = (mins + maxs) * 0.5
-		local f = SoloFindFloor(c.x, c.y, maxs.z, mins.z - 160)
-		if (f == null) f = Vector(c.x, c.y, mins.z)
-		out.append({ ent = e, color = color, prefix = prefix, center = c, mins = mins, maxs = maxs, floor = f })
+		local l = SoloExitLiftBounds(e, color, prefix), c = l.center
+		l.floor = SoloFindFloor(c.x, c.y, l.maxs.z, l.mins.z - 160)
+		if (l.floor == null) l.floor = Vector(c.x, c.y, l.mins.z)
+		out.append(l)
+	}
+	return out
+}
+
+::SoloPaintExitLifts <- function() {
+	local out = []
+	if (GetMapName().find("mp_coop_paint_") != 0) return out
+	// The old-style gel elevators have separate triggers to open the door and to register boarding.
+	// The door-opening trigger is one-shot, so recover its position from the door if it has been removed.
+	foreach (color in ["blue", "orange"]) {
+		local close = Entities.FindByName(null, color + "_trigger_close")
+		local door = Entities.FindByName(null, (color == "orange" ? "orange" : "") + "exit_lift_doorbottom_movelinear")
+		if (close == null || door == null) continue
+		local l = SoloExitLiftBounds(close, color, ""), c = l.center, z = l.mins.z + 16.0
+		l.floor = Vector(c.x, c.y, z)   // floor_rot trapdoors close at this height
+		local open = Entities.FindByName(null, color + "_trigger_door_open"), b = door.GetOrigin()
+		local p = open != null ? open.GetOrigin() : b + SoloNorm(SoloFlat(b - c)) * 176.0
+		l.entry <- SoloFindFloor(p.x, p.y, z + 32, z - 40)
+		if (l.entry == null) l.entry = Vector(p.x, p.y, z)
+		out.append(l)
 	}
 	return out
 }
 
 ::SoloPlayerColor <- function(p) { return p.GetTeam() == 3 ? "blue" : "orange" }
 
+// The hub has two floor hatches. Stand on the matching iris until the map opens both.
+::SoloHubPaintHatches <- function() {
+	local out = []
+	if (GetMapName() != "mp_coop_lobby_3") return out
+	local e = null
+	while ((e = Entities.FindByName(e, "track5-team_fall")) != null) {
+		local l = SoloExitLiftBounds(e, e.GetOrigin().x > 3408 ? "blue" : "orange", "track5-")
+		local c = l.center, z = l.mins.z + 4.0
+		l.floor = Vector(c.x, c.y, z)
+		l.entry <- SoloFindFloor(c.x, c.y + 112, z + 32, z - 40)
+		if (l.entry == null) l.entry = l.floor + Vector(0, 112, 0)
+		out.append(l)
+	}
+	return out
+}
+
 ::SoloInLift <- function(lift, p) {
 	local o = p.GetOrigin(), g = 8.0
+	if ("entry" in lift) {
+		// Use the trigger's interior so the bot does not stop short against the rim.
+		return SoloFlat(o - lift.floor).Length() < g && fabs(o.z - lift.floor.z) < 20
+	}
 	return o.x > lift.mins.x - g && o.x < lift.maxs.x + g && o.y > lift.mins.y - g && o.y < lift.maxs.y + g &&
 		o.z > lift.mins.z - 24 && o.z < lift.maxs.z
 }
@@ -48,9 +91,16 @@
 // The bot's tube if `dest` (floor point) or `raw` (where the ping hit) is near any exit tube, else null
 ::SoloExitLiftFor <- function(dest, raw) {
 	local lifts = SoloExitLifts(), best = null, bestD = SOLO_EXIT_NEAR
+	foreach (l in SoloPaintExitLifts()) lifts.append(l)
+	foreach (l in SoloHubPaintHatches()) lifts.append(l)
 	local pts = raw != null ? [raw, dest] : [dest]
 	foreach (l in lifts) {
 		foreach (p in pts) {
+			if ("entry" in l) {
+				local d = SoloFlat(p - l.floor).Length()
+				if (d < 128 && d < bestD && fabs(p.z - l.floor.z) < 112) { bestD = d; best = l }
+				continue
+			}
 			local d = SoloInLiftColumn(l, p) ? 0.0 : SoloFlat(p - l.floor).Length()
 			if (d > 0 && fabs(p.z - l.floor.z) > SOLO_EXIT_NEAR_Z) continue
 			if (d < bestD) { bestD = d; best = l }
@@ -92,8 +142,22 @@
 
 // Move command that ends at the exit: walk to the opening, then straight into the tube
 ::SoloBotGoToLift <- function(lift) {
-	if (SoloInLift(lift, Solo.bot)) { SoloHud("봇: 이미 엔딩 리프트에 있음", 1.2); return }
+	SoloExitLift.target = lift
+	SoloExitLift.slowT = 0.0
+	if (SoloInLift(lift, Solo.bot)) {
+		SoloBot.pending = null
+		SoloExitLiftTick(Time())
+		return
+	}
 	SoloLog("exit lift target " + lift.ent.GetName() + " floor " + SoloVecStr(lift.floor))
+	if ("entry" in lift) {
+		SoloBotGoToThen(lift.entry, [{ pos = lift.floor, type = "walk", portal = null, arrive = 6.0 }], function(ok) : (lift) {
+			if (SoloExitLift.target != lift || !lift.ent.IsValid()) return
+			SoloExitLift.target = null
+			SoloHud(SoloInLift(lift, Solo.bot) ? "봇: 엔딩 리프트 탑승" : "봇이 엔딩 리프트까지 못 감", 1.5)
+		})
+		return
+	}
 	local done = function(ok) : (lift) {
 		if (!lift.ent.IsValid() || Solo.bot.GetMoveParent() != null) return   // the level is ending
 		if (SoloInLift(lift, Solo.bot)) { SoloHud("봇: 엔딩 리프트 탑승", 1.5); return }
@@ -104,7 +168,6 @@
 		}
 		SoloHud("봇이 엔딩 리프트까지 못 감", 1.5)
 	}
-	SoloExitLift.target = lift
 	local appr = SoloExitApproach(lift)
 	if (appr == null) { SoloBotGoToThen(lift.floor, null, null); return }
 	SoloBotGoToThen(appr, [{ pos = lift.floor, type = "walk", portal = null }], done)
@@ -132,7 +195,8 @@
 	}
 	local lift = SoloExitLift.target
 	if (lift == null) { SoloExitLift.slowT = 0.0; return }
-	if (SoloFlat(Solo.bot.GetOrigin() - lift.floor).Length() > 400 && SoloBot.move == null) { SoloExitLift.target = null; return }
+	if (SoloBot.move == null && SoloPath.search == null && SoloBot.pending == null && SoloBot.doorWait == null &&
+		SoloFlat(Solo.bot.GetOrigin() - lift.floor).Length() > 400) { SoloExitLift.target = null; return }
 	if (!lift.ent.IsValid()) {   // the tube triggers are killed when the level ends: stop walking right away
 		SoloExitLift.target = null
 		if (SoloBot.move != null) { SoloLog("exit lift trigger gone (level ending) - stop the bot"); SoloPathCancel(); SoloBot.move = null }
@@ -140,6 +204,7 @@
 	}
 	local o = Solo.bot.GetOrigin()
 	if (!SoloInLift(lift, Solo.bot)) {
+		if ("entry" in lift) return   // walk through the map's own door and standing trigger
 		// caught on the tube's frame right at its opening (walks into it and jumps over and over): put it inside
 		local near = SoloFlat(o - lift.floor).Length() < 80 && fabs(o.z - lift.floor.z) < 40
 		local slow = SoloFlat(Solo.bot.GetVelocity()).Length() < 60
@@ -158,7 +223,9 @@
 	local v = Solo.bot.GetVelocity()
 	Solo.bot.SetVelocity(Vector(0, 0, v.z))
 	local other = null
-	foreach (l in SoloExitLifts()) if (l.prefix == lift.prefix && l.color != lift.color) other = l
+	local lifts = SoloExitLifts()
+	if ("entry" in lift) lifts = lift.prefix == "track5-" ? SoloHubPaintHatches() : SoloPaintExitLifts()
+	foreach (l in lifts) if (l.prefix == lift.prefix && l.color != lift.color) other = l
 	local look = other != null ? other.floor + Vector(0, 0, 56) : Solo.human.EyePosition()
 	SoloBotFace(look)
 	SoloHud("봇: 엔딩 리프트 탑승", 1.5)

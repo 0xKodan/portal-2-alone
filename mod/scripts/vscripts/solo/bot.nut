@@ -660,7 +660,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 
 	local d = SoloFlat(wp.pos - o), dist = d.Length()
-	local arrive = last ? SOLO_ARRIVE_DIST : 18.0
+	local precise = "arrive" in wp
+	local arrive = precise ? wp.arrive : (last ? SOLO_ARRIVE_DIST : 18.0)
 	// turning at a corner waypoint: only cut it short when the line from here to the next waypoint is clear for the
 	// whole body; otherwise walk on to the waypoint itself (cutting early is what scraped the corner)
 	if (!last && dist < arrive && dist > 5.0 && m.path[m.k + 1].type == "walk") {
@@ -668,7 +669,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		local nx = m.path[m.k + 1].pos
 		if (t - m.nearT < 0.6 && !SoloClearBetweenW(Vector(o.x, o.y, wp.pos.z), nx, 0, SOLO_HALF + 4)) arrive = 5.0
 	}
-	if (dist < arrive && fabs(wp.pos.z - o.z) < 56) {
+	if (dist < arrive && fabs(wp.pos.z - o.z) < (precise ? 20 : 56)) {
 		m.k++; m.wpT0 = t; m.jumped = false
 		if (m.k >= m.path.len()) { SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
 		return
@@ -720,7 +721,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		else if (progressed < 6.0) {
 			if (!m.jumped) { m.jumped = true; SoloBotJump(); SoloLog("bot stuck -> jump") }
 			else if (wp.type == "jump" && !("duckTried" in m)) { m.duckTried <- true; SoloBotDuckJump() }
-			else if (last && wp.type == "walk" && dist < 40 && fabs(wp.pos.z - o.z) < 24) {
+			else if (last && !precise && wp.type == "walk" && dist < 40 && fabs(wp.pos.z - o.z) < 24) {
 				// pressed against an invisible clip/edge right next to the destination: that is "arrived"
 				SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "")
 				return
