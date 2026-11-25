@@ -178,6 +178,12 @@
 		return
 	}
 	switch (sig.cmd) {
+	case "catapult_ride":
+		local target = SoloFaithPlateNear(sig.pos)
+		if (target == null || (target.pos - sig.pos).Length() > 1) { SoloHud("가리킨 발사대를 찾지 못함", 1.2); break }
+		if (target.ent.GetUpVector().z < 0.7) { SoloHud("봇: 걸어서 올라갈 수 없는 발사대", 1.5); break }
+		SoloBotOntoFaithPlate(target)
+		break
 	case "funnel_walk":
 	case "funnel_ride":
 	case "move_here":
