@@ -57,6 +57,9 @@
 		SoloTest(goal != null && fabs(goal.z + 68.0) < 2.0, "hub_catwalk_ping_from_entrance", goal != null ? SoloVecStr(goal) : "no movement goal")
 		HC.goal = Vector(3388.4, 3575.4, -64.0)
 		SoloBotCommandMovePing({ pos = HC.goal, isFloor = true }, HC.goal)
+		// Keep the reported ping origin, then let the bot past the human at the inner doorway.
+		Solo.human.SetOrigin(Vector(3442.0, 3777.7, -62))
+		Solo.human.SetVelocity(Vector(0, 0, 0))
 		HC.until = t + 15.0
 		HC.stage = 5
 		break

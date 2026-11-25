@@ -113,6 +113,13 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 		minx = top.x - r, maxx = top.x + r, miny = top.y - s, maxy = top.y + s, zmin = top.z - zr, zmax = top.z + zr, ent = e }
 }
 
+// At yaw zero the engine's GetLeftVector is -Y, while BSP model space uses +Y.
+// Enable the corrected basis per model where a mirrored brush obstructs the route.
+::SoloBrushModelY <- function(e, data) {
+	local y = e.GetLeftVector()
+	return "bspYAxis" in data ? y * -1 : y
+}
+
 // Real top faces of a brush entity (from the BSP data), in world space. null = no data for this model.
 ::SoloBrushFaces <- function(e) {
 	local model = e.GetModelName()
@@ -120,9 +127,10 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	local o = e.GetOrigin(), a = e.GetAngles()
 	local key = format("%.1f %.1f %.1f %.2f %.2f %.2f", o.x, o.y, o.z, a.x, a.y, a.z)
 	if (e in SoloEntFloor.cache && SoloEntFloor.cache[e].key == key) return SoloEntFloor.cache[e].faces
-	local f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector()
+	local data = SoloBrushFloorData[model]
+	local f = e.GetForwardVector(), l = SoloBrushModelY(e, data), u = e.GetUpVector()
 	local out = []
-	foreach (fd in SoloBrushFloorData[model].floors) {
+	foreach (fd in data.floors) {
 		local n = f * fd[0] + l * fd[1] + u * fd[2]
 		if (n.z < 0.7) continue
 		local v = fd[3], pts = []
@@ -147,7 +155,7 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 
 ::SoloEntSolidRec <- function(e) {
 	local d = SoloBrushFloorData[e.GetModelName()]
-	local o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector()
+	local o = e.GetOrigin(), f = e.GetForwardVector(), l = SoloBrushModelY(e, d), u = e.GetUpVector()
 	local minx = 999999.0, maxx = -999999.0, miny = 999999.0, maxy = -999999.0, minz = 999999.0, maxz = -999999.0
 	foreach (cx in [d.lo.x, d.hi.x]) foreach (cy in [d.lo.y, d.hi.y]) foreach (cz in [d.lo.z, d.hi.z]) {
 		local p = o + f * cx + l * cy + u * cz
