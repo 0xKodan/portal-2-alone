@@ -253,7 +253,7 @@
 	if (m.fp == "in") {
 		if (loc != null && loc.d < SOLO_FUNNEL_R - 6) {
 			m.fp = "ride"; SoloLog("funnel: in at along " + loc.along)
-			if (w.a1 == null) { SoloBotMoveDone(true, "봇: 유도 터널 탑승"); return }
+			if (w.a1 == null) { SoloBotFinishFunnelRide(m, "봇: 유도 터널 탑승"); return }
 			return
 		}
 		if (t - m.fpT > 8.0) { SoloBotMoveDone(false, "봇이 유도 터널에 못 들어감"); return }
@@ -335,7 +335,7 @@
 		if (lx != null && lx.d < SOLO_FUNNEL_R - 6) {
 			m.fpW = x; m.fp = "ride"; if ("fpA" in m) delete m.fpA
 			SoloLog("funnel: changed - riding on at along " + lx.along)
-			if (x.a1 == null) SoloBotMoveDone(true, "봇: 유도 터널 갈아탐")
+			if (x.a1 == null) SoloBotFinishFunnelRide(m, "봇: 유도 터널 갈아탐")
 			return
 		}
 		if (t - m.fpT > 5.0) { SoloBotMoveDone(false, "봇: 다른 유도 터널로 못 갈아탐"); return }
@@ -377,18 +377,20 @@
 	}
 }
 
-// riding one funnel and the other one pinged: push across into it now and ride it (the point on its axis nearest to us,
-// toward the pinged spot)
-::SoloBotFunnelCross <- function(inf, chain, seg, toward) {
-	local c = Solo.bot.GetOrigin() + Vector(0, 0, 36), best = null, bd = 999999.0
-	foreach (sg in [seg]) {
-		local q = SoloDot(c - sg.s, sg.f)
-		if (q < 16) q = 16.0
-		if (q > sg.len - 16) q = sg.len - 16
-		local T = sg.s + sg.f * q, d = (T - c).Length()
-		if (d < bd) { bd = d; best = T }
-	}
-	if (best == null) return
+// Finish the approach without modifying the velocity supplied by the beam.
+::SoloBotFinishFunnelRide <- function(move, message) {
+	SoloBot.move = null
+	SoloHud(message, 1.2)
+	if (move != null && move.onDone != null) move.onDone(true)
+}
+
+// Cross into the other beam at its nearest point, then let it carry the bot.
+::SoloBotFunnelCross <- function(inf, chain, seg) {
+	local c = Solo.bot.GetOrigin() + Vector(0, 0, 36)
+	local q = SoloDot(c - seg.s, seg.f)
+	if (q < 16) q = 16.0
+	if (q > seg.len - 16) q = seg.len - 16
+	local best = seg.s + seg.f * q
 	SoloLog("funnel: change into the pinged funnel toward " + SoloVecStr(best))
 	SoloHud("봇: 다른 유도 터널로 갈아탐", 1.0)
 	SoloPathCancel()

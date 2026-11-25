@@ -47,6 +47,12 @@
 		local entered = inf != null && (inf.seg.s - Vector(-128, -1054.4, 262.8)).Length() < 8
 		SoloTest(entered, "funnel_polarity_boards_redirected_beam", SoloVecStr(pos))
 		SoloTest(FPE.cube != null && FPE.cube.IsValid() && SoloHolding(FPE.cube), "funnel_polarity_keeps_cube", "" + FPE.cube)
+		if (entered) {
+			local vel = Solo.bot.GetVelocity()
+			SoloOnRadial(-1, "signify funnel_ride -1 0.00 580.30 -1032.98 212.10 0.00 0.39 -0.92")
+			local idle = SoloBot.move == null && SoloPath.search == null && SoloBot.pending == null
+			SoloTest(idle && (Solo.bot.GetVelocity() - vel).Length() < 0.01, "funnel_polarity_repeat_ride_keeps_flow", SoloVecStr(pos))
+		}
 		if (!entered) SoloServerCmd("jpeg funnel_polarity_entry 90")
 		SoloServerCmdDelayed("quit", 0.6)
 		FPE.stage = 100

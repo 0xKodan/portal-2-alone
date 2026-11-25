@@ -186,7 +186,14 @@
 			// already riding another one: change into the pinged one straight away (funnel.nut)
 			// (another beam - also another part of the same chain, the beam on the far side of a portal: mp_coop_tbeam_polarity2)
 			local inf = SoloFunnelInside(Solo.bot)
-			if (inf != null && inf.seg.ent != ::SoloPingFunnelSeg.ent) { SoloBotFunnelCross(inf, fch, ::SoloPingFunnelSeg, sig.pos); break }
+			if (sig.cmd == "funnel_ride" && inf != null && inf.chain[0].ent == fch[0].ent) {
+				SoloPathCancel()
+				SoloBot.pending = null
+				SoloBot.doorWait = null
+				SoloBotFinishFunnelRide(null, "봇: 이미 유도 터널에 탑승 중")
+				break
+			}
+			if (inf != null && inf.seg.ent != ::SoloPingFunnelSeg.ent) { SoloBotFunnelCross(inf, fch, ::SoloPingFunnelSeg); break }
 			SoloBotRideFunnel(fch)
 			break
 		}
