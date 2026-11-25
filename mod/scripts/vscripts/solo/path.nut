@@ -17,6 +17,7 @@
 ::SoloClockFn <- ("clock" in getroottable()) ? getroottable()["clock"] : null
 ::SOLO_PATH_SLICE <- 0.003
 ::SoloPathMapHazards <- null
+::SoloPathMapObstacles <- null
 
 ::SoloPath <- {
 	search = null     // active search state
@@ -123,6 +124,7 @@
 				mins = Vector(x[0], -3418, -608), maxs = Vector(x[1], -3194, 160) })
 		}
 	}
+	if (::SoloPathMapObstacles != null) ::SoloPathMapObstacles(boxes)
 	foreach (b in boxes) {
 		// world bounds of the oriented box, for the grid and a cheap first test
 		local lo = Vector(999999, 999999, 999999), hi = Vector(-999999, -999999, -999999)
