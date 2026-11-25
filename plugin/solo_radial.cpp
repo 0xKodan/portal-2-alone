@@ -437,7 +437,7 @@ static_assert(offsetof(SoloRay, isRay) == 0x44, "Ray_t layout");
 class SoloSkipFilter {   // ITraceFilter: ShouldHitEntity(IHandleEntity*, int mask), GetTraceType()
 public:
     virtual bool ShouldHitEntity(void* ent, int) {
-        if (ent == skip) return false;
+        if (ent == skip || ent == partner) return false;
         for (int i = 0; i < bridgeCount; ++i) if (ent == bridges[i]) return false;
         return true;
     }
@@ -450,6 +450,7 @@ public:
     }
 
     void* skip = nullptr;
+    void* partner = nullptr;
     bool worldOnly = false;
 private:
     void* bridges[16];
@@ -466,6 +467,9 @@ static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int 
     ray.isSwept = (ray.delta[0] != 0 || ray.delta[1] != 0 || ray.delta[2] != 0);
     SoloSkipFilter filter;
     if (g_edictBase && skipIdx > 0 && skipIdx < 2048) filter.skip = EdictEnt(g_edictBase + skipIdx * g_edictSize);
+    if (g_edictBase && portalShot && (skipIdx == 1 || skipIdx == 2)) {
+        filter.partner = EdictEnt(g_edictBase + (3 - skipIdx) * g_edictSize);
+    }
     alignas(16) char tr[256] = {};
     __try {
         typedef void(__thiscall * TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
