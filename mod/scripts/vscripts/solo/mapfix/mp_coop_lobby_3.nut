@@ -36,6 +36,27 @@ if ("*126" in SoloBrushFloorData) SoloBrushFloorData["*126"].bspYAxis <- true
 }
 Solo.tickFns.append(SoloPaintHallTick)
 
+// The proximity trigger reaches y=3840, on the catwalk side of the door at y=3787.
+// A bot entering it can open the door normally. Route there before looking for a path inside.
+::SoloMapDoorApproach = function(from, dest) {
+	local h = SoloPaintHall
+	if (!h.active || from.x < 3328.0 || from.x > h.maxX + 96.0 || from.y < 3840.0 || from.y > h.y + 56.0 || fabs(from.z - h.z) > 24.0) return null
+	if (dest.x < 3200.0 || dest.x > 3616.0 || dest.y < 3000.0 || dest.y > 3772.0 || fabs(dest.z - h.z) > 24.0) return null
+	local door = Entities.FindByName(null, "track5-door_paint-security_3_door_left")
+	if (door == null) return null
+	// The map can open the two panels before the script hooks OnOpen. Read their vertical travel
+	// so the first command through an already open door doesn't wait for an event that already fired.
+	local lower = Entities.FindByName(null, "track5-door_paint-security_3_door_right")
+	if (lower != null && door.GetOrigin().z > 40.0 && lower.GetOrigin().z < -56.0) {
+		SoloDoorsScan()
+		SoloDoorState(door)
+		SoloDoorState(lower)
+	}
+	if (door in SoloDoors && SoloDoors[door]) return null
+	local pos = SoloFindFloor(3408.0, 3820.0, h.z + 24.0, h.z - 16.0)
+	return pos != null ? { door = door, pos = pos } : null
+}
+
 ::SoloPathMapObstacles = function(boxes) {
 	local h = SoloPaintHall
 	if (!h.active) return
