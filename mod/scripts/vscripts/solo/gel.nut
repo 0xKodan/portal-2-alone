@@ -3,9 +3,13 @@
 ::SOLO_GEL_SPEED <- 485.0 // bounce_paint_min_speed defaults to 500; leave a margin for the hull and tick timing
 ::SoloGelBatchId <- 0
 
+::SoloGelAvailable <- function() {
+	return GetMapName().find("mp_coop_paint_") == 0 ||
+		Entities.FindByClassname(null, "info_paint_sprayer") != null
+}
+
 ::SoloGelSearchInit <- function(s) {
-	if (GetMapName().find("mp_coop_paint_") != 0 &&
-		Entities.FindByClassname(null, "info_paint_sprayer") == null) return
+	if (!SoloGelAvailable()) return
 	s.gel <- { queue = [], pending = [], nodes = [], id = 0, sent = 0.0, direction = 0, runway = null }
 }
 
@@ -46,6 +50,14 @@
 ::SoloGelProbeDone <- function(id, mask) {
 	local m = SoloBot.move
 	if (m != null && ("gelProbe" in m) && m.gelProbe.id == id) m.gelProbe.paint = mask
+	if (m != null && ("speedRun" in m)) {
+		local r = m.speedRun
+		if (r.id == id && r.pending.len() > 0) {
+			r.samples = r.pending
+			r.paint = mask
+			r.pending = []
+		}
+	}
 	local s = SoloPath.search
 	if (s == null || !("gel" in s) || id != s.gel.id) return
 	local g = s.gel

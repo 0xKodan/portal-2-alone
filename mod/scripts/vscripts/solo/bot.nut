@@ -261,7 +261,7 @@
 	// path[0] is the start cell; skip it if we're already there
 	local k = (path.len() > 1 && SoloFlat(path[0].pos - o).Length() < SOLO_CELL) ? 1 : 0
 	SoloBot.move = { path = path, k = k, goal = goal, t0 = t, wpT0 = t, lastOrg = o, lastCheckT = t, lastCheckPos = o,
-		jumped = false, stuckChecks = 0, replans = 0, onDone = onDone, target = goal }
+		jumped = false, stuckChecks = 0, replans = 0, onDone = onDone, target = goal, useGel = SoloGelAvailable() }
 }
 
 // Floor point under the bot
@@ -413,7 +413,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 }
 
 // Walk into a portal (entity). Path to the floor in front of it, then push through it.
-::SoloBotEnterPortal <- function(portal) {
+::SoloBotEnterPortal <- function(portal, onPassed = null) {
+	SoloFling.s = null
 	local n = portal.GetForwardVector(), o = portal.GetOrigin()
 	local entry = null
 	if (fabs(n.z) < 0.5) {
@@ -433,9 +434,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			entry = null
 		}
 	}
-	if (entry == null) { SoloHud("봇이 들어갈 수 없는 포탈 (천장 등)", 1.5); return }
-	SoloBotGoToThen(entry, [{ pos = o, type = "portal", portal = portal }], function(ok) {
+	if (entry == null) {
+		SoloHud("봇이 들어갈 수 없는 포탈 (천장 등)", 1.5)
+		if (onPassed != null) onPassed(false)
+		return
+	}
+	SoloBotGoToThen(entry, [{ pos = o, type = "portal", portal = portal }], function(ok) : (onPassed) {
 		SoloHud(ok ? "봇: 포탈 통과" : "봇: 포탈 진입 실패", 1.2)
+		if (onPassed != null) onPassed(ok)
 	})
 }
 
@@ -546,7 +552,15 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		// came out falling (a floor portal under a ceiling portal = an infinite fall): drop straight down - the
 		// walking speed it went in with would carry it a bit sideways on every pass until it fell out of the loop
 		local nv = bot.GetVelocity()
-		if (nv.z < -50) bot.SetVelocity(Vector(0, 0, nv.z))
+		local boosted = j < m.path.len() && ("speedRun" in m) && m.speedRun.speed > SOLO_WALK_SPEED + 40 &&
+			(m.path[j].portal.IsValid() && fabs(m.path[j].portal.GetForwardVector().z) < 0.5)
+		if (boosted) {
+			SoloLog("propulsion: through portal with v " + SoloVecStr(nv))
+			SoloPropulsionAfterPortal(m, t, nv)
+		} else {
+			if ("speedRun" in m) delete m.speedRun
+			if (nv.z < -50) bot.SetVelocity(Vector(0, 0, nv.z))
+		}
 		m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t
 		if (j >= m.path.len()) { m.viaPortal <- true; SoloBotMoveDone(m.onDone == null, m.onDone == null ? "봇: 포탈로 다른 곳에 나옴" : ""); return }
 		m.k = j + 1
@@ -558,20 +572,36 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (wp.type == "portal") {
 		m.lastOrg = o
 		if (t - m.wpT0 > 6.0) { SoloBotMoveDone(false, "봇이 포탈에 못 들어감"); return }
+		if (!wp.portal.IsValid() || ((wp.portal in SoloPortal.info) && !SoloPortalOpen(wp.portal))) {
+			SoloBotMoveDone(false, "봇: 포탈이 닫힘"); return
+		}
 		local po = wp.portal.GetOrigin(), pn = wp.portal.GetForwardVector()
-		local aim = fabs(pn.z) < 0.5 ? po - pn * 48 : po   // walk past the plane of a wall portal
-		local want = SoloNorm(SoloFlat(aim - o)) * SOLO_WALK_SPEED
+		local wall = fabs(pn.z) < 0.5
+		local aim = wall ? po - pn * 48 : po   // walk past the plane of a wall portal
+		local dir = SoloNorm(SoloFlat(aim - o))
+		local gap = wall ? SoloDot(SoloFlat(o - po), SoloNorm(SoloFlat(pn))) : 0.0
+		local speed = wall ? SoloPropulsionMoveSpeed(t, m, o, v, dir, gap, SOLO_WALK_SPEED, false) : SOLO_WALK_SPEED
+		local want = dir * speed
 		// raised wall portal: its bottom edge (centre - SOLO_PORTAL_HALF_H) above a step -> jump in. The jump is
 		// sized to clear the edge with margin and started early enough to reach that height at the wall.
-		if (fabs(pn.z) < 0.5 && SoloOnGround(bot)) {
+		if (wall && SoloOnGround(bot) && (!("pjT" in m) || t - m.pjT > 0.8)) {
 			local need = po.z - SOLO_PORTAL_HALF_H - o.z
+			if (speed > SOLO_WALK_SPEED + 40 && gap < speed * 0.15 + 16 && need < 20 && po.z - o.z >= 20) {
+				local rise = po.z - o.z - 36.0
+				if (rise < 8.0) rise = 8.0
+				local vz = rise / 0.15 + SOLO_GRAVITY * 0.075
+				if (vz > SOLO_JUMP_SPEED) vz = SOLO_JUMP_SPEED
+				m.pjT <- t
+				SoloLog(format("propulsion: portal jump at speed %.0f (gap %.0f)", speed, gap))
+				bot.SetVelocity(Vector(want.x, want.y, vz))
+				return
+			}
 			if (need > SOLO_STEP_UP) {
 				local h = need + 14.0
 				if (h > 120.0) h = 120.0
 				local vz = sqrt(2.0 * SOLO_GRAVITY * h)
-				local reach = SOLO_WALK_SPEED * (vz / SOLO_GRAVITY) * 0.8 + 16.0   // flat distance covered rising
-				local gap = SoloDot(SoloFlat(o - po), SoloNorm(SoloFlat(pn)))       // distance in front of the wall
-				if (gap < reach && (!("pjT" in m) || t - m.pjT > 0.8)) {
+				local reach = speed * (vz / SOLO_GRAVITY) * 0.8 + 16.0   // flat distance covered rising
+				if (gap < reach) {
 					m.pjT <- t
 					SoloLog(format("portal jump: edge %.0f above feet, vz %.0f, gap %.0f", need, vz, gap))
 					bot.SetVelocity(Vector(want.x, want.y, vz))
@@ -701,7 +731,18 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (("plate" in wp) && !SoloOnGround(bot) && v.z > 150) { SoloBotMoveDone(true, "봇: 발사대로 날아감"); return }
 	if ("plate" in wp) dist = dist > 60 ? dist : 60.0   // no slowing down on the plate: walk on over it
 	local speed = (last && dist < 48) ? SOLO_WALK_SPEED * (0.35 + 0.65 * dist / 48) : SOLO_WALK_SPEED
-	local want = SoloNorm(d) * speed
+	local dir = SoloNorm(d)
+	if (wp.type == "walk" && !("plate" in wp) && m.useGel) {
+		local brake = true
+		if (!last) {
+			local next = m.path[m.k + 1]
+			if (next.type == "walk") brake = SoloDot(dir, SoloNorm(SoloFlat(next.pos - wp.pos))) < 0.95
+			else if (next.type == "portal" && next.portal.IsValid() && fabs(next.portal.GetForwardVector().z) < 0.5)
+				brake = SoloDot(dir, next.portal.GetForwardVector()) > -0.95
+		}
+		speed = SoloPropulsionMoveSpeed(t, m, o, v, dir, dist, speed, brake)
+	}
+	local want = dir * speed
 	if (SoloOnGround(bot)) {
 		if (dist > 24) want = SoloWallNudge(o, want)
 		bot.SetVelocity(Vector(want.x, want.y, v.z))

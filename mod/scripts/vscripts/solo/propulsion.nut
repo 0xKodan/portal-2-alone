@@ -3,10 +3,68 @@
 ::SOLO_PROPULSION_MAX <- 800.0
 ::SOLO_PROPULSION_ACCEL <- 500.0
 ::SOLO_PROPULSION_RAMP_ACCEL <- 1000.0
+::SOLO_PROPULSION_BRAKE <- 1000.0
 
 ::SoloPropulsionFloor <- function(pos, z) {
 	local tr = SoloTrace(Vector(pos.x, pos.y, z + 26), Vector(pos.x, pos.y, z - 26), SoloIgnore())
 	return tr.hit && tr.frac > 0.001 ? tr.pos : null
+}
+
+// Use the same live paint samples for straight walking segments and wall-portal approaches.
+::SoloPropulsionMoveSpeed <- function(t, m, o, v, dir, distance, base, brake) {
+	if (!m.useGel || dir.Length() < 0.5) return base
+	local onGround = SoloOnGround(Solo.bot) && fabs(v.z) < 30
+	local forward = SoloDot(SoloFlat(v), dir)
+	if (!("speedRun" in m)) m.speedRun <- {
+		id = 0, sent = t - 1.0, pending = [], samples = [], paint = 0, last = t, pos = o,
+		speed = forward > base ? forward : base, carryUntil = forward > SOLO_WALK_SPEED + 40 ? t + 0.25 : 0.0
+	}
+	local r = m.speedRun
+	local dt = t - r.last
+	if (dt > 0.04) dt = 0.04
+	local moved = SoloDot(SoloFlat(o - r.pos), dir)
+	r.last = t; r.pos = o
+	if (r.pending.len() > 0 && t - r.sent > 0.3) r.pending = []
+	local painted = false, nearest = 32.0
+	foreach (i, sample in r.samples) {
+		local d = (sample.pos - o).Length()
+		if (d >= nearest) continue
+		nearest = d
+		painted = (r.paint & (2 << (i * 2))) != 0
+	}
+	if (onGround && distance > 20 && t - r.sent > 0.09 && r.pending.len() == 0) {
+		local points = []
+		foreach (ahead in [0.0, 24.0, 48.0, 72.0]) {
+			if (ahead > distance - 4) break
+			local f = SoloPropulsionFloor(o + dir * ahead, o.z)
+			if (f == null || fabs(f.z - o.z) > SOLO_STEP_UP) break
+			points.append({ pos = f })
+		}
+		if (points.len() > 0) SoloGelSend(r, t, points)
+	}
+	if (forward < r.speed * 0.65 && t >= r.carryUntil) r.speed = forward > base ? forward : base
+	local speed = r.speed
+	if (onGround && painted && moved > 0.5) speed += SOLO_PROPULSION_ACCEL * dt
+	else if (onGround && t >= r.carryUntil) speed -= SOLO_PROPULSION_BRAKE * dt
+	if (speed > SOLO_PROPULSION_MAX) speed = SOLO_PROPULSION_MAX
+	if (brake) {
+		local room = distance > 20 ? distance - 20 : 0.0
+		local cap = sqrt(base * base + 2.0 * SOLO_PROPULSION_BRAKE * room)
+		if (speed > cap) speed = cap
+	}
+	r.speed = speed > base ? speed : base
+	return r.speed
+}
+
+::SoloPropulsionAfterPortal <- function(m, t, v) {
+	if (!("speedRun" in m)) return
+	delete m.speedRun
+	if (SoloFlat(v).Length() <= SOLO_WALK_SPEED + 40) return
+	local o = Solo.bot.GetOrigin()
+	m.speedRun <- {
+		id = 0, sent = t - 1.0, pending = [], samples = [], paint = 0, last = t, pos = o,
+		speed = SoloFlat(v).Length(), carryUntil = t + 0.25
+	}
 }
 
 ::SoloPropulsionRunway <- function(s, cur, dir) {

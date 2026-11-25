@@ -211,6 +211,7 @@
 			local c = e.GetCenter(), top = e.GetOrigin().z + e.GetBoundingMaxs().z
 			local f = SoloFindFloor(c.x, c.y, top + 48, e.GetOrigin().z + e.GetBoundingMins().z - 48)
 			if (f == null) f = Vector(c.x, c.y, top)
+			if ("SoloMapFloorButtonMove" in getroottable() && SoloMapFloorButtonMove(e, f)) break
 			SoloLog("move ping on " + e + " -> stand on it at " + SoloVecStr(f))
 			SoloBotCommandMove(f, null)
 			SoloHud("봇: 위에 올라가기", 1.0)
@@ -222,6 +223,7 @@
 		if (fbtn != null) {
 			local o = fbtn.GetOrigin(), f = SoloFindFloor(o.x, o.y, o.z + 40, o.z - 40)
 			SoloLog("move ping on floor button " + fbtn + " -> stand on its centre")
+			if ("SoloMapFloorButtonMove" in getroottable() && SoloMapFloorButtonMove(fbtn, f ? f : o)) break
 			SoloBotCommandMove(f ? f : o, null)
 			SoloHud("봇: 버튼 위에 서기", 1.0)
 			break
