@@ -20,7 +20,7 @@
 	mp_coop_catapult_2 = 0, mp_coop_turret_walls = 0, mp_coop_turret_ball = 0, mp_coop_wall_5 = 0
 	// course 4 (designer, 2026-11-24)
 	mp_coop_tbeam_redirect = 0, mp_coop_tbeam_drill = 0, mp_coop_tbeam_catch_grind_1 = 0, mp_coop_tbeam_laser_1 = 0,
-	mp_coop_tbeam_polarity2 = 0, mp_coop_tbeam_polarity3 = 1, mp_coop_tbeam_maze = 0, mp_coop_tbeam_end = 0   // (4:5 mp_coop_tbeam_polarity: not checked since the funnel leap fix)
+	mp_coop_tbeam_polarity = 0, mp_coop_tbeam_polarity2 = 0, mp_coop_tbeam_polarity3 = 1, mp_coop_tbeam_maze = 0, mp_coop_tbeam_end = 0
 }
 // optional per-map overrides: map = [silver, bronze]
 ::SOLO_MEDAL_LIMITS <- {}
