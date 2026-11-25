@@ -756,7 +756,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 
 	// look where we're going (cosmetic + so the bot's view isn't stale), unless aiming
-	if (SoloBot.act == null && t - SoloBot.lastFaceT > 0.3) {
+	if (SoloBot.act == null && !("keepFacing" in m) && t - SoloBot.lastFaceT > 0.3) {
 		SoloBot.lastFaceT = t
 		local a = SoloVecAng(d)
 		SoloBotCmd(format("setang 0 %.2f 0", a[1]))
