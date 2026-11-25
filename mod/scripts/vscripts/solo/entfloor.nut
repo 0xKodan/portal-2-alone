@@ -32,6 +32,8 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 // (one sloped the wrong way) - the stairs looked like a wall and the bot stopped at the bottom.
 ::SOLO_ENTFLOOR_SKIP <- {
 	mp_coop_tbeam_maze = ["collision_stairs", "robo_rampa_01_panel"]
+	// Use the continuous move_stairs collision ramp instead of the separate animated panels.
+	mp_coop_tbeam_laser_1 = ["robo_rampa_01_panel"]
 }
 ::SoloEntFloorScan <- function() {
 	local out = [], map = GetMapName(), skip = map in SOLO_ENTFLOOR_SKIP ? SOLO_ENTFLOOR_SKIP[map] : []
