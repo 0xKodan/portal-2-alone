@@ -15,7 +15,7 @@
 ::SOLO_STACK_NAMES <- {
 	move_here = "이동", funnel_walk = "이동", funnel_ride = "터널 타기", portal_place_floor = "포탈 2 쏘기", portal_place_wall = "포탈 1 쏘기",
 	portal_enter = "포탈 들어가기", portal_exit = "포탈로 뛰어들기", box_pickup = "큐브 집기",
-	box_putdown = "큐브 내려놓기", look = "보기", countdown = "3초 대기"
+	box_putdown = "큐브 내려놓기", look = "보기", countdown = "3초 대기", catapult_ride = "발사대 타기"
 }
 ::SoloStackName <- function(sig) {
 	if (SoloSigPullsLever(sig)) return "레버 당기기"
@@ -150,7 +150,7 @@ Solo.tickFns.append(SoloStackTick)
 	if (SoloSigPullsLever(sig)) return 9   // (the lever, tools/stackhud.py)
 	if (c.find("button") == 0) return 0
 	local m = { move_here = 1, funnel_walk = 1, funnel_ride = 1, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,
-		box_pickup = 6, box_putdown = 7, look = 8, countdown = 10 }
+		box_pickup = 6, box_putdown = 7, look = 8, countdown = 10, catapult_ride = 5 }
 	return c in m ? m[c] : 8
 }
 ::SoloStackHudOK <- null   // null untried, true plugin box, false text fallback
