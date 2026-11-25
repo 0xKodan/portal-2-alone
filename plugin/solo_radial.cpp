@@ -391,6 +391,8 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
 // surface.name 60, surface.flags 66.
 //   solo_shottrace <skip entity> sx sy sz ex ey ez [mask] -> script SoloShotTraceDone(ok, frac, x, y, z, nx, ny, nz, contents, flags, "surface")
 static void* g_enginetrace = nullptr;
+static void* g_modelInfo = nullptr;
+static void* g_memAlloc = nullptr;
 struct alignas(16) SoloRay {
     float start[4]; float delta[4]; float startOffset[4]; float extents[4];
     const void* worldAxisTransform; bool isRay; bool isSwept; char pad[10];
@@ -399,8 +401,9 @@ static_assert(offsetof(SoloRay, isRay) == 0x44, "Ray_t layout");
 class SoloSkipFilter {   // ITraceFilter: ShouldHitEntity(IHandleEntity*, int mask), GetTraceType()
 public:
     virtual bool ShouldHitEntity(void* ent, int) { return ent != skip; }
-    virtual int GetTraceType() { return 0; }   // TRACE_EVERYTHING
+    virtual int GetTraceType() { return worldOnly ? 1 : 0; }
     void* skip = nullptr;
+    bool worldOnly = false;
 };
 // Portal 2's MASK_SHOT_PORTAL: CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_MOVEABLE | CONTENTS_MONSTER (grates - railings,
 // fences - are not in it)
@@ -430,6 +433,72 @@ static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int 
     _snprintf_s(out, outLen, _TRUNCATE, "%.4f, %.1f, %.1f, %.1f, %.3f, %.3f, %.3f, %d, %d, \"%s\"",
                 frac, endpos[0], endpos[1], endpos[2], normal[0], normal[1], normal[2], contents, (int)flags, sname);
     return true;
+}
+
+// IVEngineServer slots 129/131: HasPaintmap and SphereTracePaintSurface.
+// The probe uses the world brush model and reads paint power IDs from a CUtlVector<unsigned char>.
+struct PaintPowers {
+    unsigned char* data;
+    int allocated, growSize, size;
+    unsigned char* elements;
+};
+static_assert(offsetof(PaintPowers, size) == 12, "CUtlVector layout");
+
+static unsigned int GelOnWorldFloor(const void* world, const float* pos, PaintPowers& powers) {
+    SoloRay ray = {};
+    ray.start[0] = pos[0];
+    ray.start[1] = pos[1];
+    ray.start[2] = pos[2] + 5.0f;
+    ray.delta[2] = -10.0f;
+    ray.isRay = ray.isSwept = true;
+    SoloSkipFilter filter;
+    filter.worldOnly = true;
+    alignas(16) char trace[256] = {};
+    using TraceRayFn = void(__thiscall*)(void*, const SoloRay&, unsigned int, void*, void*);
+    auto traceRay = reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5]);
+    traceRay(g_enginetrace, ray, 0x1, &filter, trace); // CONTENTS_SOLID
+    const float* normal = reinterpret_cast<const float*>(trace + 24);
+    const float* floor = reinterpret_cast<const float*>(trace + 12);
+    if (trace[55] || normal[2] < 0.4f || floor[2] < pos[2] - 2.0f || floor[2] > pos[2] + 2.0f) return 0;
+
+    // The paint trace compares surface normals with a 0.9 dot threshold. World up misses the stock ramps.
+    using TracePaintFn = void(__thiscall*)(void*, const void*, const float*, const float*, float, PaintPowers*);
+    auto tracePaint = reinterpret_cast<TracePaintFn>((*reinterpret_cast<void***>(g_engine))[131]);
+    powers.size = 0;
+    tracePaint(g_engine, world, floor, normal, 8.0f, &powers);
+    unsigned int gel = 0;
+    for (int i = 0; i < powers.size; ++i) {
+        if (powers.data[i] == 0) gel |= 1; // BOUNCE_POWER
+        if (powers.data[i] == 2) gel |= 2; // SPEED_POWER
+    }
+    return gel;
+}
+
+// solo_gel_probe <batch> x y z [...] -> two bits per point, for bounce and speed paint.
+static unsigned int ProbeGel(const CCommand& args, int count) {
+    if (!g_modelInfo || !g_engine || !g_memAlloc || !g_enginetrace) return 0;
+    PaintPowers powers = {};
+    unsigned int mask = 0;
+    __try {
+        using HasPaintmapFn = bool(__thiscall*)(void*);
+        auto hasPaintmap = reinterpret_cast<HasPaintmapFn>((*reinterpret_cast<void***>(g_engine))[129]);
+        if (!hasPaintmap(g_engine)) return 0;
+        using GetModelFn = const void*(__thiscall*)(void*, int);
+        auto getModel = reinterpret_cast<GetModelFn>((*reinterpret_cast<void***>(g_modelInfo))[1]);
+        const void* world = getModel(g_modelInfo, 1);
+        if (!world) return 0;
+        for (int i = 0; i < count; ++i) {
+            const float pos[] = { (float)atof(args.argv[2 + i * 3]), (float)atof(args.argv[3 + i * 3]), (float)atof(args.argv[4 + i * 3]) };
+            if (!_finite(pos[0]) || !_finite(pos[1]) || !_finite(pos[2])) continue;
+            mask |= GelOnWorldFloor(world, pos, powers) << (i * 2);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("gel probe: fault"); mask = 0; }
+    if (powers.data) {
+        using FreeFn = void(__thiscall*)(void*, void*);
+        auto freeMemory = reinterpret_cast<FreeFn>((*reinterpret_cast<void***>(g_memAlloc))[5]);
+        freeMemory(g_memAlloc, powers.data);
+    }
+    return mask;
 }
 
 // ---- swap counter on the game's own challenge-mode HUD (CHUDChallengeStats: lower right, black 0 0 0 180 box) ----
@@ -1069,9 +1138,14 @@ public:
     virtual bool Load(CreateInterfaceFn interfaceFactory, CreateInterfaceFn gameServerFactory) {
         if (m_loaded) return false;   // already loaded at startup (addons/solo_radial.vdf): a second plugin_load is refused
         HMODULE t0 = GetModuleHandleA("tier0.dll");
-        if (t0) g_Msg = (MsgFn)GetProcAddress(t0, "Msg");
+        if (t0) {
+            g_Msg = (MsgFn)GetProcAddress(t0, "Msg");
+            auto memAlloc = reinterpret_cast<void**>(GetProcAddress(t0, "g_pMemAlloc"));
+            g_memAlloc = memAlloc ? *memAlloc : nullptr;
+        }
         g_engine = interfaceFactory ? interfaceFactory("VEngineServer022", nullptr) : nullptr;
         g_enginetrace = interfaceFactory ? interfaceFactory("EngineTraceServer004", nullptr) : nullptr;
+        g_modelInfo = interfaceFactory ? interfaceFactory("VModelInfoServer002", nullptr) : nullptr;
         g_enginevgui = interfaceFactory ? interfaceFactory("VEngineVGui001", nullptr) : nullptr;
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
         ServerCommand("echo [SOLO-PLUGIN] servercommand ok\n");
@@ -1161,6 +1235,14 @@ public:
         }
         // solo_always <ent>: send this entity to the client wherever the players are (FL_EDICT_ALWAYS) - the moved
         // result sign otherwise drops out at some distances (its leaf is not in the viewer's PVS)
+        if (_stricmp(args.argv[0], "solo_gel_probe") == 0 && args.argc >= 5 && args.argc <= 38 && (args.argc - 2) % 3 == 0) {
+            unsigned int mask = ProbeGel(args, (args.argc - 2) / 3);
+            char line[128];
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloGelProbeDone\" in getroottable()) SoloGelProbeDone(%d, %u)\n",
+                        atoi(args.argv[1]), mask);
+            ServerCommand(line);
+            return PLUGIN_STOP;
+        }
         if (_stricmp(args.argv[0], "solo_shottrace") == 0 && args.argc >= 8) {
             float a[3] = { (float)atof(args.argv[2]), (float)atof(args.argv[3]), (float)atof(args.argv[4]) };
             float b[3] = { (float)atof(args.argv[5]), (float)atof(args.argv[6]), (float)atof(args.argv[7]) };

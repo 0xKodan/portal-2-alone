@@ -1,0 +1,176 @@
+// Propulsion paint accelerates more strongly uphill. Slot 2 is driven by velocity, so apply the
+// stock paint acceleration along the sampled runway and convert the takeoff speed along its slope.
+::SOLO_PROPULSION_MAX <- 800.0
+::SOLO_PROPULSION_ACCEL <- 500.0
+::SOLO_PROPULSION_RAMP_ACCEL <- 1000.0
+
+::SoloPropulsionFloor <- function(pos, z) {
+	local tr = SoloTrace(Vector(pos.x, pos.y, z + 26), Vector(pos.x, pos.y, z - 26), SoloIgnore())
+	return tr.hit && tr.frac > 0.001 ? tr.pos : null
+}
+
+::SoloPropulsionRunway <- function(s, cur, dir) {
+	local from = cur.pos, last = from, distance = 0.0
+	for (; distance < 576; distance += 24) {
+		local f = SoloPropulsionFloor(from + dir * (distance + 24), last.z)
+		if (f == null) break
+		if (fabs(f.z - last.z) > SOLO_STEP_UP || SoloInHazard(f) ||
+			!SoloClearBetween(last, f, f.z - last.z) || SoloPathCrossesFunnel(s, last, f)) return null
+		last = f
+	}
+	if (distance < 72 || distance >= 576) return null
+
+	// Refine the lip, then start the launch a few units back so the bot still has ground contact.
+	local lo = distance, hi = distance + 24.0
+	for (local i = 0; i < 5; i++) {
+		local mid = (lo + hi) * 0.5
+		if (SoloPropulsionFloor(from + dir * mid, last.z) != null) lo = mid
+		else hi = mid
+	}
+	local length = lo - 8.0
+	local lip = SoloPropulsionFloor(from + dir * length, last.z)
+	if (lip == null) return null
+	local back = SoloPropulsionFloor(from + dir * (length - 32.0), lip.z)
+	if (back == null) return null
+	local slope = (lip.z - back.z) / 32.0
+	if (slope < 0.16) slope = 0.0
+
+	// Sample the whole approach, including the incline. An isolated gel spot can't provide a runway.
+	local samples = [], n = ceil(length / 32.0).tointeger()
+	if (n > SOLO_GEL_BATCH) n = SOLO_GEL_BATCH
+	local step = length / n, lastZ = from.z
+	for (local i = 0; i < n; i++) {
+		local p = SoloPropulsionFloor(from + dir * ((i + 0.5) * step), lastZ)
+		if (p == null) return null
+		samples.append({ pos = p })
+		lastZ = p.z
+	}
+	return { node = cur, dir = dir, lip = lip, length = length, slope = slope, samples = samples, step = step }
+}
+
+::SoloPropulsionLandings <- function(s, r) {
+	local energy = SOLO_WALK_SPEED * SOLO_WALK_SPEED, profile = [energy]
+	local lastZ = r.node.pos.z, paint = 0
+	foreach (i, sample in r.samples) {
+		local bit = 2 << (i * 2), painted = (r.paint & bit) != 0
+		if (painted) paint = paint | bit
+		local uphill = sample.pos.z - lastZ > r.step * 0.12
+		local accel = painted ? (uphill ? SOLO_PROPULSION_RAMP_ACCEL : SOLO_PROPULSION_ACCEL) : -150.0
+		energy += 2.0 * accel * r.step
+		if (energy > SOLO_PROPULSION_MAX * SOLO_PROPULSION_MAX) energy = SOLO_PROPULSION_MAX * SOLO_PROPULSION_MAX
+		if (energy < profile[0]) energy = profile[0]
+		profile.append(energy)
+		lastZ = sample.pos.z
+	}
+	local speed = sqrt(energy)
+	local horizontal = speed / sqrt(1.0 + r.slope * r.slope)
+	local vz = r.slope > 0.0 ? horizontal * r.slope : SOLO_JUMP_SPEED
+	if (horizontal < SOLO_WALK_SPEED * 1.5 || (r.slope > 0 && vz < 140)) return
+	local above = r.lip.z + vz * vz / (2.0 * SOLO_GRAVITY)
+	local below = r.lip.z - 180.0
+	local far = horizontal * SoloFallTime(vz, r.lip.z - below)
+	local alongGoal = SoloDot(SoloFlat(s.goal - r.lip), r.dir)
+	local distances = [alongGoal]
+	for (local d = floor(far / 32.0) * 32.0; d >= 160.0; d -= 32.0) distances.append(d)
+	foreach (distance in distances) {
+		if (distance < 144 || distance > far) continue
+		local q = r.lip + r.dir * distance
+		local f = SoloFindFloor(q.x, q.y, above, below)
+		if (f == null || SoloKey(f) in s.closed ||
+			(f - s.goal).Length() >= (r.node.pos - s.goal).Length() - SOLO_CELL) continue
+		local flight = SoloFallTime(vz, r.lip.z - f.z)
+		if (flight <= 0 || distance > horizontal * flight || distance < 0.78 * horizontal * flight) continue
+		if (!SoloGelArcClear(s, r.lip, f, flight, 0.0, vz)) continue
+		local run = { takeoff = r.node.pos, dir = r.dir, lip = r.lip, length = r.length, step = r.step,
+			slope = r.slope, profile = profile, horizontal = horizontal, samples = r.samples, paint = paint }
+		// Edge costs are in walking-distance units. The boost makes the flight much faster than walking.
+		local speedCost = distance * SOLO_WALK_SPEED / horizontal
+		SoloPathPush(s, r.node, f, r.length * 0.65 + speedCost + 60.0, "propulsion", null, run)
+		return
+	}
+}
+
+::SoloBotPropulsionTick <- function(t, m, wp, o, v) {
+	local bot = Solo.bot, r = wp.gel
+	if (t - m.wpT0 > 8.0) { SoloBotMoveDone(false, "봇: 주황 젤 롱점프 실패"); return }
+	if (!("propulsion" in m) || m.propulsion.k != m.k) m.propulsion <- { k = m.k, started = null, launched = null }
+	local g = m.propulsion
+	if (g.started == null) {
+		local d = SoloFlat(r.takeoff - o), distance = d.Length()
+		if (distance > 5) {
+			local speed = distance * 9.0
+			local want = SoloNorm(d) * (speed < SOLO_WALK_SPEED ? speed : SOLO_WALK_SPEED)
+			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			return
+		}
+		if (!SoloOnGround(bot) || fabs(o.z - r.takeoff.z) > 12) return
+		bot.SetVelocity(Vector(0, 0, v.z))
+		local check = SoloGelMovementProbe(m, t, r.samples)
+		if (check.paint == null && t - check.sent <= 0.5) return
+		if (check.paint == null || (check.paint & r.paint) != r.paint) {
+			SoloBotMoveDone(false, "봇: 활주로의 주황 젤을 다시 확인해 주세요"); return
+		}
+		g.started = t
+		SoloBotFace(wp.pos)
+		SoloLog("propulsion: run " + SoloVecStr(o) + " -> " + SoloVecStr(r.lip) + " -> " + SoloVecStr(wp.pos))
+	}
+
+	if (g.launched == null) {
+		local progress = SoloDot(SoloFlat(o - r.takeoff), r.dir)
+		if (progress < 0) progress = 0.0
+		local side = SoloFlat(r.takeoff + r.dir * progress - o)
+		if (side.Length() > 32) { SoloBotMoveDone(false, "봇: 주황 젤 활주로를 벗어남"); return }
+		if (progress >= r.length - 5.0) {
+			// At speed the hull can already be above the centre's floor probe as it reaches the rim.
+			if (fabs(o.z - r.lip.z) > 16 || (!SoloOnGround(bot) && (o.z < r.lip.z - 4 || v.z < -60))) {
+				SoloLog("propulsion: missed lip at " + SoloVecStr(o) + " v " + SoloVecStr(v))
+				SoloBotMoveDone(false, "봇: 주황 젤 도약점에 닿지 못함"); return
+			}
+			local vz = r.slope > 0.0 ? r.horizontal * r.slope : SOLO_JUMP_SPEED
+			bot.SetVelocity(Vector(r.dir.x * r.horizontal, r.dir.y * r.horizontal, vz))
+			g.launched = t
+			SoloLog("propulsion: launch " + SoloVecStr(o) + " v " + SoloVecStr(bot.GetVelocity()))
+			return
+		}
+		local segment = progress / r.step, i = segment.tointeger(), fraction = segment - i
+		local energy = r.profile[i] + (r.profile[i + 1] - r.profile[i]) * fraction
+		local speed = sqrt(energy) / sqrt(1.0 + r.slope * r.slope)
+		local want = r.dir * speed + side * 3.0
+		bot.SetVelocity(Vector(want.x, want.y, v.z))
+		return
+	}
+
+	local d = SoloFlat(wp.pos - o), ahead = SoloDot(d, r.dir)
+	if (t - g.launched > 0.25 && v.z <= 0 && SoloGelGroundContact(o)) {
+		if (fabs(o.z - wp.pos.z) > 12 || (d.Length() > 55 && !SoloWalkableWide(o, wp.pos))) {
+			SoloLog("propulsion: missed landing at " + SoloVecStr(o) + " v " + SoloVecStr(v))
+			SoloBotMoveDone(false, "봇: 주황 젤 착지 지점에 닿지 못함"); return
+		}
+		SoloLog("propulsion: landed at " + SoloVecStr(o))
+		bot.SetVelocity(Vector(0, 0, v.z))
+		if (d.Length() > 55) {
+			m.path[m.k] = { pos = wp.pos, type = "walk", portal = null }
+			m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
+			return
+		}
+		m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
+		return
+	}
+	local remaining = SoloFallTime(v.z, o.z - wp.pos.z)
+	if (remaining < 0.03) {
+		// The hull can be touching the landing while the floor probe is still just beyond the edge.
+		if (fabs(o.z - wp.pos.z) <= 12 && ahead < 48) {
+			local want = SoloNorm(d) * SOLO_WALK_SPEED
+			bot.SetVelocity(Vector(want.x, want.y, v.z))
+		}
+		return
+	}
+	local speed = ahead / remaining
+	local minSpeed = ahead > 96 || v.z > 0 ? r.horizontal * 0.76 : 0.0
+	if (speed < minSpeed) speed = minSpeed
+	if (speed > r.horizontal) speed = r.horizontal
+	local side = (d - r.dir * ahead) * (1.0 / remaining)
+	if (side.Length() > 75) side = SoloNorm(side) * 75.0
+	local want = r.dir * speed + side
+	bot.SetVelocity(Vector(want.x, want.y, v.z))
+}

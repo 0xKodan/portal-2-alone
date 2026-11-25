@@ -583,6 +583,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		return
 	}
 	m.lastOrg = o
+	if (wp.type == "gel") { SoloBotGelTick(t, m, wp, o, v); return }
+	if (wp.type == "propulsion") { SoloBotPropulsionTick(t, m, wp, o, v); return }
 
 	// drop waypoint: the floor below is just past the ledge edge, but the body (32u wide) still rests on the ledge
 	// when its centre gets there. Walk on past it until we actually fall; done once we are down at its height.
