@@ -1,5 +1,8 @@
 // The course 5 catwalk is made of solid prop_dynamic models, invisible to the floor trace.
 // Their deck runs from x=3200 to x=4064. Use the flat interior between the handrails.
+// The moving hallway's doorway is on its -Y side in the BSP.
+if ("*126" in SoloBrushFloorData) SoloBrushFloorData["*126"].bspYAxis <- true
+
 ::SoloPaintHall <- {
 	minX = 3200.0, maxX = 4064.0, y = 4032.0, z = -68.0, halfWidth = 38.0,
 	gapMinX = 3389.0, gapMaxX = 3459.0, landingEdgeY = 3968.0,
