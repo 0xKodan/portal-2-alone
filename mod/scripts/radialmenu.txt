@@ -124,6 +124,54 @@
 		}	
 	}
 	//--------------------------------------------------------------
+	"Command,Entity.prop_under_button"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"hud/commands/countdown"
+		}
+		"Center"
+		{
+			"command"	"look"
+			"icon"		"hud/commands/generic_look"
+		}
+		"South"
+		{
+			"command"	"move_here"
+			"icon"		"hud/commands/move_here"
+		}
+		"West"
+		{
+			"command"	"button_tall_press"
+			"icon"		"hud/commands/button_tall_press"
+		}
+	}
+	//--------------------------------------------------------------
+	"Command,Entity.prop_under_floor_button"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"hud/commands/countdown"
+		}
+		"Center"
+		{
+			"command"	"look"
+			"icon"		"hud/commands/generic_look"
+		}
+		"South"
+		{
+			"command"	"move_here"
+			"icon"		"hud/commands/move_here"
+		}
+		"West"
+		{
+			"command"	"button_press"
+			"icon"		"hud/commands/button_press"
+		}
+	}
+	//--------------------------------------------------------------
 	"Command,Entity.npc_portal_turret_floor"
 	{
 		"North"
