@@ -319,10 +319,34 @@
 ::SOLO_DIRS <- [Vector(1, 0, 0), Vector(-1, 0, 0), Vector(0, 1, 0), Vector(0, -1, 0),
 	Vector(0.7071, 0.7071, 0), Vector(0.7071, -0.7071, 0), Vector(-0.7071, 0.7071, 0), Vector(-0.7071, -0.7071, 0)]
 
+::SOLO_PATH_PORTAL_COST <- 64.0
+
+// Estimate from each entry through its portal to the goal, allowing other portals after the exit.
+// With positive costs the shortest chain never repeats a portal, so one pass per edge is enough.
+::SoloPathPortalCosts <- function(portals, goal) {
+	foreach (e in portals) e.costToGoal <- SOLO_PATH_PORTAL_COST + (goal - e.exit).Length()
+	for (local pass = 1; pass < portals.len(); pass++) {
+		local changed = false
+		foreach (e in portals) {
+			foreach (next in portals) {
+				local cost = SOLO_PATH_PORTAL_COST + (next.entry - e.exit).Length() + next.costToGoal
+				if (cost < e.costToGoal) { e.costToGoal = cost; changed = true }
+			}
+		}
+		if (!changed) break
+	}
+}
+
 ::SoloPathEstimate <- function(s, pos) {
+	local estimate = (s.goal - pos).Length()
 	if (s.guide != null && pos.z <= s.guide.pos.z + SOLO_JUMP_UP)
-		return (s.guide.pos - pos).Length() + s.guide.cost
-	return (s.goal - pos).Length()
+		estimate = (s.guide.pos - pos).Length() + s.guide.cost
+	// Straight-line distance alone can make a detour to a portal look longer than walking all the way.
+	foreach (e in s.portals) {
+		local viaPortal = (e.entry - pos).Length() + e.costToGoal
+		if (viaPortal < estimate) estimate = viaPortal
+	}
+	return estimate
 }
 
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
@@ -335,6 +359,7 @@
 		cur = null, budget = SoloPath.budget, okTicks = 0, funnels = SoloFunnelEdges(),
 		guide = goalWaypoint == null && ::SoloMapPathGuide != null ? ::SoloMapPathGuide(from, goal) : null
 	}
+	SoloPathPortalCosts(SoloPath.search.portals, goal)
 	start.f = SoloPathEstimate(SoloPath.search, from)
 	SoloPath.search.fsegs <- SoloFunnelSegs()
 	SoloGelSearchInit(SoloPath.search)
@@ -584,7 +609,7 @@
 	}
 	foreach (e in s.portals) {
 		if (SoloFlat(e.entry - p).Length() < SOLO_CELL * 1.6 && fabs(e.entry.z - p.z) < SOLO_JUMP_UP)
-			SoloPathPush(s, cur, e.exit, 64.0, "portal", e.from)
+			SoloPathPush(s, cur, e.exit, SOLO_PATH_PORTAL_COST, "portal", e.from)
 	}
 	SoloPathFunnels(s, cur)   // excursion funnels (funnel.nut)
 }
