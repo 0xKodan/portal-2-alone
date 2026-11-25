@@ -2,7 +2,16 @@
 // Their deck runs from x=3200 to x=4064. Use the flat interior between the handrails.
 ::SoloPaintHall <- {
 	minX = 3200.0, maxX = 4064.0, y = 4032.0, z = -68.0, halfWidth = 38.0,
+	gapMinX = 3389.0, gapMaxX = 3459.0, landingEdgeY = 3968.0,
 	openSince = null, active = false, nextCheck = 0.0
+}
+
+::SoloPaintHallFloor <- function(minX, maxX, minY, maxY, z) {
+	return {
+		c = Vector((minX + maxX) * 0.5, (minY + maxY) * 0.5, z), n = Vector(0, 0, 1),
+		ax = Vector(1, 0, 0), ex = (maxX - minX) * 0.5, ay = Vector(0, 1, 0), ey = (maxY - minY) * 0.5,
+		pts = null, minx = minX, maxx = maxX, miny = minY, maxy = maxY, zmin = z, zmax = z
+	}
 }
 
 ::SoloPaintHallTick <- function(t) {
@@ -14,18 +23,27 @@
 	// The regular reveal enables the walkway props two seconds after the mover opens.
 	if (h.openSince == null) { h.openSince = t; return }
 	if (t - h.openSince < 2.0) return
-	SoloEntFloor.mapFaces.append({
-		c = Vector((h.minX + h.maxX) * 0.5, h.y, h.z), n = Vector(0, 0, 1),
-		ax = Vector(1, 0, 0), ex = (h.maxX - h.minX) * 0.5,
-		ay = Vector(0, 1, 0), ey = h.halfWidth, pts = null,
-		minx = h.minX, maxx = h.maxX, miny = h.y - h.halfWidth, maxy = h.y + h.halfWidth,
-		zmin = h.z, zmax = h.z
-	})
+	local edge = h.y - h.halfWidth
+	SoloEntFloor.mapFaces.append(SoloPaintHallFloor(h.minX, h.maxX, edge, h.y + h.halfWidth, h.z))
+	// At the 128c model's rail opening, the 32u player hull spans the seam between the deck and the mover.
+	SoloEntFloor.mapFaces.append(SoloPaintHallFloor(h.gapMinX + 16.0, h.gapMaxX - 16.0, h.landingEdgeY, edge, h.z))
 	SoloEntFloor.sigN <- -1
 	SoloEntFloor.nextGeom = 0.0
 	h.active = true
 }
 Solo.tickFns.append(SoloPaintHallTick)
+
+::SoloPathMapObstacles = function(boxes) {
+	local h = SoloPaintHall
+	if (!h.active) return
+	// The 128c collision mesh has a continuous north rail and two south rails around its opening.
+	// Include hull clearance so a smoothed waypoint cannot cut through the rail on the turn.
+	foreach (rail in [[3360.0, 3488.0, h.y + 41.0], [3360.0, h.gapMinX, h.y - 41.0], [h.gapMaxX, 3488.0, h.y - 41.0]]) {
+		boxes.append({ o = Vector(0, 0, 0), f = Vector(1, 0, 0), l = Vector(0, 1, 0), u = Vector(0, 0, 1),
+			mins = Vector(rail[0] - 16.0, rail[2] - 15.0, h.z - 4.0),
+			maxs = Vector(rail[1] + 16.0, rail[2] + 15.0, h.z + 53.5) })
+	}
+}
 
 ::SoloPaintHallClamp <- function(value, lo, hi) {
 	if (value < lo) return lo
@@ -37,7 +55,9 @@ Solo.tickFns.append(SoloPaintHallTick)
 	local h = SoloPaintHall
 	if (!h.active) return null
 	local p = ping.pos, o = Solo.human.GetOrigin()
-	if (o.x < h.minX - 24.0 || o.x > h.maxX + 96.0 || fabs(o.y - h.y) > 56.0 || fabs(o.z - h.z) > 32.0) return null
+	local onDeck = o.x >= h.minX - 24.0 && o.x <= h.maxX + 96.0 && fabs(o.y - h.y) <= 56.0
+	local inEntrance = o.x >= 3328.0 && o.x <= 3488.0 && o.y >= 3280.0 && o.y <= h.landingEdgeY
+	if ((!onDeck && !inEntrance) || fabs(o.z - h.z) > 32.0) return null
 	if (p.x < h.minX - 24.0 || p.x > h.maxX + 24.0 || fabs(p.y - h.y) > 96.0 || p.z < h.z - 64.0 || p.z > h.z + 128.0) return null
 	if (dest.z >= h.z - 40.0) {
 		// A floor hit on the deck (including the lip at its eastern end) is a plain move.
