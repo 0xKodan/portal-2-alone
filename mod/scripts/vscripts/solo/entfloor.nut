@@ -153,8 +153,39 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 // plane of one brush, in the entity's model space. `inflate` grows the brushes (player half width).
 ::SoloEntSolids <- { list = [], grid = {} }
 
+// Large multi-brush models can cover several floors with one entity box. Index their brushes in
+// model space so probes through the open parts only test nearby brushes, even after the entity moves.
+::SoloSolidBrushGrid <- function(brushes) {
+	if (brushes.len() < 8) return null
+	local grid = {}
+	foreach (b in brushes) {
+		local lo = [null, null, null], hi = [null, null, null]
+		for (local i = 0; i < b.len(); i += 4) {
+			for (local axis = 0; axis < 3; axis++) {
+				if (b[i + (axis + 1) % 3] != 0 || b[i + (axis + 2) % 3] != 0) continue
+				if (b[i + axis] == 1) hi[axis] = b[i + 3]
+				if (b[i + axis] == -1) lo[axis] = -b[i + 3]
+			}
+		}
+		// Any missing axial bound means the model must use the full brush list.
+		for (local axis = 0; axis < 3; axis++) {
+			if (lo[axis] == null || hi[axis] == null) return null
+			local pad = axis == 2 ? 0.01 : 16.01  // player clearance only inflates side planes
+			lo[axis] = floor((lo[axis] - pad) / SOLO_EF_CELL).tointeger()
+			hi[axis] = floor((hi[axis] + pad) / SOLO_EF_CELL).tointeger()
+		}
+		for (local x = lo[0]; x <= hi[0]; x++) for (local y = lo[1]; y <= hi[1]; y++) for (local z = lo[2]; z <= hi[2]; z++) {
+			local key = x + " " + y + " " + z
+			if (!(key in grid)) grid[key] <- []
+			grid[key].append(b)
+		}
+	}
+	return grid
+}
+
 ::SoloEntSolidRec <- function(e) {
 	local d = SoloBrushFloorData[e.GetModelName()]
+	if (!("brushGrid" in d)) d.brushGrid <- SoloSolidBrushGrid(d.solids)
 	local o = e.GetOrigin(), f = e.GetForwardVector(), l = SoloBrushModelY(e, d), u = e.GetUpVector()
 	local minx = 999999.0, maxx = -999999.0, miny = 999999.0, maxy = -999999.0, minz = 999999.0, maxz = -999999.0
 	foreach (cx in [d.lo.x, d.hi.x]) foreach (cy in [d.lo.y, d.hi.y]) foreach (cz in [d.lo.z, d.hi.z]) {
@@ -163,7 +194,8 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 		if (p.y < miny) miny = p.y; if (p.y > maxy) maxy = p.y
 		if (p.z < minz) minz = p.z; if (p.z > maxz) maxz = p.z
 	}
-	return { ent = e, o = o, f = f, l = l, u = u, solids = d.solids, minx = minx, maxx = maxx, miny = miny, maxy = maxy, minz = minz, maxz = maxz }
+	return { ent = e, o = o, f = f, l = l, u = u, solids = d.solids, brushGrid = d.brushGrid,
+		minx = minx, maxx = maxx, miny = miny, maxy = maxy, minz = minz, maxz = maxz }
 }
 
 ::SoloInEntSolid <- function(p, inflate) {
@@ -174,7 +206,13 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 			p.z < r.minz - inflate || p.z > r.maxz + inflate) continue
 		local v = p - r.o
 		local lx = SoloDot(v, r.f), ly = SoloDot(v, r.l), lz = SoloDot(v, r.u)
-		foreach (b in r.solids) {
+		local brushes = r.solids
+		if (r.brushGrid != null && inflate <= 16.0) {
+			local cell = floor(lx / SOLO_EF_CELL).tointeger() + " " + floor(ly / SOLO_EF_CELL).tointeger() + " " + floor(lz / SOLO_EF_CELL).tointeger()
+			if (!(cell in r.brushGrid)) continue
+			brushes = r.brushGrid[cell]
+		}
+		foreach (b in brushes) {
 			local inside = true
 			for (local i = 0; i + 3 < b.len(); i += 4) {
 				// grow only the side walls by the body width: grown floor/ramp/ceiling planes would block slopes

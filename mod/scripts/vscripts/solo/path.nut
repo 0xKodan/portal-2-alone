@@ -21,9 +21,7 @@
 
 ::SoloPath <- {
 	search = null     // active search state
-	// Course 5's catwalk has costly floor and drop probes. Start every hub search at the lower budget
-	// that let it continue after SQQuerySuspend, including retries started by the door logic.
-	budget = GetMapName() == "mp_coop_lobby_3" ? 12 : 24   // max node expansions per tick
+	budget = 24       // max node expansions per tick
 	maxNodes = 3000
 	hazards = []      // [ {mins, maxs} ] world boxes to avoid (trigger_hurt)
 }

@@ -68,6 +68,34 @@
 		local ok = (pos - HC.goal).Length() < 30.0 && fabs(pos.z - HC.goal.z) < 12.0
 		SoloTest(ok, "hub_catwalk_enter_course_5", SoloVecStr(pos))
 		if (!ok) SoloServerCmd("jpeg hub_catwalk_entrance 85")
+		SoloBotStop()
+		Solo.human.SetOrigin(Vector(3990.0, 4033.7, -66))
+		Solo.bot.SetOrigin(Vector(3913.4, 4033.7, -66))
+		foreach (p in [Solo.human, Solo.bot]) p.SetVelocity(Vector(0, 0, 0))
+		HC.until = t + 1.5
+		HC.stage = 6
+		break
+	case 6:
+		if (!SoloSettled()) return
+		local door = Entities.FindByName(null, "track5-door_paint-security_3_door_left")
+		if (door == null || !(door in SoloDoors) || SoloDoors[door]) {
+			SoloTest(false, "hub_catwalk_door_starts_closed", "course 5 door should close with both players outside")
+			HC.stage = 100
+			SoloServerCmdDelayed("quit", 0.6)
+			break
+		}
+		SoloOnCatapulted(Solo.bot)
+		local raw = Vector(3264.53, 3112.49, -67.97)
+		SoloBotCommandMovePing({ pos = raw, isFloor = true }, raw)
+		SoloTest(SoloBot.pending != null && SoloPath.search == null, "hub_catwalk_waits_for_landing", "path search starts after the throw")
+		HC.until = t + 14.0
+		HC.stage = 7
+		break
+	case 7:
+		local pos = Solo.bot.GetOrigin()
+		local ok = pos.y < 3280.0 && Solo.human.GetOrigin().y > 3840.0
+		SoloTest(ok, "hub_catwalk_bot_opens_course_5_door", SoloVecStr(pos))
+		if (!ok) SoloServerCmd("jpeg hub_catwalk_closed_door 85")
 		HC.stage = 100
 		SoloServerCmdDelayed("quit", 0.6)
 		break

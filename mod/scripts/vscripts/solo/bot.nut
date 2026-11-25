@@ -17,6 +17,7 @@
 ::SOLO_JUMP_SPEED <- 240.0
 ::SOLO_GRAVITY <- 600.0
 ::SOLO_PORTAL_HALF_H <- 54.0
+::SoloMapDoorApproach <- null
 
 ::SoloBotCmd <- function(c) { SoloServerCmd("cmd2 " + c) }
 
@@ -280,13 +281,22 @@
 ::SoloBotGoToThen <- function(dest, tail, onDone) {
 	SoloPathCancel()
 	SoloBot.move = null
-	if (!SoloSettled()) {   // in a tube / elevator / drop-in window / mid-air: run it once settled (main.nut)
+	if (!SoloSettled() || ::SoloBotFlung != 0.0) {   // wait for the tube, elevator or catapult ride to finish
 		SoloBot.pending = { dest = dest, tail = tail, onDone = onDone }
 		SoloHud("봇: 착지하면 이동", 1.2)
 		return
 	}
 	SoloBot.pending = null
 	local from = SoloBotFloor()
+	local approach = ::SoloMapDoorApproach != null ? ::SoloMapDoorApproach(from, dest) : null
+	if (approach != null) {
+		SoloBotGoToThen(approach.pos, [], function(ok) : (approach, dest, tail, onDone) {
+			if (!ok) { if (onDone != null) onDone(false); return }
+			SoloBot.doorWait = { door = approach.door, dest = dest, until = Time() + 40.0,
+				retry = function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) } }
+		})
+		return
+	}
 	try { SoloMarker(dest) } catch (e) {}
 	local finish = function(path) : (tail, dest, onDone) {
 		if (tail != null) foreach (w in tail) path.append(w)
@@ -843,11 +853,12 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (!down) ::SoloBotGroundT = 0.0
 	else if (::SoloBotGroundT == 0.0) ::SoloBotGroundT = t
 	if (t - ::SoloBotFlung < 0.5 || !down || t - ::SoloBotGroundT < 0.2) {
-		m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t
+		if (m != null) { m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t }
 		return true
 	}
 	// landed
 	::SoloBotFlung = 0.0
+	if (m == null) return false
 	if (("plate" in m.path[m.k < m.path.len() ? m.k : m.path.len() - 1]) || SoloFlat(m.goal - o).Length() < 48) {
 		SoloBotMoveDone(true, "봇: 발사대로 날아감"); return true
 	}
@@ -859,7 +870,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 ::SoloBotTick <- function(t) {
 	if (!Solo.ready) return
 	if (!::SoloCatapultsHooked) SoloHookCatapults()
-	if (SoloBot.pending != null && SoloSettled()) {
+	if (SoloBot.move == null) SoloBotRideFling(t, null)
+	if (SoloBot.pending != null && ::SoloBotFlung == 0.0 && SoloSettled()) {
 		local p = SoloBot.pending
 		SoloBot.pending = null
 		SoloBotGoToThen(p.dest, p.tail, p.onDone)
