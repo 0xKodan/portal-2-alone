@@ -11,13 +11,7 @@
 }
 
 // Floor point to walk to for a ping (walls/ceilings: drop down in front of the surface).
-::SoloMapPingFloor <- null
 ::SoloPingFloorPoint <- function(ping) {
-	local dest = SoloPingProjectFloor(ping)
-	return SoloMapPingFloor != null ? SoloMapPingFloor(ping, dest) : dest
-}
-
-::SoloPingProjectFloor <- function(ping) {
 	if (ping.isFloor) return ping.pos
 	// Wall ping: the floor "below that spot" as a player means it - the highest floor under the ping a little in
 	// front of the wall (a block standing slightly off the wall wins over the pit right at the wall), including

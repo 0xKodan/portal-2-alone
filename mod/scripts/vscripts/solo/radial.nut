@@ -250,8 +250,7 @@
 		if ("grateOK" in sig && !sig.grateOK) { SoloLog("move ping: not a grating there - the ping point stands"); gr = ping }
 		ping = gr
 		if (!("funnelEnt" in sig)) ping = SoloPingThroughHole(ping)
-		local dest = SoloPingFloorPoint(ping)
-		SoloBotCommandMove(dest, sig.pos)
+		SoloBotCommandMovePing(ping, sig.pos)
 		break
 	case "portal_place_floor":
 	case "portal_place_wall":
