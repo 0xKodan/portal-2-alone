@@ -17,6 +17,7 @@
 ::SoloEntFloor <- {
 	ents = []          // entities to sample
 	faces = []         // box faces { c, n, ax, ay, ex, ey, ... } and polygon faces { c, n, pts, ... }
+	mapFaces = []      // walkable surfaces supplied by a map fix
 	grid = {}          // "ix iy" -> [face]
 	cache = {}         // entity -> { key, faces } (polygon faces only change when the entity moves)
 	nextScan = 0.0
@@ -212,6 +213,7 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	SoloEntFloor.sig <- sig
 	SoloEntFloor.sigN <- i
 	local faces = [], grid = {}, slist = [], sgrid = {}
+	foreach (fc in SoloEntFloor.mapFaces) SoloEntFloorAdd(faces, grid, fc)
 	foreach (e in SoloEntFloor.ents) {
 		if (!e.IsValid()) continue
 		local poly = SoloBrushFaces(e)
