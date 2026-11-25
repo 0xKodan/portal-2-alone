@@ -80,6 +80,9 @@
 			SoloVecStr(p.GetOrigin()), SoloVecStr(SoloEyeAngles(role)), SoloVecStr(p.GetVelocity())))
 	}
 	printl("[SOLO-REPORT] bot move=" + (SoloBot.move ? SoloVecStr(SoloBot.move.target) : "none") + " act=" + (SoloBot.act ? SoloBot.act.phase : "none"))
+	local search = SoloPath.search
+	if (search != null) printl(format("[SOLO-REPORT] path search goal=%s expanded=%d elapsed=%.2fs",
+		SoloVecStr(search.goal), search.expanded, Time() - search.t0))
 	foreach (portal, k in SoloPortal.info)
 		printl("[SOLO-REPORT] portal " + portal + " group=" + k.group + " #" + k.idx + " firer=" + k.firer + " open=" + k.open + " at " + SoloVecStr(portal.GetOrigin()) + " normal " + SoloVecStr(portal.GetForwardVector()))
 	// light bridges: the entity, the floor face built from it, and whether the floor search finds it along the beam
