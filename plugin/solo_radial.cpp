@@ -506,6 +506,44 @@ struct PaintPowers {
 };
 static_assert(offsetof(PaintPowers, size) == 12, "CUtlVector layout");
 
+static unsigned int GelOnBridge(const float* pos) {
+    SoloRay ray = {};
+    ray.start[0] = pos[0];
+    ray.start[1] = pos[1];
+    ray.start[2] = pos[2] + 5.0f;
+    ray.delta[2] = -10.0f;
+    ray.isRay = ray.isSwept = true;
+    SoloSkipFilter filter;
+    if (g_edictBase) {
+        filter.skip = EdictEnt(g_edictBase + g_edictSize);
+        filter.partner = EdictEnt(g_edictBase + 2 * g_edictSize);
+    }
+    alignas(16) char trace[256] = {};
+    using TraceRayFn = void(__thiscall*)(void*, const SoloRay&, unsigned int, void*, void*);
+    auto traceRay = reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5]);
+    traceRay(g_enginetrace, ray, SOLO_MASK_SHOT_PORTAL, &filter, trace);
+    const char* surface = *reinterpret_cast<const char* const*>(trace + 60);
+    const float* end = reinterpret_cast<const float*>(trace + 12);
+    const float* normal = reinterpret_cast<const float*>(trace + 24);
+    auto* wall = *reinterpret_cast<char* const*>(trace + 76);
+    if (trace[55] || !wall || !surface || strcmp(surface, "hard_light_bridge") != 0 ||
+        normal[2] < 0.65f || fabsf(end[2] - pos[2]) > 4.0f) return 0;
+
+    // CProjectedWallEntity's IPaintableEntity subobject exposes the paint power at a point.
+    // Verify the server layout and method before calling it on the ray's hit entity.
+    const auto* server = reinterpret_cast<const char*>(GetModuleHandleA("server.dll"));
+    if (!server || *reinterpret_cast<const char* const*>(wall) != server + 0x68c964) return 0;
+    auto* paintable = wall + 0x3bc;
+    const auto* vtable = *reinterpret_cast<const char* const* const*>(paintable);
+    if (reinterpret_cast<const char*>(vtable) != server + 0x68c94c || vtable[1] != server + 0x3d8b70 ||
+        memcmp(vtable[1], "\x55\x8b\xec\x8b\x45\x08\xf3\x0f\x10\x00", 10) != 0 ||
+        *reinterpret_cast<const int*>(paintable + 0x3c) <= 0 ||
+        !*reinterpret_cast<const void* const*>(paintable + 0x48)) return 0;
+    using PointPowerFn = int(__thiscall*)(void*, const float*);
+    const int power = reinterpret_cast<PointPowerFn>(const_cast<char*>(vtable[1]))(paintable, end);
+    return power == 0 ? 1 : power == 2 ? 2 : 0;
+}
+
 static unsigned int GelOnWorldFloor(const void* world, const float* pos, PaintPowers& powers) {
     SoloRay ray = {};
     ray.start[0] = pos[0];
@@ -544,15 +582,15 @@ static unsigned int ProbeGel(const CCommand& args, int count) {
     __try {
         using HasPaintmapFn = bool(__thiscall*)(void*);
         auto hasPaintmap = reinterpret_cast<HasPaintmapFn>((*reinterpret_cast<void***>(g_engine))[129]);
-        if (!hasPaintmap(g_engine)) return 0;
         using GetModelFn = const void*(__thiscall*)(void*, int);
         auto getModel = reinterpret_cast<GetModelFn>((*reinterpret_cast<void***>(g_modelInfo))[1]);
-        const void* world = getModel(g_modelInfo, 1);
-        if (!world) return 0;
+        const void* world = hasPaintmap(g_engine) ? getModel(g_modelInfo, 1) : nullptr;
         for (int i = 0; i < count; ++i) {
             const float pos[] = { (float)atof(args.argv[2 + i * 3]), (float)atof(args.argv[3 + i * 3]), (float)atof(args.argv[4 + i * 3]) };
             if (!_finite(pos[0]) || !_finite(pos[1]) || !_finite(pos[2])) continue;
-            mask |= GelOnWorldFloor(world, pos, powers) << (i * 2);
+            unsigned int gel = world ? GelOnWorldFloor(world, pos, powers) : 0;
+            if (!gel) gel = GelOnBridge(pos);
+            mask |= gel << (i * 2);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("gel probe: fault"); mask = 0; }
     if (powers.data) {

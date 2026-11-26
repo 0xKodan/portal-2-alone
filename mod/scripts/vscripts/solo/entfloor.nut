@@ -300,12 +300,13 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 }
 
 // Highest entity floor at (x, y) with lo < z <= hi, or null
-::SoloEntFloorZ <- function(x, y, hi, lo) {
+::SoloEntFloorZ <- function(x, y, hi, lo, cls = null) {
 	local key = floor(x / SOLO_EF_CELL).tointeger() + " " + floor(y / SOLO_EF_CELL).tointeger()
 	if (!(key in SoloEntFloor.grid)) return null
 	local bestZ = null
 	foreach (fc in SoloEntFloor.grid[key]) {
 		if (x < fc.minx || x > fc.maxx || y < fc.miny || y > fc.maxy || fc.zmin > hi || fc.zmax <= lo) continue
+		if (cls != null && (!("ent" in fc) || !fc.ent.IsValid() || fc.ent.GetClassname() != cls)) continue
 		// plane through fc.c with normal fc.n: z where the vertical line meets it
 		local z = fc.c.z - (fc.n.x * (x - fc.c.x) + fc.n.y * (y - fc.c.y)) / fc.n.z
 		if (z > hi || z <= lo || (bestZ != null && z <= bestZ)) continue
