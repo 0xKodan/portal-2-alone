@@ -151,11 +151,12 @@
 	local exits = []
 	foreach (fe in s.funnels) {
 		local base = 0.0
-		foreach (sg in fe.chain) {
+		foreach (i, sg in fe.chain) {
 			local landings = fe.exits
-			if ("exitHop" in route) {
-				local hop = SoloFunnelExitHop(s, sg, base, route.exitHop)
-				if (hop != null) { landings = clone landings; landings.append(hop) }
+			if ("catwalk" in route) {
+				if (i != fe.chain.len() - 1) { base += sg.len; continue }
+				local deck = SoloFunnelCatwalkExit(sg, base, route.catwalk)
+				landings = deck != null ? [deck] : []
 			}
 			if (landings.len() == 0) { base += sg.len; continue }
 			local along = SoloDot(from - sg.s, sg.f)
@@ -178,7 +179,7 @@
 					if (ride < 16) continue
 					local w = { funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q,
 						descent = { legs = flight, seg = sg } }
-					if ("hop" in x) w.hop <- x.hop
+					if ("deck" in x) w.deck <- x.deck
 					exits.append({ pos = x.F, waypoint = w, cost = 240.0 + ride * 0.8 })
 				}
 				if (exits.len() > count) break
