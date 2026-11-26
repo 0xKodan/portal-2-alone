@@ -62,8 +62,12 @@ Solo.tickFns.append(SoloPaintHallTick)
 }
 
 // The map's proximity trigger opens both panels before the bot reaches the doorway.
-SoloProximityDoors["track5-door_paint-security_3_door_left"] <- true
-SoloProximityDoors["track5-door_paint-security_3_door_right"] <- true
+// Skip both their door boxes and BSP panel geometry when planning this approach.
+SOLO_ENTFLOOR_SKIP[GetMapName()] <- [
+	"track5-door_paint-security_3_door_left",
+	"track5-door_paint-security_3_door_right"
+]
+foreach (name in SOLO_ENTFLOOR_SKIP[GetMapName()]) SoloProximityDoors[name] <- true
 
 ::SoloPathMapObstacles = function(boxes) {
 	local h = SoloPaintHall

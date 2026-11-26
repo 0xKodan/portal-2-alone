@@ -41,7 +41,7 @@
 		break
 	case 4:
 		local eyeOffset = Solo.human.EyePosition() - Solo.human.GetOrigin()
-		Solo.human.SetOrigin(Vector(5117.0, 3582.7, -400) - eyeOffset)
+		Solo.human.SetOrigin(Vector(5114.9, 3580.6, -400) - eyeOffset)
 		Solo.human.SetVelocity(Vector(0, 0, 0))
 		SoloPortalExpect(Solo.human, 1)
 		EntFireByHandle(SoloGunOf(Solo.human), "FirePortal2", "", 0, null, null)
@@ -49,15 +49,19 @@
 		HFP.stage = 5
 		break
 	case 5:
-		Solo.human.SetOrigin(Vector(3554.8, 3098.4, -67.0))
+		Solo.human.SetOrigin(Vector(3566.7, 3118.9, -67.0))
 		Solo.bot.SetOrigin(Vector(3928.0, 3496.0, -512.0))
 		foreach (p in [Solo.human, Solo.bot]) p.SetVelocity(Vector(0, 0, 0))
-		HFP.until = t + 0.6
+		EntFire("track5-door_paint-relay_doorclose", "Trigger")
+		HFP.until = t + 1.5
 		HFP.stage = 6
 		break
 	case 6:
+		local door = Entities.FindByName(null, "track5-door_paint-security_3_door_left")
+		local closed = door != null && door in SoloDoors && !SoloDoors[door]
+		SoloTest(closed, "hub_faith_plate_door_starts_closed", "course 5 door before sending the bot")
 		SoloCmd_Report()
-		local raw = Vector(3271.12, 3120.29, -67.97)
+		local raw = Vector(3234.1, 3064.0, -68.0)
 		SoloBotCommandMovePing({ pos = raw, isFloor = true }, raw)
 		HFP.lift <- SoloExitLift.target
 		HFP.deadline <- t + 35.0
