@@ -537,11 +537,17 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local assistJump = SoloBot.act != null && ("back" in SoloBot.act) && SoloBot.act.back != null   // assist shot moves the bot
 	if ((o - m.lastOrg).Length() > 72 && !assistJump) {   // (two portals side by side on one wall are ~95u apart)
 		local j = m.k
-		while (j < m.path.len() && m.path[j].type != "portal") j++
+		while (j < m.path.len() && m.path[j].type != "portal" && m.path[j].type != "portal_flight") j++
 		local inVel = ("portalInVel" in m) ? " v in " + SoloVecStr(m.portalInVel) : ""
 		SoloLog("bot teleported " + SoloVecStr(m.lastOrg) + " -> " + SoloVecStr(o) + (j < m.path.len() ? " (portal " + m.path[j].portal + ")" : " (unplanned)") +
 			inVel + " v out " + SoloVecStr(v))
 		if ("portalInVel" in m) delete m.portalInVel
+		if (j < m.path.len() && m.path[j].type == "portal_flight") {
+			m.k = j
+			m.portalFlightT <- t
+			::SoloBotGroundT = 0.0
+			return
+		}
 		// came out falling (a floor portal under a ceiling portal = an infinite fall): drop straight down - the
 		// walking speed it went in with would carry it a bit sideways on every pass until it fell out of the loop
 		local nv = v
@@ -562,7 +568,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 
 	// portal waypoint: aim through the portal (the teleport check above advances past it)
-	if (wp.type == "portal") {
+	if (wp.type == "portal" || wp.type == "portal_flight") {
 		m.lastOrg = o
 		m.portalInVel <- v
 		if (t - m.wpT0 > 6.0) { SoloBotMoveDone(false, "봇이 포탈에 못 들어감"); return }
@@ -904,21 +910,38 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 }
 // true while riding a throw: skip the move's steering this tick
 ::SoloBotRideFling <- function(t, m) {
-	if (::SoloBotFlung == 0.0) return false
+	local portalFlight = m != null && ("portalFlightT" in m)
+	local throwT = ::SoloBotFlung != 0.0 ? ::SoloBotFlung : (portalFlight ? m.portalFlightT : 0.0)
+	if (throwT == 0.0) return false
 	local bot = Solo.bot, o = bot.GetOrigin()
 	// landed = on the ground AND slow, for a moment: a fling passing just over a ledge (fling_crushers' plates are
 	// re-aimed in mid-air by a second catapult right above a platform) looked "on the ground" for a tick
 	local down = SoloOnGround(bot) && SoloFlat(bot.GetVelocity()).Length() < SOLO_WALK_SPEED * 1.5 && bot.GetVelocity().z > -100
 	if (!down) ::SoloBotGroundT = 0.0
 	else if (::SoloBotGroundT == 0.0) ::SoloBotGroundT = t
-	if (t - ::SoloBotFlung < 0.5 || !down || t - ::SoloBotGroundT < 0.2) {
+	if (t - throwT < 0.5 || !down || t - ::SoloBotGroundT < 0.2) {
 		if (m != null) { m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t }
 		return true
 	}
 	// landed
 	::SoloBotFlung = 0.0
 	if (m == null) return false
-	if (("plate" in m.path[m.k < m.path.len() ? m.k : m.path.len() - 1]) || SoloFlat(m.goal - o).Length() < 48) {
+	local wp = m.path[m.k < m.path.len() ? m.k : m.path.len() - 1]
+	if (wp.type == "portal_flight") {
+		if (portalFlight) delete m.portalFlightT
+		if (fabs(o.z - wp.pos.z) > SOLO_JUMP_UP || SoloFlat(o - wp.pos).Length() > 360) {
+			SoloBotMoveDone(false, "봇: 발사대에서 목표 발판에 착지하지 못함")
+			return true
+		}
+		SoloLog("portal flight landed at " + SoloVecStr(o) + " - going on to " + SoloVecStr(m.goal))
+		if ("retry" in m) m.retry()
+		else {
+			m.k++
+			m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t
+		}
+		return true
+	}
+	if (("plate" in wp) || SoloFlat(m.goal - o).Length() < 48) {
 		SoloBotMoveDone(true, "봇: 발사대로 날아감"); return true
 	}
 	SoloLog("bot landed after a throw at " + SoloVecStr(o) + " - going on to " + SoloVecStr(m.goal))
