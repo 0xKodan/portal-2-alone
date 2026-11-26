@@ -80,6 +80,7 @@
 ::SoloPath.blocked <- []       // [ {pos, r, until} ] spots where the bot physically got stuck
 ::SoloPath.obstacles <- []     // [ {o, f, l, u, mins, maxs} ] oriented boxes
 ::SoloDoors <- {}              // door entity -> open?
+::SoloProximityDoors <- {}     // map-specific door names that open as the bot approaches
 ::SOLO_DOOR_CLASSES <- ["prop_testchamber_door", "func_door", "func_door_rotating", "prop_door_rotating"]
 
 ::SoloDoorsScan <- function() {
@@ -104,7 +105,7 @@
 	SoloPath.obstGrid <- {}
 	local boxes = []
 	foreach (door, open in SoloDoors) {
-		if (open || !door.IsValid()) continue
+		if (open || !door.IsValid() || door.GetName() in SoloProximityDoors) continue
 		boxes.append({ o = door.GetOrigin(), f = door.GetForwardVector(), l = door.GetLeftVector(), u = door.GetUpVector(),
 			mins = door.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 0), maxs = door.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 0) })
 	}

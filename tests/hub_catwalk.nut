@@ -70,7 +70,7 @@
 		if (!ok) SoloServerCmd("jpeg hub_catwalk_entrance 85")
 		SoloBotStop()
 		Solo.human.SetOrigin(Vector(3990.0, 4033.7, -66))
-		Solo.bot.SetOrigin(Vector(3913.4, 4033.7, -66))
+		Solo.bot.SetOrigin(Vector(4096.2, 4033.7, -63.5))
 		foreach (p in [Solo.human, Solo.bot]) p.SetVelocity(Vector(0, 0, 0))
 		HC.until = t + 1.5
 		HC.stage = 6
@@ -85,13 +85,20 @@
 			break
 		}
 		SoloOnCatapulted(Solo.bot)
-		local raw = Vector(3264.53, 3112.49, -67.97)
+		local raw = Vector(3245.39, 3077.84, -67.97)
 		SoloBotCommandMovePing({ pos = raw, isFloor = true }, raw)
 		SoloTest(SoloBot.pending != null && SoloPath.search == null, "hub_catwalk_waits_for_landing", "path search starts after the throw")
-		HC.until = t + 14.0
+		HC.until = t + 0.7
 		HC.stage = 7
 		break
 	case 7:
+		local goal = SoloPath.search != null ? SoloPath.search.goal : (SoloBot.move != null ? SoloBot.move.goal : null)
+		SoloTest(goal != null && goal.y < 3280.0 && SoloBot.doorWait == null && SoloUse.wait == null,
+			"hub_catwalk_plans_through_closed_door", goal != null ? SoloVecStr(goal) : "no movement goal")
+		HC.until = t + 14.0
+		HC.stage = 8
+		break
+	case 8:
 		local pos = Solo.bot.GetOrigin()
 		local ok = pos.y < 3280.0 && Solo.human.GetOrigin().y > 3840.0
 		SoloTest(ok, "hub_catwalk_bot_opens_course_5_door", SoloVecStr(pos))

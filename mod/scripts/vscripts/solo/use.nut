@@ -612,6 +612,10 @@ Solo.tickFns.append(SoloLeverHintTick)
 	SoloDoorsScan()
 	local door = SoloDoorAt(b.hit)
 	SoloLog("through door: hit " + SoloVecStr(b.hit) + " -> behind " + SoloVecStr(b.dest) + " door " + door)
+	if (door != null && door.GetName() in SoloProximityDoors) {
+		SoloBotGoTo(b.dest)
+		return
+	}
 	local arm = function() : (b, door) {
 		SoloUse.wait = { dest = b.dest, hit = b.hit, until = Time() + 25.0, nextTry = Time(), door = door, tries = 0 }
 		SoloHud("봇: 문 앞에서 대기 - 열리면 통과", 1.5)

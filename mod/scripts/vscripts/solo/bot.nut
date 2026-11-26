@@ -17,7 +17,6 @@
 ::SOLO_JUMP_SPEED <- 240.0
 ::SOLO_GRAVITY <- 600.0
 ::SOLO_PORTAL_HALF_H <- 54.0
-::SoloMapDoorApproach <- null
 
 ::SoloBotCmd <- function(c) { SoloServerCmd("cmd2 " + c) }
 
@@ -288,15 +287,6 @@
 	}
 	SoloBot.pending = null
 	local from = SoloBotFloor()
-	local approach = ::SoloMapDoorApproach != null ? ::SoloMapDoorApproach(from, dest) : null
-	if (approach != null) {
-		SoloBotGoToThen(approach.pos, [], function(ok) : (approach, dest, tail, onDone) {
-			if (!ok) { if (onDone != null) onDone(false); return }
-			SoloBot.doorWait = { door = approach.door, dest = dest, until = Time() + 40.0,
-				retry = function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) } }
-		})
-		return
-	}
 	try { SoloMarker(dest) } catch (e) {}
 	local finish = function(path) : (tail, dest, onDone) {
 		if (tail != null) foreach (w in tail) path.append(w)
@@ -343,8 +333,7 @@
 			if (onDone != null) onDone(false)
 		} else {
 			local last = partial[partial.len() - 1].pos
-			// the way ends at a closed door with the goal behind it (hub course doors open when someone comes
-			// close): walk up to it, wait, and plan again once it opens
+			// The way ends at a closed door with the goal behind it: walk up and wait for it to open.
 			local door = SoloClosedDoorBetween(last, dest)
 			if (door != null) { SoloBotWaitAtDoor(door, partial, last, dest, function() : (dest) { SoloBotGoToThen(dest, null, null) }); return }
 			if ((last - Solo.bot.GetOrigin()).Length() < 40) { SoloHud("봇: 길이 막혀 있음 (닫힌 문일 수 있음)", 1.8); return }
@@ -385,7 +374,7 @@
 	SoloDoorsScan()
 	local best = null, bestD = 160.0
 	foreach (door, open in SoloDoors) {
-		if (open || !door.IsValid()) continue
+		if (open || !door.IsValid() || door.GetName() in SoloProximityDoors) continue
 		local c = door.GetCenter()
 		local d = SoloFlat(c - from).Length()
 		if (d > bestD || fabs(c.z - from.z) > 200) continue
