@@ -2,6 +2,7 @@
 ::SOLO_GEL_BATCH <- 12
 ::SOLO_GEL_SPEED <- 485.0 // bounce_paint_min_speed defaults to 500; leave a margin for the hull and tick timing
 ::SoloGelBatchId <- 0
+::SoloMapGelDescent <- null
 
 ::SoloGelAvailable <- function() {
 	return GetMapName().find("mp_coop_paint_") == 0 ||
@@ -11,13 +12,30 @@
 ::SoloGelSearchInit <- function(s) {
 	if (!SoloGelAvailable()) return
 	s.gel <- { queue = [], pending = [], nodes = [], id = 0, sent = 0.0, direction = 0, runway = null }
+	if (::SoloMapGelDescent != null && s.goalWaypoint == null && s.funnels.len() > 0)
+		s.gel.descent <- ::SoloMapGelDescent(s.open[0].pos, s.goal)
 }
 
 ::SoloGelSearchReady <- function(s, t) {
-	if (!("gel" in s) || s.gel.pending.len() == 0) return true
-	if (t - s.gel.sent < 0.5) return false
-	SoloLog("gel probe: no plugin response, continuing with ordinary movement")
-	delete s.gel
+	if (!("gel" in s)) return true
+	local g = s.gel
+	if (g.pending.len() > 0) {
+		if (t - g.sent < 0.5) return false
+		SoloLog("gel probe: no plugin response, continuing with ordinary movement")
+		delete s.gel
+		return true
+	}
+	if ("descent" in g && g.descent != null) {
+		if (!("descentPaint" in g)) {
+			local points = []
+			foreach (p in g.descent.landings) points.append({ pos = p })
+			SoloGelSend(g, t, points)
+			return false
+		}
+		local route = g.descent
+		g.descent = null
+		SoloGelPlanDescent(s, route, g.descentPaint)
+	}
 	return true
 }
 
@@ -61,7 +79,8 @@
 	local s = SoloPath.search
 	if (s == null || !("gel" in s) || id != s.gel.id) return
 	local g = s.gel
-	if (g.runway != null) g.runway.paint <- mask
+	if ("descent" in g && g.descent != null) g.descentPaint <- mask
+	else if (g.runway != null) g.runway.paint <- mask
 	else foreach (i, n in g.pending) {
 		local paint = (mask >> (i * 2)) & 3
 		if (paint != 0) g.nodes.append({ node = n, paint = paint })
@@ -83,7 +102,7 @@
 }
 
 // Validate the feet/head and both sides along the planned arc, including any vertical rise before steering.
-::SoloGelArcClear <- function(s, from, to, flight, delay, vz) {
+::SoloGelArcClear <- function(s, from, to, flight, delay, vz, board = null) {
 	local delta = SoloFlat(to - from), dir = SoloNorm(delta)
 	local side = Vector(-dir.y, dir.x, 0) * SOLO_HALF
 	local prev = from
@@ -91,7 +110,7 @@
 		local t = flight * (i / 12.0)
 		local fraction = t <= delay ? 0.0 : (t - delay) / (flight - delay)
 		local p = from + delta * fraction + Vector(0, 0, vz * t - SOLO_GRAVITY * t * t * 0.5)
-		if (SoloInHazard(p) || SoloPathCrossesFunnel(s, prev, p)) return false
+		if (SoloInHazard(p) || SoloPathCrossesFunnel(s, prev, p, i >= 11 ? board : null)) return false
 		foreach (z in [4.0, 68.0]) {
 			local a = prev + Vector(0, 0, z), b = p + Vector(0, 0, z)
 			if (SoloSegmentBlocked(a, b) || SoloSegmentInEntSolid(a, b, 0.0)) return false
@@ -102,6 +121,170 @@
 		prev = p
 	}
 	return true
+}
+
+// Plan consecutive rebounds using the speed at each impact. The map supplies the deep ledge and
+// painted landing candidates; the final arc comes from the live beam and joins its ordinary exits.
+::SoloGelDescentLeg <- function(s, from, to, vz, board) {
+	local flight = SoloFallTime(vz, from.z - to.z)
+	if (flight <= 0) return null
+	local speed = SoloFlat(to - from).Length() / flight
+	if (speed > SOLO_FLING_MAX_HSPEED * 0.85 || !SoloGelArcClear(s, from, to, flight, 0.0, vz, board)) return null
+	return { from = from, to = to, vz = vz, flight = flight }
+}
+
+::SoloGelPlanDescent <- function(s, route, paint) {
+	local from = SoloFindFloor(route.lip.x, route.lip.y, route.lip.z + 4, route.lip.z - 4)
+	if (from == null) return
+	local lip = from, legs = [], vz = SOLO_JUMP_SPEED
+	foreach (i, p in route.landings) {
+		if (((paint >> (i * 2)) & 1) == 0) return
+		local floor = SoloFindFloor(p.x, p.y, p.z + 4, p.z - 4)
+		if (floor == null) return
+		local leg = SoloGelDescentLeg(s, from, floor, vz, null)
+		if (leg == null) return
+		legs.append(leg)
+		vz = SOLO_GRAVITY * leg.flight - vz - 20.0
+		if (vz < SOLO_GEL_SPEED) vz = SOLO_GEL_SPEED
+		from = floor
+	}
+	local exits = []
+	foreach (fe in s.funnels) {
+		local base = 0.0
+		foreach (sg in fe.chain) {
+			local landings = fe.exits
+			if ("exitHop" in route) {
+				local hop = SoloFunnelExitHop(s, sg, base, route.exitHop)
+				if (hop != null) { landings = clone landings; landings.append(hop) }
+			}
+			if (landings.len() == 0) { base += sg.len; continue }
+			local along = SoloDot(from - sg.s, sg.f)
+			local entries = [along, along - 48.0, along + 48.0]
+			if ("boardNear" in route) entries.insert(0, SoloDot(route.boardNear - sg.s, sg.f))
+			foreach (a in entries) {
+				if (a < 24 || a > sg.len - 24) continue
+				local count = exits.len()
+				local axis = sg.s + sg.f * a
+				local side = SoloNorm(Vector(-sg.f.y, sg.f.x, 0))
+				if (SoloDot(from - axis, side) < 0) side *= -1
+				// Board a horizontal beam below its axis to keep the descending arc clear of overhead lips.
+				local p = axis + side * 32 - Vector(0, 0, fabs(sg.f.z) < 0.1 ? 60 : 36)
+				local last = SoloGelDescentLeg(s, from, p, vz, sg.ent)
+				if (last == null) continue
+				local flight = clone legs
+				flight.append(last)
+				foreach (x in landings) {
+					local ride = x.along - (base + a)
+					if (ride < 16) continue
+					local w = { funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q,
+						descent = { legs = flight, seg = sg } }
+					if ("hop" in x) w.hop <- x.hop
+					exits.append({ pos = x.F, waypoint = w, cost = 240.0 + ride * 0.8 })
+				}
+				if (exits.len() > count) break
+			}
+			base += sg.len
+		}
+	}
+	if (exits.len() == 0) return
+	local cost = null
+	foreach (x in exits) {
+		local c = x.cost + (s.goal - x.pos).Length()
+		if (cost == null || c < cost) cost = c
+	}
+	s.descent <- { lip = lip, exits = exits, cost = cost }
+	s.open[0].f = SoloPathEstimate(s, s.open[0].pos)
+	SoloLog("gel: descent has " + exits.len() + " funnel exits")
+}
+
+::SoloGelDescentExpand <- function(s, cur) {
+	if (!("descent" in s)) return
+	local lip = s.descent.lip, d = (lip - cur.pos).Length()
+	if (d > SOLO_CELL * 1.5 || !SoloWalkable(cur.pos, lip) || SoloPathCrossesFunnel(s, cur.pos, lip)) return
+	local launch = { pos = lip, prev = cur, type = "walk", portal = null, g = cur.g + d }
+	foreach (x in s.descent.exits) SoloPathPush(s, launch, x.pos, x.cost, "funnel", x.waypoint)
+}
+
+::SoloBotGelDescentTick <- function(t, m, descent, o, v) {
+	local bot = Solo.bot, legs = descent.legs
+	if (!("descentMove" in m) || m.descentMove.k != m.k)
+		m.descentMove <- { k = m.k, leg = 0, launched = null, started = t, impact = null, deadline = 0.0 }
+	local g = m.descentMove, leg = legs[g.leg]
+	local last = g.leg == legs.len() - 1
+	if (last && g.launched != null) {
+		local loc = SoloFunnelLocate([descent.seg], o + Vector(0, 0, 36))
+		if (loc != null && loc.d < SOLO_FUNNEL_R - 6 && descent.seg.ent.IsValid()) return true
+	}
+	if (g.launched == null) {
+		local d = SoloFlat(leg.from - o)
+		if (t - g.started > 4.0 || fabs(o.z - leg.from.z) > 24) {
+			SoloBotMoveDone(false, "봇: 파란 젤로 뛰어들 위치에 못 감")
+			return false
+		}
+		if (d.Length() > 5 || !SoloOnGround(bot)) {
+			local want = d * 8.0
+			if (want.Length() > SOLO_WALK_SPEED) want = SoloNorm(want) * SOLO_WALK_SPEED
+			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			return false
+		}
+		local points = []
+		for (local i = 1; i < legs.len(); i++) points.append({ pos = legs[i].from })
+		local check = SoloGelMovementProbe(m, t, points)
+		bot.SetVelocity(Vector(0, 0, v.z))
+		if (check.paint == null && t - check.sent < 0.5) return false
+		local live = false
+		foreach (sg in SoloFunnelSegs())
+			if (sg.ent == descent.seg.ent && (sg.s - descent.seg.s).Length() < 8) live = true
+		foreach (i, p in points) if (check.paint == null || ((check.paint >> (i * 2)) & 1) == 0) live = false
+		if (!live) { SoloBotMoveDone(false, "봇: 파란 젤 점프 경로가 바뀜"); return false }
+		g.launched = t
+		g.deadline = t + leg.flight + 0.55
+		local want = SoloFlat(leg.to - o) * (1.0 / leg.flight)
+		bot.SetVelocity(Vector(want.x, want.y, leg.vz))
+		SoloLog("gel: descent off ledge at " + SoloVecStr(o))
+		return false
+	}
+	local dt = t - g.launched, d = SoloFlat(leg.to - o)
+	if (!last && dt > 0.3 && d.Length() < 24) {
+		local h = o.z - leg.to.z
+		// A fast impact and the game's rebound can both occur between script ticks.
+		// Keep the predicted contact time from the descent, then confirm the velocity reversal.
+		if (v.z < -100 && h >= 0) {
+			local untilImpact = SoloFallTime(v.z, h)
+			if (untilImpact <= 0.18 && (d - SoloFlat(v) * untilImpact).Length() < 24)
+				g.impact = t + untilImpact
+		}
+		local grounded = fabs(h) < 6 && SoloGelGroundContact(o)
+		local rebounded = g.impact != null && v.z > 100 && h >= -4 &&
+			t >= g.impact - 0.04 && t <= g.impact + 0.18
+		if (grounded || rebounded) {
+			local elapsed = rebounded && t > g.impact ? t - g.impact : 0.0
+			g.leg++; g.launched = t; g.impact = null
+			local next = legs[g.leg]
+			local vz = next.vz - SOLO_GRAVITY * elapsed
+			local flight = SoloFallTime(vz, o.z - next.to.z)
+			if (flight <= 0) { SoloBotMoveDone(false, "봇: 파란 젤 반동이 부족함"); return false }
+			g.deadline = t + flight + 0.55
+			local want = SoloFlat(next.to - o) * (1.0 / flight)
+			if (want.Length() > SOLO_FLING_MAX_HSPEED) want = SoloNorm(want) * SOLO_FLING_MAX_HSPEED
+			bot.SetVelocity(Vector(want.x, want.y, vz))
+			SoloLog(format("gel: descent bounce %d at %s (engine vz %.0f, planned vz %.0f)",
+				g.leg, SoloVecStr(o), v.z, vz))
+			return false
+		}
+	}
+	if (t > g.deadline || (!last && o.z < leg.to.z - 16)) {
+		SoloLog(format("gel: descent leg %d missed %s at %s, vel %s",
+			g.leg, SoloVecStr(leg.to), SoloVecStr(o), SoloVecStr(v)))
+		SoloBotMoveDone(false, last ? "봇: 파란 젤에서 유도 터널에 못 들어감" : "봇: 파란 젤 플랫폼에 착지 못 함")
+		return false
+	}
+	local remain = SoloFallTime(v.z, o.z - leg.to.z)
+	if (remain < 0.035) remain = 0.035
+	local want = d * (1.0 / remain)
+	if (want.Length() > SOLO_FLING_MAX_HSPEED) want = SoloNorm(want) * SOLO_FLING_MAX_HSPEED
+	bot.SetVelocity(Vector(want.x, want.y, v.z))
+	return false
 }
 
 ::SoloGelExpandNext <- function(s, t) {

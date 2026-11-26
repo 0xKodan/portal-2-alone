@@ -252,6 +252,55 @@
 	bot.SetVelocity(SoloNorm(d) * 220.0)
 }
 
+// A lip above a horizontal beam can be reached by moving out through the top of the beam before jumping.
+::SoloFunnelExitHop <- function(s, sg, base, target) {
+	if (fabs(sg.f.z) > 0.1) return null
+	local floor = SoloFindFloor(target.x, target.y, target.z + 6, target.z - 6)
+	if (floor == null || SoloInHazard(floor)) return null
+	local a = SoloDot(floor - sg.s, sg.f)
+	if (a < 24 || a > sg.len - 24) return null
+	local axis = sg.s + sg.f * a
+	local side = SoloNorm(SoloFlat(floor - axis))
+	// Clear the beam with the feet. Pushing sideways while the hull still overlaps the beam lets
+	// it arrest the rise before the bot can clear the catwalk's wall.
+	local from = axis + side * 8 + Vector(0, 0, SOLO_FUNNEL_R + 8), rise = floor.z - from.z
+	if (fabs(rise) > SOLO_JUMP_UP) return null
+	local across = SoloNorm(Vector(-side.y, side.x, 0))
+	foreach (off in [Vector(0, 0, 0), side * 16, side * -16, across * 16, across * -16]) {
+		local p = axis + side * 8 + off - Vector(0, 0, 34), q = from + off + Vector(0, 0, 68)
+		if (SoloTrace(p, q, SoloIgnore()).hit || SoloSegmentInEntSolid(p, q, 0.0)) return null
+	}
+	local vz = SOLO_JUMP_SPEED, flight = SoloFallTime(vz, -rise)
+	if (flight <= 0 || SoloFlat(floor - from).Length() > SOLO_WALK_SPEED * flight ||
+		!SoloGelArcClear(s, from, floor, flight, 0.0, vz)) return null
+	return { along = base + a, Q = from, F = floor, hop = { from = from, vz = vz, flight = flight } }
+}
+
+::SoloBotFunnelHopTick <- function(t, m, wp, w, o, v) {
+	local bot = Solo.bot, hop = w.hop
+	if (m.fp == "out") {
+		if (t - m.fpT > 3.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 뛰어낼 위치에 못 감"); return }
+		if (o.z < hop.from.z - 2 || SoloFlat(hop.from - o).Length() > 6) {
+			SoloFunnelStep(m, hop.from + Vector(0, 0, 36)); return
+		}
+		local want = SoloFlat(wp.pos - o) * (1.0 / hop.flight)
+		bot.SetVelocity(Vector(want.x, want.y, hop.vz))
+		m.fp = "hop"; m.fpT = t
+		SoloLog("funnel: hop from " + SoloVecStr(o) + " toward " + SoloVecStr(wp.pos))
+		return
+	}
+	local d = SoloFlat(wp.pos - o), dt = t - m.fpT
+	if (dt > 0.25 && d.Length() < 24 && fabs(o.z - wp.pos.z) < 8 && SoloGelGroundContact(o)) {
+		m.k++; m.wpT0 = t; m.jumped = false
+		return
+	}
+	if (dt > hop.flight + 0.6 || o.z < hop.from.z - 20) { SoloBotMoveDone(false, "봇: 유도 터널에서 캣워크로 못 건너감"); return }
+	local remaining = SoloFallTime(v.z, o.z - wp.pos.z)
+	local want = d * (1.0 / (remaining > 0.04 ? remaining : 0.04))
+	if (want.Length() > SOLO_WALK_SPEED) want = SoloNorm(want) * SOLO_WALK_SPEED
+	bot.SetVelocity(Vector(want.x, want.y, v.z))
+}
+
 // ---- riding (bot.nut SoloBotTickMove hands "funnel" waypoints here). Phases: in (walk / jump into the beam), ride
 // (let it carry us to the exit point), out (push sideways out of the beam), down (fall onto the exit floor).
 // a1 null: ride to wherever it goes and stay in.
@@ -263,6 +312,7 @@
 	local loc = SoloFunnelLocate(w.chain, c)
 	if (t - m.fpT > 25.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
 	if (m.fp == "in") {
+		if ("descent" in w && !SoloBotGelDescentTick(t, m, w.descent, o, v)) return
 		if (loc != null && loc.d < SOLO_FUNNEL_R - 6) {
 			m.fp = "ride"; SoloLog("funnel: in at along " + loc.along)
 			if (w.a1 == null) { SoloBotFinishFunnelRide(m, "봇: 유도 터널 탑승"); return }
@@ -355,6 +405,7 @@
 		else bot.SetVelocity(SoloNorm(x.to - c) * 230.0)                        // across the open air
 		return
 	}
+	if ("hop" in w && (m.fp == "out" || m.fp == "hop")) { SoloBotFunnelHopTick(t, m, wp, w, o, v); return }
 	if (m.fp == "out") {
 		local T = ("fpQ" in m ? m.fpQ : w.Q), d = SoloFlat(T - o)
 		if (loc == null || loc.d > SOLO_FUNNEL_R + 2) { m.fp = "down"; return }
