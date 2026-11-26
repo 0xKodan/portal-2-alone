@@ -633,6 +633,7 @@
 	}
 	SoloPathFunnels(s, cur)   // excursion funnels (funnel.nut)
 	SoloGelDescentExpand(s, cur)
+	if ("gel" in s && "wallJump" in s.gel && s.gel.wallJump != null) SoloWallJumpExpand(s, cur, s.gel.wallJump)
 }
 
 // Merge consecutive plain-walk waypoints that are directly walkable.
