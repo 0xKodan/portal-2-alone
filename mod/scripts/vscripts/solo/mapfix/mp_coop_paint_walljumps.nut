@@ -1,0 +1,92 @@
+// The last ascent has a fixed panel opposite the vertical exit of the light bridge.
+::SoloWallJumpLane <- function() {
+	local e = null
+	while ((e = Entities.FindByClassname(e, "projected_wall_entity")) != null) {
+		local p = e.GetOrigin()
+		if (p.x < 370 || p.x > 490 || fabs(p.y - 512) > 24 || p.z < 780) continue
+		if (e.GetForwardVector().z < -0.98 && fabs(e.GetUpVector().x) > 0.98) return e
+	}
+	return null
+}
+
+::SoloMapWallJump = function(goal) {
+	if (fabs(goal.z - 384) > 20 || goal.x < -130 || goal.x > 640 || goal.y < 380 || goal.y > 896) return null
+	local bridge = SoloWallJumpLane()
+	if (bridge == null) return null
+	local p = bridge.GetOrigin(), y = p.y
+	local launch = SoloFindFloor(256, y, 32, -8)
+	if (launch == null) return null
+	local samples = []
+	foreach (height in [54, 92, 140, 205, 265, 336]) {
+		samples.append({ pos = Vector(136, y, height), direction = 1 })
+		samples.append({ pos = Vector(p.x, y, height), direction = -1 })
+	}
+	return { bridge = bridge, wall = p, launch = launch, land = Vector(48, y, 384), samples = samples }
+}
+
+::SoloMapPingFloor = function(ping, dest) {
+	local o = Solo.bot.GetOrigin(), p = ping.pos
+	if (o.z >= 360 || p.z < 0 || p.z > 384 || fabs(ping.normal.x) < 0.8) return null
+	local bridge = SoloWallJumpLane()
+	if (bridge == null) return null
+	local b = bridge.GetOrigin()
+	local panel = fabs(p.x - 136) < 4 && fabs(p.y - 512) < 64 && ping.normal.x > 0
+	local light = fabs(p.x - b.x) < 6 && fabs(p.y - b.y) < 34
+	return panel || light ? Vector(48, b.y, 384) : null
+}
+
+::SoloWallJumpDirection <- function(paint) {
+	// Each height occupies four bits: bounce paint on the fixed panel, then on the light bridge.
+	// Both faces must be painted and at least one needs paint within reach of the first jump.
+	if ((paint & 0x111111) == 0 || (paint & 0x444444) == 0) return 0
+	if ((paint & 0x11) != 0) return -1
+	return (paint & 0x44) != 0 ? 1 : 0
+}
+
+::SoloWallJumpExpand <- function(s, cur, route) {
+	if (SoloWallJumpDirection(route.paint) == 0) return
+	if ((cur.pos - route.launch).Length() > 32 || !SoloClearBetween(cur.pos, route.launch, 0)) return
+	if (SoloPathCrossesFunnel(s, route.launch, route.land)) return
+	SoloPathPush(s, cur, route.land, 360.0, "walljump", null, route)
+}
+
+::SoloBotWallJumpTick <- function(t, m, wp, o, v) {
+	local route = wp.gel, bot = Solo.bot
+	if (t - m.wpT0 > 7.0 || !route.bridge.IsValid() || (route.bridge.GetOrigin() - route.wall).Length() > 4 ||
+		route.bridge.GetForwardVector().z > -0.98) {
+		SoloLog("wall jump stopped at " + SoloVecStr(o) + " vel " + SoloVecStr(v))
+		SoloBotMoveDone(false, "봇: 반발 젤 벽 점프 실패")
+		return
+	}
+	if (!("wallJump" in m) || m.wallJump.k != m.k) m.wallJump <- { k = m.k, launched = false }
+	local state = m.wallJump
+	if (!state.launched) {
+		local d = SoloFlat(route.launch - o), gap = d.Length()
+		if (gap > 2) {
+			local want = SoloNorm(d) * (gap > 20 ? SOLO_WALK_SPEED : gap * 8)
+			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			return
+		}
+		if (!SoloGelGroundContact(o)) return
+		local check = SoloGelMovementProbe(m, t, route.samples)
+		if (check.paint == null && t - check.sent < 0.5) return
+		local dir = check.paint != null ? SoloWallJumpDirection(check.paint) : 0
+		if (dir == 0) { SoloBotMoveDone(false, "봇: 마주 보는 두 벽에 반발 젤이 필요함"); return }
+		state.launched = true
+		SoloLog("wall jump launch " + SoloVecStr(o) + " direction " + dir)
+		bot.SetVelocity(Vector(dir * 500.0, 0, SOLO_JUMP_SPEED))
+		return
+	}
+	if (fabs(o.z - route.land.z) < 8 && o.x <= 74 && fabs(v.z) < 8 && SoloGelGroundContact(o)) {
+		m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
+		return
+	}
+	// Leave the wall-to-wall bounces to the engine until the feet can clear the top of the panel.
+	if (o.z < route.land.z + 4) return
+	local remaining = SoloFallTime(v.z, o.z - route.land.z)
+	if (o.x > 120 && (o.x - 120) / 500.0 > remaining) return
+	local d = SoloFlat(route.land - o)
+	local want = d * (1.0 / (remaining > 0.05 ? remaining : 0.05))
+	if (want.Length() > 500) want = SoloNorm(want) * 500
+	bot.SetVelocity(Vector(want.x, want.y, v.z))
+}

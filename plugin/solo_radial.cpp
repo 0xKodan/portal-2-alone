@@ -506,12 +506,12 @@ struct PaintPowers {
 };
 static_assert(offsetof(PaintPowers, size) == 12, "CUtlVector layout");
 
-static unsigned int GelOnBridge(const float* pos) {
+static unsigned int GelOnBridge(const float* pos, const float* axis) {
     SoloRay ray = {};
-    ray.start[0] = pos[0];
-    ray.start[1] = pos[1];
-    ray.start[2] = pos[2] + 5.0f;
-    ray.delta[2] = -10.0f;
+    for (int i = 0; i < 3; ++i) {
+        ray.start[i] = pos[i] + axis[i] * 5.0f;
+        ray.delta[i] = -axis[i] * 10.0f;
+    }
     ray.isRay = ray.isSwept = true;
     SoloSkipFilter filter;
     if (g_edictBase) {
@@ -526,8 +526,10 @@ static unsigned int GelOnBridge(const float* pos) {
     const float* end = reinterpret_cast<const float*>(trace + 12);
     const float* normal = reinterpret_cast<const float*>(trace + 24);
     auto* wall = *reinterpret_cast<char* const*>(trace + 76);
+    const float facing = normal[0] * axis[0] + normal[1] * axis[1] + normal[2] * axis[2];
+    const float offset = (end[0] - pos[0]) * axis[0] + (end[1] - pos[1]) * axis[1] + (end[2] - pos[2]) * axis[2];
     if (trace[55] || !wall || !surface || strcmp(surface, "hard_light_bridge") != 0 ||
-        normal[2] < 0.65f || fabsf(end[2] - pos[2]) > 4.0f) return 0;
+        facing < 0.65f || fabsf(offset) > 4.0f) return 0;
 
     // CProjectedWallEntity's IPaintableEntity subobject exposes the paint power at a point.
     // Verify the server layout and method before calling it on the ray's hit entity.
@@ -544,12 +546,12 @@ static unsigned int GelOnBridge(const float* pos) {
     return power == 0 ? 1 : power == 2 ? 2 : 0;
 }
 
-static unsigned int GelOnWorldFloor(const void* world, const float* pos, PaintPowers& powers) {
+static unsigned int GelOnWorld(const void* world, const float* pos, const float* axis, PaintPowers& powers) {
     SoloRay ray = {};
-    ray.start[0] = pos[0];
-    ray.start[1] = pos[1];
-    ray.start[2] = pos[2] + 5.0f;
-    ray.delta[2] = -10.0f;
+    for (int i = 0; i < 3; ++i) {
+        ray.start[i] = pos[i] + axis[i] * 5.0f;
+        ray.delta[i] = -axis[i] * 10.0f;
+    }
     ray.isRay = ray.isSwept = true;
     SoloSkipFilter filter;
     filter.worldOnly = true;
@@ -558,14 +560,16 @@ static unsigned int GelOnWorldFloor(const void* world, const float* pos, PaintPo
     auto traceRay = reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5]);
     traceRay(g_enginetrace, ray, 0x1, &filter, trace); // CONTENTS_SOLID
     const float* normal = reinterpret_cast<const float*>(trace + 24);
-    const float* floor = reinterpret_cast<const float*>(trace + 12);
-    if (trace[55] || normal[2] < 0.4f || floor[2] < pos[2] - 2.0f || floor[2] > pos[2] + 2.0f) return 0;
+    const float* hit = reinterpret_cast<const float*>(trace + 12);
+    const float facing = normal[0] * axis[0] + normal[1] * axis[1] + normal[2] * axis[2];
+    const float offset = (hit[0] - pos[0]) * axis[0] + (hit[1] - pos[1]) * axis[1] + (hit[2] - pos[2]) * axis[2];
+    if (trace[55] || facing < 0.4f || fabsf(offset) > 2.0f) return 0;
 
     // The paint trace compares surface normals with a 0.9 dot threshold. World up misses the stock ramps.
     using TracePaintFn = void(__thiscall*)(void*, const void*, const float*, const float*, float, PaintPowers*);
     auto tracePaint = reinterpret_cast<TracePaintFn>((*reinterpret_cast<void***>(g_engine))[131]);
     powers.size = 0;
-    tracePaint(g_engine, world, floor, normal, 8.0f, &powers);
+    tracePaint(g_engine, world, hit, normal, 8.0f, &powers);
     unsigned int gel = 0;
     for (int i = 0; i < powers.size; ++i) {
         if (powers.data[i] == 0) gel |= 1; // BOUNCE_POWER
@@ -575,7 +579,8 @@ static unsigned int GelOnWorldFloor(const void* world, const float* pos, PaintPo
 }
 
 // solo_gel_probe <batch> x y z [...] -> two bits per point, for bounce and speed paint.
-static unsigned int ProbeGel(const CCommand& args, int count) {
+// solo_wall_gel_probe also takes a signed axis at each point for the side facing the player.
+static unsigned int ProbeGel(const CCommand& args, int count, bool wall) {
     if (!g_modelInfo || !g_engine || !g_memAlloc || !g_enginetrace) return 0;
     PaintPowers powers = {};
     unsigned int mask = 0;
@@ -585,11 +590,20 @@ static unsigned int ProbeGel(const CCommand& args, int count) {
         using GetModelFn = const void*(__thiscall*)(void*, int);
         auto getModel = reinterpret_cast<GetModelFn>((*reinterpret_cast<void***>(g_modelInfo))[1]);
         const void* world = hasPaintmap(g_engine) ? getModel(g_modelInfo, 1) : nullptr;
+        const int stride = wall ? 4 : 3;
         for (int i = 0; i < count; ++i) {
-            const float pos[] = { (float)atof(args.argv[2 + i * 3]), (float)atof(args.argv[3 + i * 3]), (float)atof(args.argv[4 + i * 3]) };
+            const int j = 2 + i * stride;
+            const float pos[] = { (float)atof(args.argv[j]), (float)atof(args.argv[j + 1]), (float)atof(args.argv[j + 2]) };
             if (!_finite(pos[0]) || !_finite(pos[1]) || !_finite(pos[2])) continue;
-            unsigned int gel = world ? GelOnWorldFloor(world, pos, powers) : 0;
-            if (!gel) gel = GelOnBridge(pos);
+            float axis[] = { 0.0f, 0.0f, 1.0f };
+            if (wall) {
+                const int direction = atoi(args.argv[j + 3]); // +/-1: X, +/-2: Y
+                if (direction == 0 || direction < -2 || direction > 2) continue;
+                axis[2] = 0.0f;
+                axis[abs(direction) - 1] = direction > 0 ? 1.0f : -1.0f;
+            }
+            unsigned int gel = world ? GelOnWorld(world, pos, axis, powers) : 0;
+            if (!gel) gel = GelOnBridge(pos, axis);
             mask |= gel << (i * 2);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("gel probe: fault"); mask = 0; }
@@ -1461,8 +1475,11 @@ public:
         }
         // solo_always <ent>: send this entity to the client wherever the players are (FL_EDICT_ALWAYS) - the moved
         // result sign otherwise drops out at some distances (its leaf is not in the viewer's PVS)
-        if (_stricmp(args.argv[0], "solo_gel_probe") == 0 && args.argc >= 5 && args.argc <= 38 && (args.argc - 2) % 3 == 0) {
-            unsigned int mask = ProbeGel(args, (args.argc - 2) / 3);
+        const bool wallGel = _stricmp(args.argv[0], "solo_wall_gel_probe") == 0;
+        const int gelStride = wallGel ? 4 : 3;
+        if ((wallGel || _stricmp(args.argv[0], "solo_gel_probe") == 0) &&
+            args.argc >= 2 + gelStride && args.argc <= 2 + 12 * gelStride && (args.argc - 2) % gelStride == 0) {
+            unsigned int mask = ProbeGel(args, (args.argc - 2) / gelStride, wallGel);
             char line[128];
             _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloGelProbeDone\" in getroottable()) SoloGelProbeDone(%d, %u)\n",
                         atoi(args.argv[1]), mask);

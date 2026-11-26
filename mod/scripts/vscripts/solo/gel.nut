@@ -1,8 +1,9 @@
-// Sample live paint on world floors and light bridges as A* expands floor cells.
+// Sample live paint on floors, walls, and light bridges for path search and movement.
 ::SOLO_GEL_BATCH <- 12
 ::SOLO_GEL_SPEED <- 485.0 // bounce_paint_min_speed defaults to 500; leave a margin for the hull and tick timing
 ::SoloGelBatchId <- 0
 ::SoloMapGelDescent <- null
+::SoloMapWallJump <- null
 
 ::SoloGelAvailable <- function() {
 	return GetMapName().find("mp_coop_paint_") == 0 ||
@@ -12,6 +13,8 @@
 ::SoloGelSearchInit <- function(s) {
 	if (!SoloGelAvailable()) return
 	s.gel <- { queue = [], pending = [], nodes = [], id = 0, sent = 0.0, direction = 0, runway = null }
+	if (::SoloMapWallJump != null && s.goalWaypoint == null)
+		s.gel.wallJump <- ::SoloMapWallJump(s.goal)
 	if (::SoloMapGelDescent != null && s.goalWaypoint == null) {
 		local route = ::SoloMapGelDescent(s.open[0].pos, s.goal)
 		if (route != null) {
@@ -30,6 +33,10 @@
 		SoloLog("gel probe: no plugin response, continuing with ordinary movement")
 		delete s.gel
 		return true
+	}
+	if ("wallJump" in g && g.wallJump != null && !("paint" in g.wallJump)) {
+		SoloGelSend(g, t, g.wallJump.samples)
+		return false
 	}
 	if ("descent" in g && g.descent != null) {
 		if (!("descentPaint" in g)) {
@@ -68,8 +75,12 @@
 	g.id = ::SoloGelBatchId
 	g.pending = points
 	g.sent = t
-	local cmd = "cmd1 solo_gel_probe " + g.id
-	foreach (n in g.pending) cmd += format(" %.2f %.2f %.2f", n.pos.x, n.pos.y, n.pos.z)
+	local wall = "direction" in points[0]
+	local cmd = (wall ? "cmd1 solo_wall_gel_probe " : "cmd1 solo_gel_probe ") + g.id
+	foreach (n in g.pending) {
+		cmd += format(" %.2f %.2f %.2f", n.pos.x, n.pos.y, n.pos.z)
+		if (wall) cmd += " " + n.direction
+	}
 	SoloServerCmd(cmd)
 }
 
@@ -85,9 +96,10 @@
 		}
 	}
 	local s = SoloPath.search
-	if (s == null || !("gel" in s) || id != s.gel.id) return
+	if (s == null || !("gel" in s) || id != s.gel.id || s.gel.pending.len() == 0) return
 	local g = s.gel
-	if ("descent" in g && g.descent != null) g.descentPaint <- mask
+	if ("direction" in g.pending[0]) g.wallJump.paint <- mask
+	else if ("descent" in g && g.descent != null) g.descentPaint <- mask
 	else if (g.runway != null) g.runway.paint <- mask
 	else foreach (i, n in g.pending) {
 		local paint = (mask >> (i * 2)) & 3
