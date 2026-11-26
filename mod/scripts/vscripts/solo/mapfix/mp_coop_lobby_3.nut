@@ -36,6 +36,31 @@ if ("*126" in SoloBrushFloorData) SoloBrushFloorData["*126"].bspYAxis <- true
 }
 Solo.tickFns.append(SoloPaintHallTick)
 
+// The angled Course 5 panel ejects into a catch trigger, which sends the player
+// down to catapult_paint. That plate throws the player onto the upper catwalk.
+::SoloMapPortalLanding = function(exitPortal) {
+	if (!SoloPaintHall.active) return null
+	local mover = Entities.FindByName(null, "move_catapult_paint")
+	if (mover == null || mover.GetOrigin().x > 5903.0) return null
+	local target = Entities.FindByName(null, "platform_target_paint")
+	if (target == null) return null
+
+	local n = exitPortal.GetForwardVector(), o = exitPortal.GetOrigin()
+	if (n.x > -0.4 || n.z > -0.6) return null
+	local e = null
+	while ((e = Entities.FindByClassname(e, "trigger_catapult")) != null) {
+		if (e.GetModelName() != "*77") continue
+		local probe = o + n * 18 - e.GetOrigin()
+		local lo = e.GetBoundingMins(), hi = e.GetBoundingMaxs()
+		if (probe.x < lo.x || probe.x > hi.x || probe.y < lo.y || probe.y > hi.y || probe.z < lo.z || probe.z > hi.z) return null
+		// The map's target is at player-centre height near the east end of the
+		// deck. The throw carries the player farther west before coming to rest.
+		local h = SoloPaintHall, p = target.GetOrigin()
+		return SoloFindFloor(p.x - 184, h.y, h.z + 8, h.z - 8)
+	}
+	return null
+}
+
 // The map's proximity trigger opens both panels before the bot reaches the doorway.
 SoloProximityDoors["track5-door_paint-security_3_door_left"] <- true
 SoloProximityDoors["track5-door_paint-security_3_door_right"] <- true

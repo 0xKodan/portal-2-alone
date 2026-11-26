@@ -19,6 +19,7 @@
 ::SoloPathMapHazards <- null
 ::SoloPathMapObstacles <- null
 ::SoloMapPathGuide <- null
+::SoloMapPortalLanding <- null
 
 ::SoloPath <- {
 	search = null     // active search state
@@ -280,7 +281,12 @@
 			exit = SoloFindFloor(qo.x + h.x * 64, qo.y + h.y * 64, qo.z + 48, qo.z - SOLO_MAX_DROP)
 		}
 		// exit facing straight up (floor portal) would fling us back up into it: not a walking edge
-		if (entry != null && exit != null) out.append({ from = p, entry = entry, exit = exit })
+		local type = "portal"
+		if (exit == null && entry != null && np.z > 0.9 && SoloMapPortalLanding != null) {
+			exit = SoloMapPortalLanding(q)
+			if (exit != null) type = "portal_flight"
+		}
+		if (entry != null && exit != null) out.append({ from = p, entry = entry, exit = exit, type = type })
 		else SoloLog("portal pair " + p + " -> " + q + " left out: " + (entry == null ? "no floor to walk in from (normal " + SoloVecStr(np) + ")" : "") +
 			(entry == null && exit == null ? ", " : "") + (exit == null ? "no floor to come out onto (normal " + SoloVecStr(nq) + ")" : ""))
 	}
@@ -538,7 +544,7 @@
 }
 ::SoloPathPush <- function(s, cur, pos, cost, type, portal, gel = null) {
 	if (SoloInHazard(pos)) return
-	if (type != "funnel" && type != "portal" && gel == null && SoloPathCrossesFunnel(s, cur.pos, pos)) return
+	if (portal == null && gel == null && SoloPathCrossesFunnel(s, cur.pos, pos)) return
 	local key = SoloKey(pos)
 	if (key in s.closed) return
 	local g = cur.g + cost + SoloWallCost(s, key, pos)
@@ -613,7 +619,7 @@
 	}
 	foreach (e in s.portals) {
 		if (SoloFlat(e.entry - p).Length() < SOLO_CELL * 1.6 && fabs(e.entry.z - p.z) < SOLO_JUMP_UP)
-			SoloPathPush(s, cur, e.exit, SOLO_PATH_PORTAL_COST, "portal", e.from)
+			SoloPathPush(s, cur, e.exit, SOLO_PATH_PORTAL_COST, e.type, e.from)
 	}
 	SoloPathFunnels(s, cur)   // excursion funnels (funnel.nut)
 }
