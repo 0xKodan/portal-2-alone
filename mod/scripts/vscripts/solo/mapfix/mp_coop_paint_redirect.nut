@@ -21,6 +21,6 @@ SoloEntFloor.mapFaces.append(SoloPaintRedirectFloor(1314, 1374, -128, 128, -132,
 		landings = [Vector(244, 396, -384), Vector(796, 396, -578)],
 		// Approach the beam past the folding ramps, then ride it to the lower catwalk.
 		boardNear = Vector(1216, 218, -67),
-		catwalk = Vector(1344, -328, -132)
+		catwalk = { exit = Vector(1344, -328, -132), centre = Vector(1216, -328, -132) }
 	}
 }

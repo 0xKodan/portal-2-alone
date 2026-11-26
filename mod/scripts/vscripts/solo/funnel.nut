@@ -255,15 +255,20 @@
 // Drop onto the deck under the beam's end, then walk across the deck out of the beam.
 ::SoloFunnelCatwalkExit <- function(sg, base, target) {
 	if (fabs(sg.f.z) > 0.1) return null
-	local floor = SoloFindFloor(target.x, target.y, target.z + 6, target.z - 6)
+	local p = target.exit
+	local floor = SoloFindFloor(p.x, p.y, p.z + 6, p.z - 6)
 	if (floor == null || SoloInHazard(floor)) return null
 	local a = SoloDot(floor - sg.s, sg.f)
-	if (a < 24 || a > sg.len - 12 || a < sg.len - 80) return null
+	// A portal shift can let the beam continue far beyond this deck. The exit is where
+	// the deck is actually under the beam, even if the trigger extends past it.
+	if (a < 24 || a > sg.len - 12) return null
 	local axis = sg.s + sg.f * a
 	local feet = axis - Vector(0, 0, 36)
-	local deck = SoloFindFloor(feet.x, feet.y, feet.z + 4, feet.z - 75)
+	local deck = SoloFindFloor(target.centre.x, target.centre.y, feet.z + 4, feet.z - 75)
 	if (deck == null || fabs(deck.z - floor.z) > 6 || SoloInHazard(deck) ||
-		SoloTrace(feet, deck + Vector(0, 0, 2), SoloIgnore()).hit || !SoloWalkable(deck, floor)) return null
+		SoloFlat(deck - axis).Length() > SOLO_FUNNEL_R - 12 ||
+		SoloTrace(Vector(deck.x, deck.y, feet.z), deck + Vector(0, 0, 2), SoloIgnore()).hit ||
+		!SoloWalkable(deck, floor)) return null
 	local side = SoloFlat(floor - axis).Length()
 	if (side < SOLO_FUNNEL_R + 16 || side > 160) return null
 	return { along = base + a, Q = deck, F = floor, deck = deck }
@@ -374,7 +379,19 @@
 		}
 		if (loc.along >= w.a1 - 6 && "xfer" in w) { m.fp = "cross"; m.fpT <- t; SoloLog("funnel: changing funnels at along " + loc.along + " toward " + SoloVecStr(w.xfer.to)); return }
 		if (loc.along >= w.a1 - 6) { m.fp = "out"; m.fpT <- t; m.fpQ <- w.Q; SoloLog("funnel: out at along " + loc.along + " toward " + SoloVecStr(w.Q)); return }
-		if ("deck" in w) return
+		if ("deck" in w) {
+			// Near the catwalk, stay over the open lane. An off-centre beam can otherwise
+			// press the bot against the broken walkway's railing before it reaches the deck.
+			local remaining = w.a1 - loc.along
+			local dir = SoloNorm(SoloFlat(w.chain[loc.i].f))
+			local offset = SoloFlat(w.deck - o)
+			offset -= dir * SoloDot(offset, dir)
+			if (remaining < 204 && offset.Length() > 5) {
+				local advance = remaining < 20 ? remaining : 20.0
+				SoloFunnelStep(m, c + offset + dir * advance)
+			}
+			return
+		}
 		// not getting on (mp_coop_tbeam_redirect: the beam runs through a doorway with the body's head against the lintel,
 		// and the bot hung there): get out now, toward the exit floor - it is usually right there below
 		if (!("fpA" in m) || loc.along > m.fpA + 4) { m.fpA <- loc.along; m.fpAT <- t }
