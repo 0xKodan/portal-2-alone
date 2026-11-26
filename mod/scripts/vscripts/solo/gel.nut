@@ -355,13 +355,22 @@
 		return
 	}
 	local d = SoloFlat(wp.pos - o)
-	if (v.z < 10 && fabs(o.z - wp.pos.z) <= 8 && d.Length() < 24 && SoloGelGroundContact(o)) {
-		m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
-		return
+	local distance = d.Length()
+	if (v.z < 10 && fabs(o.z - wp.pos.z) <= 8 && distance < 24) {
+		local landed = SoloGelGroundContact(o)
+		// The hull can rest on the shelf while its centre is still over the edge.
+		if (!landed && fabs(v.z) < 2.0) {
+			local reach = distance < SOLO_HALF ? distance : SOLO_HALF
+			landed = SoloGelGroundContact(o + SoloNorm(d) * reach)
+		}
+		if (landed) {
+			m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
+			return
+		}
 	}
 	if (t - g.launched < wp.gel.delay) { bot.SetVelocity(Vector(0, 0, v.z)); return }
 	local remaining = SoloFallTime(v.z, o.z - wp.pos.z)
-	local speed = remaining > 0.03 ? d.Length() / remaining : SOLO_WALK_SPEED
+	local speed = remaining > 0.03 ? distance / remaining : SOLO_WALK_SPEED
 	local want = SoloNorm(d) * (speed < SOLO_WALK_SPEED ? speed : SOLO_WALK_SPEED)
 	bot.SetVelocity(Vector(want.x, want.y, v.z))
 }
