@@ -351,6 +351,8 @@
 	local estimate = (s.goal - pos).Length()
 	if (s.guide != null && pos.z <= s.guide.pos.z + SOLO_JUMP_UP)
 		estimate = (s.guide.pos - pos).Length() + s.guide.cost
+	if ("descent" in s && fabs(pos.z - s.descent.lip.z) < 24)
+		estimate = (s.descent.lip - pos).Length() + s.descent.cost
 	// Straight-line distance alone can make a detour to a portal look longer than walking all the way.
 	foreach (e in s.portals) {
 		local viaPortal = (e.entry - pos).Length() + e.costToGoal
@@ -370,9 +372,9 @@
 		guide = goalWaypoint == null && ::SoloMapPathGuide != null ? ::SoloMapPathGuide(from, goal) : null
 	}
 	SoloPathPortalCosts(SoloPath.search.portals, goal)
-	start.f = SoloPathEstimate(SoloPath.search, from)
 	SoloPath.search.fsegs <- SoloFunnelSegs()
 	SoloGelSearchInit(SoloPath.search)
+	start.f = SoloPathEstimate(SoloPath.search, from)
 	// starting inside an excursion funnel: the way out is along it (funnel.nut)
 	local inf = Solo.ready ? SoloFunnelInside(Solo.bot) : null
 	if (inf != null && (Solo.bot.GetOrigin() - from).Length() < 96) SoloPath.search.inFunnel <- inf
@@ -530,11 +532,12 @@
 
 // a body moving from a to b (floor points) would pass through an excursion funnel (body centre within its radius):
 // it would be caught and carried off - only funnel edges may go there (mp_coop_tbeam_laser_1: a drop through a beam)
-::SoloPathCrossesFunnel <- function(s, a, b) {
+::SoloPathCrossesFunnel <- function(s, a, b, board = null) {
 	if (!("fsegs" in s) || s.fsegs.len() == 0) return false
 	for (local k = 0; k <= 4; k++) {
 		local p = a + (b - a) * (k / 4.0) + Vector(0, 0, 36)
 		foreach (sg in s.fsegs) {
+			if (board != null && sg.ent == board) continue
 			local al = SoloDot(p - sg.s, sg.f)
 			if (al < 0 || al > sg.len) continue
 			if ((p - (sg.s + sg.f * al)).Length() < SOLO_FUNNEL_R - 4) return true
@@ -622,6 +625,7 @@
 			SoloPathPush(s, cur, e.exit, SOLO_PATH_PORTAL_COST, e.type, e.from)
 	}
 	SoloPathFunnels(s, cur)   // excursion funnels (funnel.nut)
+	SoloGelDescentExpand(s, cur)
 }
 
 // Merge consecutive plain-walk waypoints that are directly walkable.
