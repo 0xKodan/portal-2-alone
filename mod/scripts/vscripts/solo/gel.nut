@@ -12,8 +12,14 @@
 ::SoloGelSearchInit <- function(s) {
 	if (!SoloGelAvailable()) return
 	s.gel <- { queue = [], pending = [], nodes = [], id = 0, sent = 0.0, direction = 0, runway = null }
-	if (::SoloMapGelDescent != null && s.goalWaypoint == null && s.funnels.len() > 0)
-		s.gel.descent <- ::SoloMapGelDescent(s.open[0].pos, s.goal)
+	if (::SoloMapGelDescent != null && s.goalWaypoint == null) {
+		local route = ::SoloMapGelDescent(s.open[0].pos, s.goal)
+		if (route != null) {
+			// A partial path off the starting ledge can strand the bot on the wrong side of the pit.
+			s.keepStartOnPartial <- true
+			if (s.funnels.len() > 0) s.gel.descent <- route
+		}
+	}
 }
 
 ::SoloGelSearchReady <- function(s, t) {
@@ -138,7 +144,10 @@
 	if (from == null) return
 	local lip = from, legs = [], vz = SOLO_JUMP_SPEED
 	foreach (i, p in route.landings) {
-		if (((paint >> (i * 2)) & 1) == 0) return
+		if (((paint >> (i * 2)) & 1) == 0) {
+			SoloLog("gel: descent landing " + (i + 1) + " has no bounce paint at " + SoloVecStr(p))
+			return
+		}
 		local floor = SoloFindFloor(p.x, p.y, p.z + 4, p.z - 4)
 		if (floor == null) return
 		local leg = SoloGelDescentLeg(s, from, floor, vz, null)
@@ -187,7 +196,7 @@
 			base += sg.len
 		}
 	}
-	if (exits.len() == 0) return
+	if (exits.len() == 0) { SoloLog("gel: descent has no reachable funnel exit"); return }
 	local cost = null
 	foreach (x in exits) {
 		local c = x.cost + (s.goal - x.pos).Length()

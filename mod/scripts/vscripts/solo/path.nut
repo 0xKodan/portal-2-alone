@@ -502,7 +502,7 @@
 		s.closed[cur.key] <- true
 		s.expanded++
 		local hd = (s.goal - cur.pos).Length()
-		if (hd < (s.goal - s.nearest.pos).Length()) s.nearest = cur
+		if (!("keepStartOnPartial" in s) && hd < (s.goal - s.nearest.pos).Length()) s.nearest = cur
 		if (s.goalWaypoint != null) {
 			local waypoint = s.goalWaypoint(cur.pos)
 			if (waypoint != null) { s.cur = null; SoloPathFinish(s, cur, true, waypoint); return }

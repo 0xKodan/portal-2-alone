@@ -22,7 +22,7 @@
 		Solo.bot.SetOrigin(Vector(-80.6, 483.3, 144))
 		Solo.bot.SetVelocity(Vector(0, 0, 0))
 		SoloServerCmd("portal_place 1 0 -352 0 192 0 90 0")
-		SoloServerCmd("portal_place 1 1 1221.8 764 -62.9 0 270 0")
+		SoloServerCmd("portal_place 1 1 1248 764 -59.9 0 270 0")
 		s.sprayer <- Entities.FindByName(null, "paint_sprayer")
 		s.sprayer.SetOrigin(Vector(244, 396, -280))
 		EntFireByHandle(s.sprayer, "Start", "", 0, null, null)
@@ -32,6 +32,9 @@
 		EntFireByHandle(s.sprayer, "Stop", "", 2.0, null, null)
 		s.stage = 2; s.until = t + 3.0; break
 	case 2:
+		local longBeam = false
+		foreach (sg in SoloFunnelSegs()) if (fabs(sg.s.x - 1248) < 8 && sg.len > 2000) longBeam = true
+		SoloTest(longBeam, "paint_double_bounce_beam_passes_catwalk", "extended trigger " + longBeam)
 		SoloBotCommandGoTo(s.goal)
 		s.stage = 3; break
 	case 3:
