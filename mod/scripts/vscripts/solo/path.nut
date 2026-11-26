@@ -254,13 +254,16 @@
 		local q = SoloPortalOfGroup(k.group, 1 - k.idx)
 		if (q == null || !SoloPortal.info[q].open) continue
 		local np = p.GetForwardVector(), nq = q.GetForwardVector()
-		local entry = null, exit = null
+		local entry = null, exit = null, entryOnBridge = false
 		local po = p.GetOrigin(), qo = q.GetOrigin()
 		if (fabs(np.z) < 0.5) {   // wall portal: walk in from the floor in front of it
 			// A bridge can stop short of the wall. Also try the approach used by SoloBotEnterPortal.
 			foreach (dist in [24.0, 40.0]) {
 				local f = SoloFindFloor(po.x + np.x * dist, po.y + np.y * dist, po.z + 8, po.z - 160)
-				if (f != null && po.z - f.z < 130) { entry = f; break }   // raised portals: the bot jumps in
+				if (f == null || po.z - f.z >= 130) continue
+				local onBridge = SoloEntFloorZ(f.x, f.y, f.z + 2, f.z - 2, "projected_wall_entity") != null
+				if (entry == null || onBridge) { entry = f; entryOnBridge = onBridge }
+				if (onBridge) break
 			}
 		} else if (np.z > 0.5) entry = po   // floor portal: step onto it and fall in
 		// exits: a wall portal anywhere up a wall drops us onto whatever is below in front of it (no fall damage -
@@ -286,7 +289,7 @@
 			exit = SoloMapPortalLanding(q)
 			if (exit != null) type = "portal_flight"
 		}
-		if (entry != null && exit != null) out.append({ from = p, entry = entry, exit = exit, type = type })
+		if (entry != null && exit != null) out.append({ from = p, entry = entry, exit = exit, type = type, entryOnBridge = entryOnBridge })
 		else SoloLog("portal pair " + p + " -> " + q + " left out: " + (entry == null ? "no floor to walk in from (normal " + SoloVecStr(np) + ")" : "") +
 			(entry == null && exit == null ? ", " : "") + (exit == null ? "no floor to come out onto (normal " + SoloVecStr(nq) + ")" : ""))
 	}
@@ -621,8 +624,12 @@
 		if (dz < -SOLO_JUMP_UP) SoloPathLeaps(s, cur, d, len, f.z)
 	}
 	foreach (e in s.portals) {
-		if (SoloFlat(e.entry - p).Length() < SOLO_CELL * 1.6 && fabs(e.entry.z - p.z) < SOLO_JUMP_UP)
-			SoloPathPush(s, cur, e.exit, SOLO_PATH_PORTAL_COST, e.type, e.from)
+		if (SoloFlat(e.entry - p).Length() >= SOLO_CELL * 1.6) continue
+		// A node underneath a light bridge cannot walk through the part of the portal above it.
+		if ("entryOnBridge" in e && e.entryOnBridge) {
+			if (fabs(e.entry.z - p.z) > 8 || !SoloWalkable(p, e.entry)) continue
+		} else if (fabs(e.entry.z - p.z) >= SOLO_JUMP_UP) continue
+		SoloPathPush(s, cur, e.exit, SOLO_PATH_PORTAL_COST, e.type, e.from)
 	}
 	SoloPathFunnels(s, cur)   // excursion funnels (funnel.nut)
 	SoloGelDescentExpand(s, cur)

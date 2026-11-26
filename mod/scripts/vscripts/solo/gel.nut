@@ -1,4 +1,4 @@
-// Sample the live world paintmap in batches as A* expands floor cells.
+// Sample live paint on world floors and light bridges as A* expands floor cells.
 ::SOLO_GEL_BATCH <- 12
 ::SOLO_GEL_SPEED <- 485.0 // bounce_paint_min_speed defaults to 500; leave a margin for the hull and tick timing
 ::SoloGelBatchId <- 0
@@ -49,7 +49,9 @@
 	if (!("gel" in s)) return
 	local z = Vector(0, 0, 3)
 	local tr = SoloTrace(cur.pos + z, cur.pos - z, SoloIgnore())
-	if (tr.hit && tr.frac > 0 && fabs(tr.pos.z - cur.pos.z) < 2) s.gel.queue.append(cur)
+	if ((tr.hit && tr.frac > 0 && fabs(tr.pos.z - cur.pos.z) < 2) ||
+		SoloEntFloorZ(cur.pos.x, cur.pos.y, cur.pos.z + 2, cur.pos.z - 2, "projected_wall_entity") != null)
+		s.gel.queue.append(cur)
 }
 
 ::SoloGelFlush <- function(s, t, force) {
@@ -323,7 +325,10 @@
 ::SoloBounceLandings <- function(s, cur, dir) {
 	local p = cur.pos
 	local ceiling = p.z + SOLO_GEL_SPEED * SOLO_GEL_SPEED / (2.0 * SOLO_GRAVITY)
-	foreach (distance in [48.0, 72.0, 96.0, 144.0, 192.0, 240.0, 264.0]) {
+	local fromBridge = SoloEntFloorZ(p.x, p.y, p.z + 2, p.z - 2, "projected_wall_entity") != null
+	local distances = fromBridge ? [48.0, 72.0, 96.0, 144.0, 180.0, 192.0, 216.0, 240.0, 264.0] :
+		[48.0, 72.0, 96.0, 144.0, 192.0, 240.0, 264.0]
+	foreach (distance in distances) {
 		local q = p + dir * distance
 		local f = SoloFindFloor(q.x, q.y, ceiling, p.z - 100.0)
 		if (f == null || SoloKey(f) in s.closed || SoloInHazard(f)) continue
@@ -331,10 +336,21 @@
 		if (rise <= SOLO_JUMP_UP && (distance < 144.0 || SoloWalkable(p, f))) continue
 		local flight = SoloFallTime(SOLO_GEL_SPEED, -rise)
 		local delay = rise > SOLO_JUMP_UP ? (2.0 * SOLO_GEL_SPEED / SOLO_GRAVITY - flight + 0.05) : 0.0
-		if (flight <= delay || distance > SOLO_WALK_SPEED * (flight - delay)) continue
-		if (!SoloGelArcClear(s, p, f, flight, delay, SOLO_GEL_SPEED)) continue
-		SoloPathPush(s, cur, f, distance + 90.0, "gel", null, { takeoff = p, delay = delay })
-		break
+		if (fromBridge) {
+			// A gap gives the bot space to gain height while already steering toward the shelf.
+			local latest = flight - distance / (SOLO_WALK_SPEED * 0.95)
+			if (latest < 0) continue
+			if (delay > latest) delay = latest
+		}
+		local found = false
+		foreach (wait in (fromBridge && delay > 0 ? [delay, delay * 0.5, 0.0] : [delay])) {
+			if (flight <= wait || distance > SOLO_WALK_SPEED * (flight - wait)) continue
+			if (!SoloGelArcClear(s, p, f, flight, wait, SOLO_GEL_SPEED)) continue
+			SoloPathPush(s, cur, f, distance + 90.0, "gel", null, { takeoff = p, delay = wait, fromBridge = fromBridge })
+			found = true
+			break
+		}
+		if (found) break
 	}
 }
 
@@ -345,16 +361,20 @@
 	local g = m.gelMove
 	if (g.launched == null) {
 		local d = SoloFlat(takeoff - o), distance = d.Length()
-		if (distance > 5) {
-			local speed = distance * 9.0
+		local fromBridge = wp.gel.fromBridge
+		if (distance > (fromBridge ? 1.0 : 5.0)) {
+			local speed = fromBridge && distance < 2 ? 18.0 : distance * 9.0
 			local want = SoloNorm(d) * (speed < SOLO_WALK_SPEED ? speed : SOLO_WALK_SPEED)
 			bot.SetVelocity(Vector(want.x, want.y, v.z))
 			return
 		}
 		if (!SoloOnGround(bot) || fabs(o.z - takeoff.z) > 6) return
 		bot.SetVelocity(Vector(0, 0, v.z))
-		local check = SoloGelMovementProbe(m, t, [{ pos = Vector(o.x, o.y, takeoff.z) }])
-		if (check.paint != null && (check.paint & 1) != 0) {
+		local samples = [{ pos = Vector(o.x, o.y, takeoff.z) }]
+		// A segment boundary can be under the hull even when the centre is on its unpainted side.
+		if (fromBridge) samples.append({ pos = takeoff })
+		local check = SoloGelMovementProbe(m, t, samples)
+		if (check.paint != null && (check.paint & (fromBridge ? 5 : 1)) != 0) {
 			bot.SetVelocity(Vector(0, 0, SOLO_GEL_SPEED))
 			g.launched = t
 			SoloLog("gel: bounce " + SoloVecStr(o) + " -> " + SoloVecStr(wp.pos) + " vz=" + SOLO_GEL_SPEED)
