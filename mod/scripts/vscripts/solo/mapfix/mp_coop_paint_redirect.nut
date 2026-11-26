@@ -1,3 +1,16 @@
+// The return catwalk and stairs are solid static models, outside VScript's world-brush floor trace.
+::SoloPaintRedirectFloor <- function(minX, maxX, minY, maxY, lowZ, highZ) {
+	local c = Vector((minX + maxX) * 0.5, (minY + maxY) * 0.5, (lowZ + highZ) * 0.5)
+	local pts = [Vector(minX, minY, lowZ), Vector(maxX, minY, lowZ),
+		Vector(maxX, maxY, highZ), Vector(minX, maxY, highZ)]
+	return { c = c, n = SoloNorm(Vector(0, lowZ - highZ, maxY - minY)), pts = pts,
+		minx = minX, maxx = maxX, miny = minY, maxy = maxY, zmin = lowZ, zmax = highZ }
+}
+
+SoloEntFloor.mapFaces.append(SoloPaintRedirectFloor(1186, 1374, -358, -298, -132, -132))
+SoloEntFloor.mapFaces.append(SoloPaintRedirectFloor(1314, 1374, -328, -128, -132, -132))
+SoloEntFloor.mapFaces.append(SoloPaintRedirectFloor(1314, 1374, -128, 128, -132, -4))
+
 // Seed the descent into the two deep islands, which are outside the ordinary leap grid.
 // The search still checks the live paint, flight arcs, beam, exit and remaining walk.
 ::SoloMapGelDescent = function(from, goal) {
@@ -6,8 +19,8 @@
 	return {
 		lip = Vector(-12, 396, 128),
 		landings = [Vector(244, 396, -384), Vector(796, 396, -578)],
-		// Approach the beam past the folding ramps, then use the fixed end of the walk.
+		// Approach the beam past the folding ramps, then ride it to the lower catwalk.
 		boardNear = Vector(1216, 218, -67),
-		exitHop = Vector(1316, 184, 0)
+		catwalk = Vector(1344, -328, -132)
 	}
 }
