@@ -1,3 +1,11 @@
+// The top catwalk's side rail is a solid static prop, invisible to VScript TraceLine.
+// Leave the opening to the stairs at x=128 clear and let a bot already touching
+// the rail at x=150.5 move back toward the center.
+::SoloPathMapObstacles = function(boxes) {
+	boxes.append({ o = Vector(0, 0, 0), f = Vector(1, 0, 0), l = Vector(0, 1, 0), u = Vector(0, 0, 1),
+		mins = Vector(152, -784, 1024), maxs = Vector(184, -704, 1080) })
+}
+
 // From the lower floor, the straight line to the first upper shelf runs into its front wall.
 // Prioritize the approach behind the ramp. The normal search still samples the paint and checks
 // the run, the flight and the landing before adding a propulsion edge.
