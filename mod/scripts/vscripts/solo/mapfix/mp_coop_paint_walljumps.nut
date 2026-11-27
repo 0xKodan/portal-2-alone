@@ -54,9 +54,19 @@
 ::SOLO_WALLJUMP_RUNUP <- 48.0
 ::SoloBotWallJumpTick <- function(t, m, wp, o, v) {
 	local route = wp.gel, bot = Solo.bot
-	if (t - m.wpT0 > 7.0 || !route.bridge.IsValid() || (route.bridge.GetOrigin() - route.wall).Length() > 4 ||
-		route.bridge.GetForwardVector().z > -0.98) {
-		SoloLog("wall jump stopped at " + SoloVecStr(o) + " vel " + SoloVecStr(v))
+	// No time limit once launched: the bounces need no input and go on by themselves whatever we decide, and any
+	// new order takes over anyway. Only a real failure ends it - the bridge gone, a fall, or coming to rest short of
+	// the top. (Before the launch, the run-up still has a time limit.)
+	local launched = "wallJump" in m && m.wallJump.launched
+	local why = null
+	if (!route.bridge.IsValid() || (route.bridge.GetOrigin() - route.wall).Length() > 4 ||
+		route.bridge.GetForwardVector().z > -0.98) why = "bridge gone"
+	else if (o.z < route.launch.z - 64) why = "fell"
+	else if (!launched && t - m.wpT0 > 12.0) why = "run-up timeout"
+	else if (launched && t - m.wpT0 > 1.0 && SoloOnGround(bot) && v.Length() < 20 && fabs(o.z - route.land.z) >= 8)
+		why = "came to rest short of the top"
+	if (why != null) {
+		SoloLog("wall jump stopped (" + why + ") at " + SoloVecStr(o) + " vel " + SoloVecStr(v))
 		SoloBotMoveDone(false, "봇: 반발 젤 벽 점프 실패")
 		return
 	}
@@ -70,6 +80,7 @@
 			if (past >= 0 && SoloOnGround(bot)) {
 				state.launched = true
 				SoloLog("wall jump launch " + SoloVecStr(o) + " direction " + state.dir + " speed " + format("%.0f", SoloFlat(v).Length()))
+				m.wpT0 = t   // the flight gets its own time (the run-up and paint check used up part of it)
 				SoloBotCmd("+jump")
 				SoloLater(0.1, function() { SoloBotCmd("-jump") })
 				return
@@ -99,16 +110,11 @@
 		state.dir = dir
 		return
 	}
-	if (fabs(o.z - route.land.z) < 8 && o.x <= 74 && fabs(v.z) < 8 && SoloGelGroundContact(o)) {
+	// The gel bounces carry the body up between the walls and over onto the top by themselves - no input, no
+	// steering (forcing up to 500u/s toward the landing near the top flung the bot across). Done once it stands
+	// on the top past the panel.
+	if (fabs(o.z - route.land.z) < 8 && o.x < 136 && fabs(v.z) < 8 && SoloGelGroundContact(o)) {
 		m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
 		return
 	}
-	// Leave the wall-to-wall bounces to the engine until the feet can clear the top of the panel.
-	if (o.z < route.land.z + 4) return
-	local remaining = SoloFallTime(v.z, o.z - route.land.z)
-	if (o.x > 120 && (o.x - 120) / 500.0 > remaining) return
-	local d = SoloFlat(route.land - o)
-	local want = d * (1.0 / (remaining > 0.05 ? remaining : 0.05))
-	if (want.Length() > 500) want = SoloNorm(want) * 500
-	bot.SetVelocity(Vector(want.x, want.y, v.z))
 }
