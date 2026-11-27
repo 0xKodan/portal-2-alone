@@ -523,8 +523,48 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	return SoloNorm(want + push) * spd
 }
 
+::SoloBotPortalStep <- function(t, m, portal, o, v, boostJump = true) {
+	m.portalInVel <- v
+	local bot = Solo.bot, po = portal.GetOrigin(), pn = portal.GetForwardVector()
+	local wall = fabs(pn.z) < 0.5
+	local aim = wall ? po - pn * 48 : po   // walk past the plane of a wall portal
+	local dir = SoloNorm(SoloFlat(aim - o))
+	local gap = wall ? SoloDot(SoloFlat(o - po), SoloNorm(SoloFlat(pn))) : 0.0
+	local speed = wall ? SoloPropulsionMoveSpeed(t, m, o, v, dir, gap, SOLO_WALK_SPEED, false) : SOLO_WALK_SPEED
+	local want = dir * speed
+	// raised wall portal: its bottom edge (centre - SOLO_PORTAL_HALF_H) above a step -> jump in. The jump is
+	// sized to clear the edge with margin and started early enough to reach that height at the wall.
+	if (wall && SoloOnGround(bot) && (!("pjT" in m) || t - m.pjT > 0.8)) {
+		local need = po.z - SOLO_PORTAL_HALF_H - o.z
+		if (boostJump && speed > SOLO_WALK_SPEED + 40 && gap < speed * 0.15 + 16 && need < 20 && po.z - o.z >= 20) {
+			local rise = po.z - o.z - 36.0
+			if (rise < 8.0) rise = 8.0
+			local vz = rise / 0.15 + SOLO_GRAVITY * 0.075
+			if (vz > SOLO_JUMP_SPEED) vz = SOLO_JUMP_SPEED
+			m.pjT <- t
+			SoloLog(format("propulsion: portal jump at speed %.0f (gap %.0f)", speed, gap))
+			bot.SetVelocity(Vector(want.x, want.y, vz))
+			return
+		}
+		if (need > SOLO_STEP_UP) {
+			local h = need + 14.0
+			if (h > 120.0) h = 120.0
+			local vz = sqrt(2.0 * SOLO_GRAVITY * h)
+			local reach = speed * (vz / SOLO_GRAVITY) * 0.8 + 16.0   // flat distance covered rising
+			if (gap < reach) {
+				m.pjT <- t
+				SoloLog(format("portal jump: edge %.0f above feet, vz %.0f, gap %.0f", need, vz, gap))
+				bot.SetVelocity(Vector(want.x, want.y, vz))
+				return
+			}
+		}
+	}
+	bot.SetVelocity(Vector(want.x, want.y, v.z))
+}
+
 ::SoloBotTickMove <- function(t) {
 	local m = SoloBot.move, bot = Solo.bot
+	if ("portalRun" in m) { SoloPortalRunTick(t, m); return }
 	if (bot.GetMoveParent() != null) { m.t0 = t; m.wpT0 = t; m.lastCheckT = t; m.lastOrg = bot.GetOrigin(); return }
 	if (SoloBotRideFling(t, m)) return
 	local o = bot.GetOrigin(), v = bot.GetVelocity()
@@ -570,46 +610,11 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// portal waypoint: aim through the portal (the teleport check above advances past it)
 	if (wp.type == "portal" || wp.type == "portal_flight") {
 		m.lastOrg = o
-		m.portalInVel <- v
 		if (t - m.wpT0 > 6.0) { SoloBotMoveDone(false, "봇이 포탈에 못 들어감"); return }
 		if (!wp.portal.IsValid() || ((wp.portal in SoloPortal.info) && !SoloPortalOpen(wp.portal))) {
 			SoloBotMoveDone(false, "봇: 포탈이 닫힘"); return
 		}
-		local po = wp.portal.GetOrigin(), pn = wp.portal.GetForwardVector()
-		local wall = fabs(pn.z) < 0.5
-		local aim = wall ? po - pn * 48 : po   // walk past the plane of a wall portal
-		local dir = SoloNorm(SoloFlat(aim - o))
-		local gap = wall ? SoloDot(SoloFlat(o - po), SoloNorm(SoloFlat(pn))) : 0.0
-		local speed = wall ? SoloPropulsionMoveSpeed(t, m, o, v, dir, gap, SOLO_WALK_SPEED, false) : SOLO_WALK_SPEED
-		local want = dir * speed
-		// raised wall portal: its bottom edge (centre - SOLO_PORTAL_HALF_H) above a step -> jump in. The jump is
-		// sized to clear the edge with margin and started early enough to reach that height at the wall.
-		if (wall && SoloOnGround(bot) && (!("pjT" in m) || t - m.pjT > 0.8)) {
-			local need = po.z - SOLO_PORTAL_HALF_H - o.z
-			if (speed > SOLO_WALK_SPEED + 40 && gap < speed * 0.15 + 16 && need < 20 && po.z - o.z >= 20) {
-				local rise = po.z - o.z - 36.0
-				if (rise < 8.0) rise = 8.0
-				local vz = rise / 0.15 + SOLO_GRAVITY * 0.075
-				if (vz > SOLO_JUMP_SPEED) vz = SOLO_JUMP_SPEED
-				m.pjT <- t
-				SoloLog(format("propulsion: portal jump at speed %.0f (gap %.0f)", speed, gap))
-				bot.SetVelocity(Vector(want.x, want.y, vz))
-				return
-			}
-			if (need > SOLO_STEP_UP) {
-				local h = need + 14.0
-				if (h > 120.0) h = 120.0
-				local vz = sqrt(2.0 * SOLO_GRAVITY * h)
-				local reach = speed * (vz / SOLO_GRAVITY) * 0.8 + 16.0   // flat distance covered rising
-				if (gap < reach) {
-					m.pjT <- t
-					SoloLog(format("portal jump: edge %.0f above feet, vz %.0f, gap %.0f", need, vz, gap))
-					bot.SetVelocity(Vector(want.x, want.y, vz))
-					return
-				}
-			}
-		}
-		bot.SetVelocity(Vector(want.x, want.y, v.z))
+		SoloBotPortalStep(t, m, wp.portal, o, v)
 		return
 	}
 	m.lastOrg = o
