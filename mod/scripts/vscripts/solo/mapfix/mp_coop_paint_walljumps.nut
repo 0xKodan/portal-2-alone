@@ -50,6 +50,8 @@
 	SoloPathPush(s, cur, route.land, 360.0, "walljump", null, route)
 }
 
+::SOLO_WALLJUMP_RUN <- 175.0
+::SOLO_WALLJUMP_RUNUP <- 48.0
 ::SoloBotWallJumpTick <- function(t, m, wp, o, v) {
 	local route = wp.gel, bot = Solo.bot
 	if (t - m.wpT0 > 7.0 || !route.bridge.IsValid() || (route.bridge.GetOrigin() - route.wall).Length() > 4 ||
@@ -58,13 +60,35 @@
 		SoloBotMoveDone(false, "봇: 반발 젤 벽 점프 실패")
 		return
 	}
-	if (!("wallJump" in m) || m.wallJump.k != m.k) m.wallJump <- { k = m.k, launched = false }
+	if (!("wallJump" in m) || m.wallJump.k != m.k) m.wallJump <- { k = m.k, launched = false, dir = 0, run = false }
 	local state = m.wallJump
 	if (!state.launched) {
-		local d = SoloFlat(route.launch - o), gap = d.Length()
+		// Run-up: stand back from the launch spot, run at the wall through it and jump there with a real jump
+		// input like a player. (Setting 500u/s outright from a standstill flung the bot off like a shot.)
+		if (state.run) {
+			local past = state.dir * (o.x - route.launch.x)
+			if (past >= 0 && SoloOnGround(bot)) {
+				state.launched = true
+				SoloLog("wall jump launch " + SoloVecStr(o) + " direction " + state.dir + " speed " + format("%.0f", SoloFlat(v).Length()))
+				SoloBotCmd("+jump")
+				SoloLater(0.1, function() { SoloBotCmd("-jump") })
+				return
+			}
+			local lane = route.launch.y - o.y
+			bot.SetVelocity(Vector(state.dir * SOLO_WALLJUMP_RUN, lane * 4.0, v.z))
+			return
+		}
+		local start = state.dir == 0 ? route.launch : route.launch - Vector(state.dir * SOLO_WALLJUMP_RUNUP, 0, 0)
+		local d = SoloFlat(start - o), gap = d.Length()
 		if (gap > 2) {
 			local want = SoloNorm(d) * (gap > 20 ? SOLO_WALK_SPEED : gap * 8)
 			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			return
+		}
+		bot.SetVelocity(Vector(0, 0, v.z))
+		if (state.dir != 0) {
+			SoloBotCmd(format("setang 0 %.2f 0", state.dir < 0 ? 180.0 : 0.0))
+			state.run = true
 			return
 		}
 		if (!SoloGelGroundContact(o)) return
@@ -72,9 +96,7 @@
 		if (check.paint == null && t - check.sent < 0.5) return
 		local dir = check.paint != null ? SoloWallJumpDirection(check.paint) : 0
 		if (dir == 0) { SoloBotMoveDone(false, "봇: 마주 보는 두 벽에 반발 젤이 필요함"); return }
-		state.launched = true
-		SoloLog("wall jump launch " + SoloVecStr(o) + " direction " + dir)
-		bot.SetVelocity(Vector(dir * 500.0, 0, SOLO_JUMP_SPEED))
+		state.dir = dir
 		return
 	}
 	if (fabs(o.z - route.land.z) < 8 && o.x <= 74 && fabs(v.z) < 8 && SoloGelGroundContact(o)) {

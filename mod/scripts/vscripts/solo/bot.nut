@@ -643,6 +643,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		local landed = leap && ("leapJumped" in m) && m.leapJumped && onGround && SoloFlat(wp.pos - o).Length() < 64
 		if (landed || (fabs(o.z - wp.pos.z) < 40 && onGround && (!leap || SoloFlat(wp.pos - o).Length() < 48))) {
 			if ("leapJumped" in m) m.leapJumped = false
+			if ("leapJumpT" in m) m.leapJumpT = null
 			m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
 			if (m.k >= m.path.len()) { SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
 			return
@@ -659,6 +660,10 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 					local need = SoloFlat(wp.pos - o) * (1.0 / tl), cap = SoloFlat(v).Length()
 					if (cap < SOLO_WALK_SPEED) cap = SOLO_WALK_SPEED
 					if (need.Length() > cap) need = SoloNorm(need) * cap
+					// ease into it: snapping there in one tick halved the speed at the top of a leap jump - a visible
+					// brake in the air
+					local cur = SoloFlat(v)
+					need = cur + (need - cur) * 0.25
 					bot.SetVelocity(Vector(need.x, need.y, v.z))
 				}
 			}
@@ -687,16 +692,31 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		// (once per waypoint: on a rising platform there is "no floor ahead" all the way up - it jumped again and again)
 		if (wp.type == "leapjump" && !(("leapJumped" in m) && m.leapJumped) && SoloOnGround(bot) &&
 			SoloFindFloor(o.x + dir.x * 18, o.y + dir.y * 18, o.z + 4, o.z - SOLO_STEP_UP - 4) == null) {
+			// a real jump input (keeps the running momentum, plays the jump) - setting the velocity outright
+			// snapped the bot forward off the ground like a shove
 			m.leapJumped <- true
+			m.leapJumpT <- t
 			SoloLog("leap: jump at the edge " + SoloVecStr(o))
-			bot.SetVelocity(Vector(want.x, want.y, SOLO_JUMP_SPEED))
+			SoloBotCmd(format("setang 0 %.2f 0", SoloVecAng(SoloFlat(want))[1]))
+			SoloBotCmd("+jump")
+			SoloLater(0.1, function() { SoloBotCmd("-jump") })
 			m.lastCheckT = t; m.lastCheckPos = o
 			return
 		}
+		// the jump input did not take (still standing at the edge): push off directly
+		if (wp.type == "leapjump" && ("leapJumpT" in m) && m.leapJumpT != null && t - m.leapJumpT > 0.25) {
+			m.leapJumpT = null
+			if (SoloFindFloor(o.x + dir.x * 18, o.y + dir.y * 18, o.z + 4, o.z - SOLO_STEP_UP - 4) == null) {
+				SoloLog("leap: jump input missed - push off " + SoloVecStr(o))
+				bot.SetVelocity(Vector(v.x, v.y, SOLO_JUMP_SPEED))
+				return
+			}
+		}
 		bot.SetVelocity(Vector(want.x, want.y, v.z))
-		if (SoloBot.act == null && t - SoloBot.lastFaceT > 0.3) {
+		// face the way we actually move (quicker on a leap: a jump taken looking off to the side reads as a shove)
+		if (SoloBot.act == null && t - SoloBot.lastFaceT > (leap ? 0.1 : 0.3)) {
 			SoloBot.lastFaceT = t
-			SoloBotCmd(format("setang 0 %.2f 0", SoloVecAng(dir)[1]))
+			SoloBotCmd(format("setang 0 %.2f 0", SoloVecAng(leap ? SoloFlat(want) : dir)[1]))
 		}
 		// pushed for a while without falling: something (a clip) keeps us on the ledge
 		if (t - m.lastCheckT > 1.5) {
