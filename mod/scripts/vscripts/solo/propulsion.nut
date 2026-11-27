@@ -32,6 +32,16 @@
 		nearest = d
 		painted = (r.paint & (2 << (i * 2))) != 0
 	}
+	// Between live probes, use the runway survey that authorized this portal run.
+	if (nearest == 32.0 && "portalRun" in m) {
+		local p = m.portalRun.probe
+		foreach (i, sample in p.samples) {
+			local d = (sample.pos - o).Length()
+			if (d >= nearest) continue
+			nearest = d
+			painted = (p.paint & (2 << (i * 2))) != 0
+		}
+	}
 	if (onGround && distance > 20 && t - r.sent > 0.09 && r.pending.len() == 0) {
 		local points = []
 		foreach (ahead in [0.0, 24.0, 48.0, 72.0]) {

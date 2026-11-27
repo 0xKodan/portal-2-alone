@@ -95,6 +95,7 @@
 }
 
 ::SoloBotFlyIntoPortal <- function(portal) {
+	if (SoloPortalRunPing(portal)) return
 	local n = portal.GetForwardVector()
 	if (n.z < 0.5) { SoloBotEnterPortal(portal); return }   // the wall approach uses any propulsion paint underfoot
 	local L = SoloFlingLaunch(portal)

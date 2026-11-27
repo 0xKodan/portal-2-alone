@@ -187,6 +187,7 @@
 	case "funnel_walk":
 	case "funnel_ride":
 	case "move_here":
+		if (sig.cmd == "move_here" && SoloBot.move != null && ("portalRun" in SoloBot.move)) SoloBot.move = null
 		// the ping ray went through an excursion funnel: get in and ride it (funnel.nut)
 		// (a stacked ping was judged when it was stacked: funnelEnt - the beam, or null)
 		local fch = null

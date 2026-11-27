@@ -30,6 +30,10 @@
 // Called first by the radial dispatch: true when the stack took the ping
 ::SoloStackIntercept <- function(sig) {
 	if (SoloStack.run != null) {   // running: pings wait for the run to finish
+		if (SoloStack.run.landing != null && sig.cmd == "move_here") {
+			SoloStackClear("취소")
+			return false
+		}
 		SoloHud("행동 실행 중 - 끝난 뒤에 핑하세요 (B: 취소)", 1.5)
 		return true
 	}
@@ -84,10 +88,12 @@
 
 ::SoloStackStart <- function() {
 	local items = SoloStack.items
+	local m = SoloBot.move, landing = m != null && ("portalRun" in m) ? m : null
 	SoloStack.on = false
-	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, deadline = 0.0, started = false, cdUntil = 0.0 }
+	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, deadline = 0.0, started = false, cdUntil = 0.0, landing = landing }
 	SoloLog("stack: run " + items.len() + " action(s)")
-	SoloStackDo()
+	if (landing == null) SoloStackDo()
+	else SoloLog("stack: waiting for propulsion landing")
 	SoloStackShow(true)
 }
 // start action r.i
@@ -131,7 +137,16 @@
 	local r = SoloStack.run
 	SoloStackShow(false)
 	if (r == null) return
+	if (r.landing != null) {
+		if (r.landing.portalRun.phase == "landed") {
+			r.landing = null
+			SoloStackDo()
+		} else if (SoloBot.move != r.landing) SoloStackClear("취소")
+		return
+	}
 	if (t < r.waitUntil) return
+	local m = SoloBot.move
+	if (m != null && ("portalRun" in m)) return
 	if (!SoloStackBotIdle() && t < r.deadline) return
 	if (t >= r.deadline) SoloLog("stack: action " + (r.i + 1) + " took too long - going on")
 	r.i++

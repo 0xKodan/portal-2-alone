@@ -39,3 +39,42 @@
 	}
 	return false
 }
+
+::SoloSpeedFlingHints <- {
+	next = 0.0, shown = ""
+	loop = ["포탈 보고 날아가기 핑: 추진젤에서 계속 달리기", "+mouse_menu"]
+	fling = ["포탈 보고 날아가기 핑: 추진젤 타고 날아가기", "+mouse_menu"]
+	stack = ["행동 쌓기", "solo_stack"]
+	move = ["착지 후 갈 곳에 이동 핑: 행동 추가", "+mouse_menu"]
+	run = ["포탈을 옮긴 뒤 행동 실행", "solo_stack"]
+}
+
+::SoloSpeedFlingHintTick <- function(t) {
+	local h = SoloSpeedFlingHints
+	if (!Solo.ready || t < h.next) return
+	h.next = t + 0.2
+	local want = "", m = SoloBot.move
+	if (m != null && ("portalRun" in m)) {
+		local r = m.portalRun
+		if (r.loop && r.phase != "probe" && SoloStack.run == null) {
+			if (r.phase == "run" && !SoloStack.on) want = "stack"
+			else if (SoloStack.on) {
+				foreach (it in SoloStack.items) if (it.cmd == "move_here") want = "run"
+				if (want == "" && r.phase == "run") want = "move"
+			}
+		}
+	} else if (m == null && SoloPath.search == null && SoloStack.run == null && SoloSettled()) {
+		local from = SoloBotFloor()
+		foreach (entry, info in SoloPortal.info) {
+			local r = SoloPortalRunRoute(entry, from)
+			if (r == null || !SoloPortalRunProbe(r, t).painted) continue
+			want = r.loop ? "loop" : "fling"
+			if (r.loop) break
+		}
+	}
+	if (want == h.shown) return
+	if (h.shown != "") SoloHintEnd("solo_hint_speed_fling_" + h.shown)
+	h.shown = want
+	if (want != "") SoloHint("solo_hint_speed_fling_" + want, h[want][0], h[want][1])
+}
+Solo.tickFns.append(SoloSpeedFlingHintTick)
