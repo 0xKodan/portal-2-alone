@@ -60,10 +60,10 @@
 	local direct = sig.ent < 0 && pos.x >= 340 && pos.x <= 384 &&
 		fabs(pos.y - from.y) <= 3 && fabs(pos.z + 192) < 6 && SoloSigPing(sig).isFloor
 	local finish = direct ? pos : straight
-	local resume = direct ? null : function(ok) : (sig) {
+	local onClear = function(ok) : (sig) {
 		if (ok) SoloRadialDo(sig)
 	}
-	SoloBotFollow([{ pos = clear, type = "walk", portal = null }, { pos = finish, type = "walk", portal = null }], finish, resume)
+	SoloBotFollow([{ pos = clear, type = "walk", portal = null }, { pos = finish, type = "walk", portal = null }], finish, direct ? null : onClear)
 	SoloLog("propulsion portal: running through crusher lane before resolving the destination")
 	SoloBotTickMove(Time())
 	return true
