@@ -97,9 +97,13 @@
 	SoloStackShow(true)
 }
 // start action r.i
-::SoloStackDo <- function() {
+::SoloStackDo <- function(landed = false) {
 	local r = SoloStack.run, it = r.items[r.i]
 	SoloLog("stack: action " + (r.i + 1) + " " + it.cmd)
+	if (landed && it.cmd == "move_here" && ("SoloMapStackLandingMove" in getroottable()) && SoloMapStackLandingMove(it)) {
+		SoloStackDispatched(0.5)
+		return
+	}
 	if (it.cmd != "countdown") { SoloRadialDo(it); SoloStackDispatched(0.5); return }
 	// the wait, and what comes right after it on zero
 	r.cdUntil = Time() + SOLO_COUNTDOWN_SECS
@@ -140,7 +144,7 @@
 	if (r.landing != null) {
 		if (r.landing.portalRun.phase == "landed") {
 			r.landing = null
-			SoloStackDo()
+			SoloStackDo(true)
 		} else if (SoloBot.move != r.landing) SoloStackClear("취소")
 		return
 	}

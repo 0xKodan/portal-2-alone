@@ -1,5 +1,5 @@
 // Run on mp_coop_paint_speed_fling. Coat the runway through the map's own paint feed.
-::PaintPortalRunTest <- { stage = 0, until = 0.0, deadline = 0.0, run = null, goal = Vector(340, -352, -192) }
+::PaintPortalRunTest <- { stage = 0, until = 0.0, deadline = 0.0, run = null, goal = Vector(520, -496.8, -192) }
 
 ::PaintPortalRunTestTick <- function(t) {
 	local s = PaintPortalRunTest
@@ -47,7 +47,7 @@
 		s.stage = 5; s.until = t + 0.25; break
 	case 5:
 		SoloTest(SoloSpeedFlingHints.shown == "move", "paint_portal_move_hint", SoloSpeedFlingHints.shown)
-		SoloStackIntercept({ cmd = "move_here", ent = -1, pos = s.goal, normal = Vector(0, 0, 1) })
+		SoloStackIntercept({ cmd = "move_here", ent = -1, pos = Vector(576, -496.8, -115.2), normal = Vector(-1, 0, 0) })
 		s.stage = 6; s.until = t + 0.25; break
 	case 6:
 		if (SoloFlat(Solo.bot.GetVelocity()).Length() < 710) return
@@ -67,7 +67,10 @@
 		if (s.run.phase != "landed") return
 		SoloTest(SoloStack.run != null && SoloStack.run.started && SoloFlat(Solo.bot.GetVelocity()).Length() > 250,
 			"paint_portal_stack_starts_on_landing", "bot " + SoloVecStr(Solo.bot.GetOrigin()) + " v " + SoloVecStr(Solo.bot.GetVelocity()))
-		s.stage = 9; s.until = t + 3.5; break
+		local move = SoloBot.move
+		SoloTest(SoloPath.search == null && move != null && move.path[0].pos.x == 320 && fabs(move.path[0].pos.y + 352) < 4,
+			"paint_portal_stack_runs_straight_before_turning", move == null ? "no movement" : SoloVecStr(move.path[0].pos))
+		s.stage = 9; s.until = t + 5.0; break
 	case 9:
 		local arrived = Solo.bot.GetHealth() > 0 && (Solo.bot.GetOrigin() - s.goal).Length() < 24
 		SoloTest(arrived, "paint_portal_stack_crosses_crushers", "bot " + SoloVecStr(Solo.bot.GetOrigin()))
