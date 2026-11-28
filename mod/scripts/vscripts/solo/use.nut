@@ -218,14 +218,14 @@
 // A countdown ping on anything else (a portalable wall/floor): the bot fires a portal there at zero - e.g. the human
 // keeps falling through a portal loop on one side while the bot must put the exit on the other side at the right
 // moment. Fired from the bot's own spot when it sees the point (assist fire would wait for the falling human to land).
-::SoloBotCountdownFire <- function(sig) {
+::SoloBotCountdownFire <- function(sig, secs) {
 	sig = SoloSigOnPortal(sig)
-	local ping = SoloSigPing(sig), go = Time() + SOLO_COUNTDOWN_SECS
+	local ping = SoloSigPing(sig), go = Time() + secs
 	local slot = SoloSigSlot(sig)
 	SoloBotFace(ping.pos)
-	SoloLog("countdown -> portal " + slot + " at " + SoloVecStr(ping.pos) + " in " + SOLO_COUNTDOWN_SECS + " s")
+	SoloLog("countdown -> portal " + slot + " at " + SoloVecStr(ping.pos) + " in " + secs + " s")
 	SoloHud("봇: 0에 포탈 " + (slot + 1) + " 발사", 1.5)
-	SoloLater(SOLO_COUNTDOWN_SECS - 0.15, function() : (slot, ping) {
+	SoloLater(secs - 0.15, function() : (slot, ping) {
 		local eye = Solo.bot.EyePosition(), aimAt = ping.pos + ping.normal * 1.5
 		local tr = SoloTrace(eye, aimAt, Solo.bot)
 		local sees = tr.frac >= 0.99 || (tr.pos - aimAt).Length() <= 8
@@ -236,12 +236,12 @@
 	})
 }
 
-::SoloBotCountdown <- function(sig) {
+::SoloBotCountdown <- function(sig, secs) {
 	// at a lever / button (the ping lands on or next to one): work it at zero; anywhere else: a portal at zero
 	local near = false
 	foreach (c in SoloCountdownTargets()) if ((c.ent.GetCenter() - sig.pos).Length() < 160) near = true
-	if (!near) { SoloBotCountdownFire(sig); return }
-	local go = Time() + SOLO_COUNTDOWN_SECS
+	if (!near) { SoloBotCountdownFire(sig, secs); return }
+	local go = Time() + secs
 	local hp = Solo.human.GetOrigin(), bp = Solo.bot.GetOrigin()
 	// the human's own: the one closest to the human, when within reach
 	local mine = null, mineD = 140.0
@@ -331,7 +331,7 @@
 ::SOLO_LEVER_HINT_DIST <- 128.0
 ::SOLO_LEVER_HINTS <- {   // [caption, key binding]
 	on = ["행동 쌓기", "solo_stack"],
-	cd = ["카운트다운 핑: " + SOLO_COUNTDOWN_SECS.tointeger() + "초 기다리기", "+mouse_menu"],
+	cd = ["카운트다운 핑: 기다리기 (휠로 1~9초)", "+mouse_menu"],
 	lever = ["레버를 보고 보기 핑: 레버 당기기", "+mouse_menu"],
 	run = ["행동 실행", "solo_stack"]
 }

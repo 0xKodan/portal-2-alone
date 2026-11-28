@@ -4,7 +4,7 @@ element. Writes mod/vpk/resource/ui/hud_challenge_stats_panel.res and the key-ca
 
 The element is stretched over the bottom of the screen (no background of its own); every picture the stack box can
 show is a child here, hidden, and the plugin switches them by name (solo_stackhud, plugin/solo_radial.cpp):
-  SkBg SkTitle SkTitleRun SkCd1..3 SkEmpty SkHintCd SkHintCdN SkHintRun SkHintKey SkHintKeyB SkHintCancel
+  SkBg SkTitle SkTitleRun SkCd1..9 SkEmpty SkWheelBg SkWheel (the ping menu's wait: "the wheel sets the seconds") SkHintCd SkHintCdN SkHintRun SkHintKey SkHintKeyB SkHintCancel
   SkRunKey SkRunKeyB SkRunCancel (the cancel key while running)
   Sk<slot>_<type>   one ping icon per slot and type (the game's own radial menu icons, vgui/hud/commands/*)
   Sk<slot>_Cur      the frame behind the action being done
@@ -25,6 +25,9 @@ ICONS = ["hud/commands/button_press", "hud/commands/move_here", "solo/cmd_portal
          "solo/cmd_portal1", "hud/commands/portal_enter_floor", "hud/commands/portal_exit_floor",
          "hud/commands/box_pickup", "hud/commands/box_drop", "hud/commands/generic_look", "solo/cmd_lever",
          "hud/commands/countdown"]
+# 11..19: an n-second wait (1..9; the game has countdown_1..3, 4..9 are ours: countdown_icons())
+CD_ICONS = ["hud/commands/countdown_%d" % n if n <= 3 else "solo/countdown_%d" % n for n in range(1, 10)]
+ICONS += CD_ICONS
 PANEL_TALL = 150          # the element: the bottom 150 units of the screen, full width
 BG = "0 0 0 180"          # the swap counter's own box colour
 FONT = "GamerTag"         # the swap counter's font
@@ -144,8 +147,31 @@ def portal_icon(n):
     ss.material("cmd_portal%d" % n, im.resize((128, 128), Image.LANCZOS), True)
 
 
+def countdown_icons():
+    """the ping menu's n-second wait for n = 4..9, like the game's countdown_1..3: the game's stopwatch with the digit
+    erased (assets/countdown_face.png, from vgui/hud/commands/countdown_3) and the digit in Arial Black, which matches
+    the game's 1..3 (34 px tall, centred where theirs are)"""
+    from PIL import Image, ImageDraw, ImageFont
+    face = Image.open(os.path.join(ss.ROOT, "tools", "assets", "countdown_face.png")).convert("RGBA")
+    fontpath = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "ariblk.ttf")
+    K = 8
+    probe = ImageFont.truetype(fontpath, 10 * K)
+    bb = ImageDraw.Draw(Image.new("L", (8, 8))).textbbox((0, 0), "3", font=probe)
+    font = ImageFont.truetype(fontpath, int(10 * K * 34 * K / (bb[3] - bb[1])))
+    for n in range(4, 10):
+        big = Image.new("L", (128 * K, 128 * K), 0)
+        d = ImageDraw.Draw(big)
+        bb = d.textbbox((0, 0), str(n), font=font)
+        cx, cy = 64 * K, 69 * K   # the digit box of the game's icons: x 50..77, y 52..85
+        d.text((cx - (bb[0] + bb[2]) / 2, cy - (bb[1] + bb[3]) / 2), str(n), font=font, fill=255)
+        im = face.copy()
+        im.paste((255, 255, 255, 255), (0, 0), big.resize((128, 128), Image.LANCZOS))
+        ss.material("countdown_%d" % n, im, True)
+
+
 def main():
     keycap()
+    countdown_icons()
     lever_icon()
     portal_icon(1)
     portal_icon(2)
@@ -170,8 +196,12 @@ def main():
     tx = BOX_X + PAD
     out.append(label("SkTitle", tx, ROW_TITLE, 120, 15, "행동 쌓기", z=2))
     out.append(label("SkTitleRun", tx, ROW_TITLE, 120, 15, "행동 실행", color="255 220 120 255", z=2))
-    for n in (1, 2, 3):   # the countdown before zero, right after the title
-        out.append(image("SkCd%d" % n, tx + 64, ROW_TITLE - 4, 22, 22, img="hud/commands/countdown_%d" % n, z=2))
+    for n in range(1, 10):   # the countdown before zero, right after the title
+        out.append(image("SkCd%d" % n, tx + 64, ROW_TITLE - 4, 22, 22, img=CD_ICONS[n - 1], z=2))
+    # over the box while the ping menu points at the wait (the plugin shows it): the wheel sets its seconds
+    out.append(image("SkWheelBg", BOX_X, BOX_Y - 24, BOX_W, 20, fill=BG, z=0))
+    out.append(label("SkWheel", tx, BOX_Y - 21, BOX_W - 2 * PAD, 15, "휠: 대기 시간 · 메뉴 키를 놓아 추가",
+                     color="255 220 120 255", z=2))
     out.append(label("SkEmpty", tx, ROW_ICONS + 4, BOX_W - 2 * PAD, 15, "핑으로 행동을 추가", color="170 176 184 255", z=2))
     for i in range(SLOTS):
         x = tx + i * STEP

@@ -209,6 +209,129 @@
 		"enabled"		"1"
 	}
 
+	"SkCd4"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"SkCd4"
+		"xpos"		"80"
+		"ypos"		"76"
+		"wide"		"22"
+		"tall"		"22"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_4"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"SkCd5"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"SkCd5"
+		"xpos"		"80"
+		"ypos"		"76"
+		"wide"		"22"
+		"tall"		"22"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_5"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"SkCd6"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"SkCd6"
+		"xpos"		"80"
+		"ypos"		"76"
+		"wide"		"22"
+		"tall"		"22"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_6"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"SkCd7"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"SkCd7"
+		"xpos"		"80"
+		"ypos"		"76"
+		"wide"		"22"
+		"tall"		"22"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_7"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"SkCd8"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"SkCd8"
+		"xpos"		"80"
+		"ypos"		"76"
+		"wide"		"22"
+		"tall"		"22"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_8"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"SkCd9"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"SkCd9"
+		"xpos"		"80"
+		"ypos"		"76"
+		"wide"		"22"
+		"tall"		"22"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_9"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"SkWheelBg"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"SkWheelBg"
+		"xpos"		"10"
+		"ypos"		"51"
+		"wide"		"216"
+		"tall"		"20"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"fillcolor"		"0 0 0 180"
+		"zpos"		"0"
+		"enabled"		"1"
+	}
+
+	"SkWheel"
+	{
+		"ControlName"		"Label"
+		"fieldName"		"SkWheel"
+		"xpos"		"16"
+		"ypos"		"54"
+		"wide"		"204"
+		"tall"		"15"
+		"labelText"		"휠: 대기 시간 · 메뉴 키를 놓아 추가"
+		"textAlignment"		"west"
+		"font"		"GamerTag"
+		"fgcolor_override"		"255 220 120 255"
+		"visible"		"0"
+		"paintbackground"		"0"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"SkEmpty"
 	{
 		"ControlName"		"Label"
@@ -403,6 +526,141 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"hud/commands/countdown"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_11"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_11"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_1"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_12"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_12"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_2"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_13"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_13"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_3"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_14"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_14"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_4"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_15"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_15"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_5"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_16"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_16"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_6"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_17"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_17"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_7"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_18"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_18"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_8"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_19"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_19"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_9"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -602,6 +860,141 @@
 		"enabled"		"1"
 	}
 
+	"Sk1_11"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_11"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_1"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_12"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_12"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_2"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_13"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_13"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_3"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_14"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_14"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_4"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_15"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_15"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_5"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_16"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_16"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_6"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_17"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_17"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_7"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_18"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_18"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_8"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_19"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_19"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_9"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk1_Done"
 	{
 		"ControlName"		"ImagePanel"
@@ -793,6 +1186,141 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"hud/commands/countdown"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_11"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_11"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_1"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_12"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_12"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_2"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_13"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_13"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_3"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_14"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_14"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_4"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_15"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_15"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_5"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_16"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_16"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_6"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_17"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_17"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_7"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_18"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_18"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_8"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_19"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_19"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_9"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -992,6 +1520,141 @@
 		"enabled"		"1"
 	}
 
+	"Sk3_11"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_11"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_1"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_12"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_12"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_2"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_13"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_13"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_3"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_14"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_14"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_4"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_15"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_15"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_5"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_16"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_16"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_6"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_17"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_17"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_7"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_18"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_18"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_8"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_19"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_19"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_9"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk3_Done"
 	{
 		"ControlName"		"ImagePanel"
@@ -1183,6 +1846,141 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"hud/commands/countdown"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_11"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_11"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_1"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_12"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_12"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_2"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_13"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_13"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_3"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_14"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_14"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_4"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_15"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_15"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_5"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_16"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_16"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_6"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_17"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_17"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_7"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_18"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_18"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_8"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_19"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_19"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_9"
 		"zpos"		"2"
 		"enabled"		"1"
 	}
@@ -1382,6 +2180,141 @@
 		"enabled"		"1"
 	}
 
+	"Sk5_11"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_11"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_1"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_12"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_12"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_2"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_13"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_13"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_3"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_14"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_14"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_4"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_15"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_15"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_5"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_16"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_16"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_6"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_17"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_17"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_7"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_18"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_18"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_8"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_19"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_19"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_9"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk5_Done"
 	{
 		"ControlName"		"ImagePanel"
@@ -1577,6 +2510,141 @@
 		"enabled"		"1"
 	}
 
+	"Sk6_11"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_11"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_1"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_12"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_12"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_2"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_13"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_13"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_3"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_14"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_14"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_4"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_15"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_15"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_5"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_16"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_16"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_6"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_17"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_17"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_7"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_18"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_18"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_8"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_19"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_19"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_9"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk6_Done"
 	{
 		"ControlName"		"ImagePanel"
@@ -1768,6 +2836,141 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"hud/commands/countdown"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_11"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_11"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_1"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_12"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_12"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_2"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_13"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_13"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"hud/commands/countdown_3"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_14"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_14"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_4"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_15"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_15"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_5"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_16"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_16"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_6"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_17"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_17"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_7"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_18"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_18"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_8"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_19"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_19"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/countdown_9"
 		"zpos"		"2"
 		"enabled"		"1"
 	}

@@ -315,7 +315,7 @@
 		SoloLookAt(sig, target)
 		break
 	case "countdown":
-		SoloBotCountdown(sig)
+		SoloBotCountdown(sig, SOLO_COUNTDOWN_SECS)
 		break
 	default:
 		SoloHud("아직 지원 안 하는 핑: " + sig.cmd, 1.2)

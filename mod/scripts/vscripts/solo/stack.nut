@@ -3,7 +3,8 @@
 //  2. every ping after it goes onto the stack instead of being done (a countdown ping too: a wait, see below)
 //  3. the stack key again: the bot does the first action, then the next one each time the previous one is over
 //     (walks, pickups, door waits ...); with nothing stacked it just leaves stack mode
-// A countdown ping on the stack is a wait of SOLO_COUNTDOWN_SECS (shown as 3-2-1): portal > countdown > button opens
+// A countdown ping on the stack is a wait of SOLO_COUNTDOWN_SECS, or 1..9 s set with the mouse wheel in the ping menu
+// (the plugin: SoloRadialWaitSecs, kept as the item's secs; shown as n..1): portal > countdown > button opens
 // the portal and presses 3 s later. Followed by a button / lever ping the bot walks up during the wait and works it at
 // zero; followed by a portal ping it fires at zero (so the human can act on zero at the same moment).
 // The stop key (B) empties the stack and leaves stack mode, also while it runs. Outside stack mode a countdown ping
@@ -15,13 +16,17 @@
 ::SOLO_STACK_NAMES <- {
 	move_here = "이동", funnel_walk = "이동", funnel_ride = "터널 타기", portal_place_floor = "포탈 2 쏘기", portal_place_wall = "포탈 1 쏘기",
 	portal_enter = "포탈 들어가기", portal_exit = "포탈로 뛰어들기", box_pickup = "큐브 집기",
-	box_putdown = "큐브 내려놓기", look = "보기", countdown = "3초 대기", catapult_ride = "발사대 타기"
+	box_putdown = "큐브 내려놓기", look = "보기", catapult_ride = "발사대 타기"
 }
 ::SoloStackName <- function(sig) {
 	if (SoloSigPullsLever(sig)) return "레버 당기기"
 	if (sig.cmd.find("button") == 0) return "버튼 누르기"
+	if (sig.cmd == "countdown") return SoloWaitSecs(sig).tointeger() + "초 대기"
 	return sig.cmd in SOLO_STACK_NAMES ? SOLO_STACK_NAMES[sig.cmd] : sig.cmd
 }
+// a stacked wait's seconds (its own, from the wheel, or the countdown's)
+::SoloWaitSecs <- function(it) { return ("secs" in it) ? it.secs : SOLO_COUNTDOWN_SECS }
+::SoloRadialWaitSecs <- 0   // set by the plugin right before a countdown ping (1..9; 0: none)
 // a button or look ping at a lever: the bot pulls it (radial.nut)
 ::SoloSigPullsLever <- function(sig) {
 	return (sig.cmd.find("button") == 0 || sig.cmd == "look") && SoloSigLever(sig) != null
@@ -41,6 +46,11 @@
 	if (SoloStack.items.len() >= SOLO_STACK_MAX) { SoloHud("행동은 " + SOLO_STACK_MAX + "개까지 쌓을 수 있어요", 1.5); return true }
 	local copy = {}
 	foreach (k, v in sig) copy[k] <- v
+	if (sig.cmd == "countdown") {
+		local w = ::SoloRadialWaitSecs
+		copy.secs <- (w >= 1 && w <= 9) ? w.tofloat() : SOLO_COUNTDOWN_SECS
+	}
+	::SoloRadialWaitSecs = 0
 	// a move ping through a grating: resolved now, from where the human looks (at run time the eye is elsewhere)
 	if (sig.cmd == "funnel_ride") {
 		local fch = SoloDirectFunnelPing(sig.pos)
@@ -106,7 +116,8 @@
 	}
 	if (it.cmd != "countdown") { SoloRadialDo(it); SoloStackDispatched(0.5); return }
 	// the wait, and what comes right after it on zero
-	r.cdUntil = Time() + SOLO_COUNTDOWN_SECS
+	local secs = SoloWaitSecs(it)
+	r.cdUntil = Time() + secs
 	local next = r.i + 1 < r.items.len() ? r.items[r.i + 1] : null
 	if (next != null) {
 		local nearButton = false
@@ -115,12 +126,12 @@
 		if ((next.cmd.find("button") == 0 || lever != null) && nearButton) {
 			::SoloCountdownForce = lever != null ? lever : SoloSigEntity(next, SOLO_PEDESTAL_CLASSES, 96)
 			r.i++   // the press is part of the wait now
-			SoloBotCountdown(next); SoloStackDispatched(0.6 + SOLO_COUNTDOWN_SECS)
+			SoloBotCountdown(next, secs); SoloStackDispatched(0.6 + secs)
 			return
 		}
-		if (next.cmd.find("portal_place") == 0) { r.i++; SoloBotCountdownFire(next); SoloStackDispatched(0.5 + SOLO_COUNTDOWN_SECS); return }
+		if (next.cmd.find("portal_place") == 0) { r.i++; SoloBotCountdownFire(next, secs); SoloStackDispatched(0.5 + secs); return }
 	}
-	SoloStackDispatched(SOLO_COUNTDOWN_SECS)
+	SoloStackDispatched(secs)
 }
 // the current action has been started: wait at least `minWait`, then for the bot to be idle
 ::SoloStackDispatched <- function(minWait) {
@@ -167,6 +178,7 @@ Solo.tickFns.append(SoloStackTick)
 ::SoloStackIcon <- function(sig) {
 	local c = sig.cmd
 	if (SoloSigPullsLever(sig)) return 9   // (the lever, tools/stackhud.py)
+	if (c == "countdown") return 10 + SoloWaitSecs(sig).tointeger()   // 11..19: the n-second wait
 	if (c.find("button") == 0) return 0
 	local m = { move_here = 1, funnel_walk = 1, funnel_ride = 1, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,
 		box_pickup = 6, box_putdown = 7, look = 8, countdown = 10, catapult_ride = 5 }
@@ -197,7 +209,7 @@ Solo.tickFns.append(SoloStackTick)
 			parts.append("SkTitleRun=1")
 			parts.append("SkRunKey=1"); parts.append("SkRunKeyB=1"); parts.append("SkRunCancel=1")
 			local left = r.cdUntil - Time()
-			if (left > 0) parts.append("SkCd" + (left > 2 ? 3 : (left > 1 ? 2 : 1)) + "=1")
+			if (left > 0) { local n = ceil(left).tointeger(); parts.append("SkCd" + (n < 1 ? 1 : (n > 9 ? 9 : n)) + "=1") }
 		}
 		foreach (i, it in items) {
 			if (i >= SOLO_STACK_MAX) break
