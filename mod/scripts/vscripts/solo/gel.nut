@@ -86,6 +86,7 @@
 
 ::SoloGelProbeDone <- function(id, mask) {
 	if (SoloPortalRunProbes.len() != 0) SoloPortalRunPaintDone(id, mask)
+	SoloPropFlingProbeDone(id, mask)
 	local m = SoloBot.move
 	if (m != null && ("gelProbe" in m) && m.gelProbe.id == id) m.gelProbe.paint = mask
 	if (m != null && ("speedRun" in m)) {
