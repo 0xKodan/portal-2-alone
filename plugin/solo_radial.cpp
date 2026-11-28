@@ -736,7 +736,14 @@ static int RadialSlot() {
     return (*reinterpret_cast<GetActiveSlot**>(engine))[0x1FC / sizeof(void*)](engine);
 }
 
+// the ping menu's wait (countdown) while stacking: the seconds the wheel set (PatchWaitWheel, further down); 3 again each
+// time the menu opens, latched by the menu's signify and handed to the script with the ping (ClientCommand)
+static int g_waitSecs = 3;
+static int g_signifyWait = 0;
+static bool g_stackStacking = false;   // the stack box is up and taking pings (solo_stackhud with SkTitle=1)
+
 static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, const float* pos, const float* normal, int mode) {
+    if (!g_samplingFunnelWalk) g_waitSecs = 3;
     if (g_samplingFunnelWalk) {
         RadialTarget& target = g_samplingFunnelWalk->target;
         memcpy(target.pos, pos, sizeof(target.pos));
@@ -767,6 +774,7 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
 static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* command) {
     typedef void(__thiscall* Signify)(void*, const char*);
     const auto signify = reinterpret_cast<Signify>(g_funnelClient + 0x3C4770);
+    if (command && strcmp(command, "countdown") == 0) g_signifyWait = g_stackStacking ? g_waitSecs : 0;
     if (!g_coopView || strcmp(command, "funnel_walk") != 0) {
         signify(panel, command);
         return;
@@ -1244,6 +1252,223 @@ static bool StackHud(const CCommand& args) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: fault"); return false; }
 }
 
+// ---- the ping menu's wait while stacking: the mouse wheel sets its seconds (1..9) ----
+// client.dll, this build (portal2\radialmenu.cpp / radialbutton.cpp, read in the disassembly):
+//   CRadialMenu (the HUD element; its EditablePanel part at +0x38): the 9 CRadialButton* at +0x1C4, the armed one's
+//   index at +0x1E8 (9: none). SetArmedButton(int) 0x3BFA20 (thiscall, ret 4) runs whenever the cursor moves onto
+//   another wedge. A button's command: vfunc 0x3F8 -> KeyValues "Command", KeyValues::GetString 0x62FAD0 ("command");
+//   its icon: CRadialButton::SetImage(const char*) 0x3BE0A0 (the ImagePanel at +0x2AC, like the menu's "icon" key).
+//   The wheel: while the menu is up the wheel does not reach its vgui panels (OnMouseWheeled never ran) - it goes on
+//   as a key to the bindings (MWHEELUP/MWHEELDOWN, often +jump). So it is taken where the engine hands keys to the
+//   client: CHLClient::IN_KeyEvent(int down, ButtonCode_t, const char* binding), slot 20 of its vtable 0x768D74
+//   (0x0D1820, a jump to CInput::KeyEvent; 0 = swallowed). MOUSE_WHEEL_UP 112 / DOWN 113 (MOUSE_LEFT is 107, as the
+//   menu's own OnMouseReleased compares). Taken only while stacking, the menu is up and its armed wedge is the wait;
+//   anything else goes on as before.
+static constexpr size_t kRadialArm = 0x3BFA20;
+static const unsigned char kRadialArmOriginal[] = { 0x55, 0x8B, 0xEC, 0x53, 0x56 };   // push ebp; mov ebp,esp; push ebx; push esi
+static constexpr size_t kClientVt = 0x768D74, kInKeyEventBase = 0x0D1820;
+static constexpr int kInKeyEventSlot = 20, kWheelUp = 112, kWheelDown = 113;
+static char* g_waitClient = nullptr;
+static unsigned char* g_armTramp = nullptr;
+static char* g_radialMenu = nullptr;   // the CRadialMenu last armed
+static bool g_wheelHint = false;
+
+static const char* RadialArmedCommand(char* menu) {
+    int armed = *reinterpret_cast<int*>(menu + 0x1E8);
+    if (armed < 0 || armed >= 9) return nullptr;
+    char* button = *reinterpret_cast<char**>(menu + 0x1C4 + 4 * armed);
+    if (!button) return nullptr;
+    typedef void*(__thiscall * GetCommand)(void*);
+    void* kv = (*reinterpret_cast<GetCommand**>(button))[0x3F8 / 4](button);
+    if (!kv) return nullptr;
+    typedef const char*(__thiscall * GetString)(void*, const char*, const char*);
+    return reinterpret_cast<GetString>(g_waitClient + 0x62FAD0)(kv, "command", "");
+}
+static bool RadialOnWait(char* menu) {
+    if (!menu || !g_stackStacking) return false;
+    const char* c = RadialArmedCommand(menu);
+    return c && strcmp(c, "countdown") == 0;
+}
+// the armed wait wedge shows its seconds (the game's countdown_1..3, ours 4..9: tools/stackhud.py)
+static void RadialShowWait(char* menu) {
+    int armed = *reinterpret_cast<int*>(menu + 0x1E8);
+    char* button = *reinterpret_cast<char**>(menu + 0x1C4 + 4 * armed);
+    char icon[64];
+    if (g_waitSecs <= 3) _snprintf_s(icon, sizeof(icon), _TRUNCATE, "hud/commands/countdown_%d", g_waitSecs);
+    else _snprintf_s(icon, sizeof(icon), _TRUNCATE, "solo/countdown_%d", g_waitSecs);
+    typedef void(__thiscall * SetImage)(void*, const char*);
+    reinterpret_cast<SetImage>(g_waitClient + 0x3BE0A0)(button, icon);
+}
+static void WheelHint(bool on) {
+    if (on == g_wheelHint) return;
+    g_wheelHint = on;
+    if (!g_stackPanel || !IPanelOk()) return;
+    SetByName(g_stackPanel, on ? "SkWheelBg=1" : "SkWheelBg=0");
+    SetByName(g_stackPanel, on ? "SkWheel=1" : "SkWheel=0");
+}
+static void __fastcall RadialArmHook(char* menu, void*, int dir) {
+    reinterpret_cast<void(__thiscall*)(void*, int)>(g_armTramp)(menu, dir);
+    __try {
+        g_radialMenu = menu;
+        bool on = RadialOnWait(menu);
+        if (on) RadialShowWait(menu);
+        WheelHint(on);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("wait wheel: arm fault"); }
+}
+// the menu is up: its panel, found by name under the client root (kept while the name still matches - the HUD is
+// rebuilt per map), shown or hidden (vgui IPanel IsVisible)
+static const char kRadialPanelName[] = "RadialMenu";
+static VPANEL g_radialPanel = 0;
+static bool g_radialNameWarned = false;
+static bool RadialMenuOpen(char*) {
+    if (!IPanelOk()) return false;
+    const char* n = g_radialPanel ? PanelName(g_radialPanel) : nullptr;
+    if (!n || strcmp(n, kRadialPanelName) != 0) {
+        VPANEL root = ClientRoot();
+        g_radialPanel = root ? FindPanel(root, kRadialPanelName, 6) : 0;
+        if (!g_radialPanel) {
+            if (!g_radialNameWarned) { g_radialNameWarned = true; Log("wait wheel: RadialMenu panel not found"); }
+            return false;
+        }
+    }
+    return IPanelCall<bool>(15, g_radialPanel);
+}
+// the script redraws the box now and then ("Sk*=0" first): the hint again while the open menu still points at the wait
+static void WaitHintAgain() {
+    if (!g_waitClient || !g_radialMenu || !g_stackStacking) return;
+    __try {
+        if (RadialOnWait(g_radialMenu) && RadialMenuOpen(g_radialMenu)) WheelHint(true);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("wait wheel: hint fault"); }
+}
+// one wheel step on the wait (up +1, down -1): true when it was taken
+static int g_wheelLogs = 0;
+static void WheelLog(const char* where, int a, int b) {
+    if (g_wheelLogs >= 300) return;
+    g_wheelLogs++;
+    int open = -1, onWait = -1;
+    __try {
+        open = g_radialMenu && RadialMenuOpen(g_radialMenu) ? 1 : 0;
+        onWait = RadialOnWait(g_radialMenu) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { open = -2; }
+    char line[200];
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "wait wheel: %s %d %d (menu %d open %d wait %d stacking %d secs %d)",
+        where, a, b, g_radialMenu ? 1 : 0, open, onWait, g_stackStacking ? 1 : 0, g_waitSecs);
+    Log(line);
+}
+static bool WheelStep(bool up) {
+    bool take = false;
+    __try {
+        take = g_radialMenu && RadialOnWait(g_radialMenu) && RadialMenuOpen(g_radialMenu);
+        if (take) {
+            int s = g_waitSecs + (up ? 1 : -1);
+            g_waitSecs = s < 1 ? 1 : (s > 9 ? 9 : s);
+            RadialShowWait(g_radialMenu);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("wait wheel: step fault"); take = false; }
+    return take;
+}
+// (1) the key the engine hands to the client (when vgui did not take it)
+static bool g_wheelTaken[2] = { false, false };   // the press was taken: so is its release
+static int __fastcall WheelKeyEvent(void* self, void*, int down, int code, const char* binding) {
+    if (code == kWheelUp || code == kWheelDown) {
+        WheelLog("key", code, down);
+        bool& taken = g_wheelTaken[code == kWheelDown];
+        if (!down && taken) { taken = false; return 0; }
+        if (down && WheelStep(code == kWheelUp)) { taken = true; return 0; }
+    }
+    typedef int(__thiscall * KeyEvent)(void*, int, int, const char*);
+    return reinterpret_cast<KeyEvent>(g_waitClient + kInKeyEventBase)(self, down, code, binding);
+}
+// (2) vgui's turn, before the client's: IInputInternal::InternalMouseWheeled(int delta) (vgui2.dll CInputSystem, slot
+// 73 of its vtable, 0x41A0: posts "MouseWheeled" to the panel under the mouse and returns true - the engine then stops)
+static constexpr int kVguiWheelSlot = 73;
+static constexpr size_t kVguiWheelBase = 0x41A0;
+static void* g_vguiInput = nullptr;
+static char* g_vgui2 = nullptr;
+static bool __fastcall WheelVgui(void* self, void*, int delta) {
+    WheelLog("vgui", delta, 0);
+    if (delta != 0 && WheelStep(delta > 0)) return true;
+    typedef bool(__thiscall * Wheeled)(void*, int);
+    return reinterpret_cast<Wheeled>(g_vgui2 + kVguiWheelBase)(self, delta);
+}
+static void PatchVguiWheel() {
+    if (g_vguiInput) return;
+    HMODULE vg = GetModuleHandleA("vgui2.dll");
+    CreateInterfaceFn ci = vg ? (CreateInterfaceFn)GetProcAddress(vg, "CreateInterface") : nullptr;
+    void* in = ci ? ci("VGUI_InputInternal001", nullptr) : nullptr;
+    if (!in) { Log("wait wheel: no VGUI_InputInternal001"); return; }
+    char* base = reinterpret_cast<char*>(vg);
+    char* slot = reinterpret_cast<char*>(*reinterpret_cast<void***>(in) + kVguiWheelSlot);
+    void* orig = base + kVguiWheelBase;
+    if (!HudBytes(slot, reinterpret_cast<unsigned char*>(&orig), 4)) { Log("wait wheel: vgui2.dll differs, no vgui wheel"); return; }
+    g_vgui2 = base;
+    void* h = reinterpret_cast<void*>(&WheelVgui);
+    if (!HudWrite(slot, reinterpret_cast<unsigned char*>(&h), 4)) return;
+    g_vguiInput = in;
+    Log("wait wheel: vgui wheel installed");
+}
+static void UnpatchVguiWheel() {
+    if (!g_vguiInput) return;
+    void* orig = g_vgui2 + kVguiWheelBase;
+    HudWrite(reinterpret_cast<char*>(*reinterpret_cast<void***>(g_vguiInput) + kVguiWheelSlot), reinterpret_cast<unsigned char*>(&orig), 4);
+    g_vguiInput = nullptr;
+}
+static void PatchWaitWheel() {
+    if (g_waitClient) return;
+    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+    if (!client) return;
+    char* slot = reinterpret_cast<char*>(reinterpret_cast<void**>(client + kClientVt) + kInKeyEventSlot);
+    void* base = client + kInKeyEventBase;
+    if (!HudBytes(client + kRadialArm, kRadialArmOriginal, sizeof(kRadialArmOriginal)) ||
+        !HudBytes(slot, reinterpret_cast<unsigned char*>(&base), 4)) {
+        Log("wait wheel: client.dll differs, no wheel");
+        return;
+    }
+    if (!g_armTramp) {
+        g_armTramp = static_cast<unsigned char*>(VirtualAlloc(nullptr, 16, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        if (!g_armTramp) return;
+    }
+    g_waitClient = client;
+    memcpy(g_armTramp, kRadialArmOriginal, 5);
+    g_armTramp[5] = 0xE9;
+    unsigned rel = reinterpret_cast<unsigned>(client + kRadialArm + 5) - reinterpret_cast<unsigned>(g_armTramp + 10);
+    memcpy(g_armTramp + 6, &rel, 4);
+    unsigned char jmp[5] = { 0xE9 };
+    rel = reinterpret_cast<unsigned>(&RadialArmHook) - reinterpret_cast<unsigned>(client + kRadialArm + 5);
+    memcpy(jmp + 1, &rel, 4);
+    void* kh = reinterpret_cast<void*>(&WheelKeyEvent);
+    HudWrite(slot, reinterpret_cast<unsigned char*>(&kh), 4);
+    HudWrite(client + kRadialArm, jmp, 5);
+    Log("wait wheel: installed");
+    PatchVguiWheel();
+}
+static void UnpatchWaitWheel() {
+    if (!g_waitClient) return;
+    UnpatchVguiWheel();
+    char* client = g_waitClient;
+    void* base = client + kInKeyEventBase;
+    HudWrite(client + kRadialArm, kRadialArmOriginal, sizeof(kRadialArmOriginal));
+    HudWrite(reinterpret_cast<char*>(reinterpret_cast<void**>(client + kClientVt) + kInKeyEventSlot), reinterpret_cast<unsigned char*>(&base), 4);
+    g_waitClient = nullptr;
+    g_radialMenu = nullptr;
+}
+// solo_waitwheel: the state, for tests (menu up, armed wedge, seconds)
+static void WaitWheelState() {
+    char line[200];
+    int armed = -1, open = -1;
+    const char* cmd = nullptr;
+    __try {
+        if (g_radialMenu) {
+            armed = *reinterpret_cast<int*>(g_radialMenu + 0x1E8);
+            open = RadialMenuOpen(g_radialMenu) ? 1 : 0;
+            cmd = RadialArmedCommand(g_radialMenu);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { open = -2; }
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "echo [SOLO-WHEEL] menu=%d open=%d armed=%d cmd=%s secs=%d stacking=%d\n",
+        g_radialMenu ? 1 : 0, open, armed, cmd ? cmd : "-", g_waitSecs, g_stackStacking ? 1 : 0);
+    ServerCommand(line);
+}
+
 // ---- swap result screen: feed a prop_portal_stats_display (the game's Portal 1 challenge stats screen) ----
 // The entity's fields (server.dll datadesc of CPropPortalStatsDisplay, this build): m_bEnabled 0x4B0,
 // m_iNumPortalsPlaced 0x4B4, m_iNumStepsTaken 0x4B8, m_fNumSecondsTaken 0x4BC, m_iBronzeObjective 0x4C0,
@@ -1382,14 +1607,14 @@ public:
         if (g_engine) { HookMenu(); PatchAsianFontList(); m_loaded = true; }
         return g_engine != nullptr;
     }
-    virtual void Unload() { UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
+    virtual void Unload() { UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
     virtual void LevelInit(const char* map) {                                      // 5
         g_hudShow = 0; g_stackOn = false; g_counterOn = true;
         g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
-        if (g_coopView) { PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); }
+        if (g_coopView) { PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); }
         else HudUnpatch();
         // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
         // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
@@ -1530,10 +1755,14 @@ public:
         if (_stricmp(args.argv[0], "solo_stackhud") == 0) {
             if (!HudPatch() || args.argc < 2) return PLUGIN_STOP;
             g_stackOn = atoi(args.argv[1]) != 0;
+            g_stackStacking = false;   // stacking: the box with its title (not while a stack runs)
+            for (int i = 2; i < args.argc; i++) if (_stricmp(args.argv[i], "SkTitle=1") == 0) g_stackStacking = g_stackOn;
+            g_wheelHint = false;       // the script's "Sk*=0" hid it
             // the element only draws while g_hudShow is on: with the box up it stays on, the counter by its own flag
             g_hudShow = (g_stackOn || g_counterOn) ? 1 : 0;
             bool ok = StackHud(args);
             if (g_stackOn) CounterVisible(g_counterOn);
+            WaitHintAgain();
             char line[128];
             _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloStackHudDone\" in getroottable()) SoloStackHudDone(%d)\n", ok ? 1 : 0);
             ServerCommand(line);
@@ -1545,6 +1774,7 @@ public:
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_progress_get") == 0) { ProgressGet(); return PLUGIN_STOP; }
+        if (_stricmp(args.argv[0], "solo_waitwheel") == 0) { WaitWheelState(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_perf_begin") == 0) { g_perfMax = g_perfSum = 0; g_perfN = g_perfSlow = 0; g_perfOn = true; return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_perf_end") == 0) {
             char line[200];
@@ -1579,6 +1809,14 @@ public:
         char line[400];
         _snprintf_s(line, sizeof(line), _TRUNCATE, "client %d: %s", g_cmdClient, raw);
         Log(line);
+        // the wait's seconds from the wheel (stacking only; 0: none set - the script's own 3 s)
+        if (args.argc > 1 && _stricmp(args.argv[0], "signify") == 0 && _stricmp(args.argv[1], "countdown") == 0) {
+            const int w = g_signifyWait;
+            g_signifyWait = 0;
+            char wl[64];
+            _snprintf_s(wl, sizeof(wl), _TRUNCATE, "script ::SoloRadialWaitSecs <- %d\n", w >= 1 && w <= 9 ? w : 0);
+            ServerCommand(wl);
+        }
         _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloOnRadial\" in getroottable()) SoloOnRadial(%d, \"%s\")\n", g_cmdClient, raw);
         ServerCommand(line);
         return PLUGIN_CONTINUE;
