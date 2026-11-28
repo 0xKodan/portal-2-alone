@@ -29,10 +29,14 @@
 
 ::SoloPortalRunProbe <- function(route, t) {
 	local entry = route.entry
+	local p = null
 	if (entry in SoloPortalRunProbes) {
-		local p = SoloPortalRunProbes[entry]
-		if (p.entryKey == route.entryKey && p.exitKey == route.exitKey &&
-			(p.start - route.start).Length() < 48 && t - p.sent < 0.6) return p
+		local last = SoloPortalRunProbes[entry]
+		if (last.entryKey == route.entryKey && last.exitKey == route.exitKey &&
+			(last.start - route.start).Length() < 48) {
+			if (t - last.sent < 0.6) return last
+			p = last
+		}
 	}
 	local points = []
 	local d = route.end - route.start
@@ -43,10 +47,17 @@
 		local f = SoloPropulsionFloor(at, at.z)
 		if (f != null) points.append({ pos = f })
 	}
-	local p = { entryKey = route.entryKey, exitKey = route.exitKey, start = route.start,
-		sent = t, id = 0, pending = [], samples = [], paint = 0, painted = points.len() == 0 ? false : null }
-	SoloPortalRunProbes[entry] <- p
+	if (p == null) {
+		p = { entryKey = route.entryKey, exitKey = route.exitKey, start = route.start,
+			sent = t, id = 0, pending = [], samples = [], paint = 0, painted = null }
+		SoloPortalRunProbes[entry] <- p
+	}
+	// Keep the last result while refreshing the same runway. A pending reply
+	// should not briefly hide and re-show the instructor hint.
 	if (points.len() > 0) SoloGelSend(p, t, points)
+	else {
+		p.sent = t; p.pending = []; p.samples = []; p.paint = 0; p.painted = false
+	}
 	return p
 }
 
