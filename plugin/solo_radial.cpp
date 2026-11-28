@@ -1591,6 +1591,68 @@ class SoloRadialPlugin {
 public:
     // 0
     virtual bool Load(CreateInterfaceFn interfaceFactory, CreateInterfaceFn gameServerFactory) {
+// ---- native movement input for the bot ----
+// Key commands sent to split-screen slot 2 (cmd2 +forward) set its buttons but the client leaves the movement axes at 0
+// (the keyboard belongs to slot 1), so the bot never walks from them. Instead the server-side usercmd of the bot gets
+// the move a held key would produce, right before CPlayerMove::SetupMove copies it into the movement data - from there
+// on the engine's own movement code (speed paint, ramps, air control, portal funnelling) runs exactly as for a player.
+//   solo_botinput <player ent> <forward> <side> <seconds>   (forward/side as cl_forwardspeed: 175 = key held; 0 0 = off)
+// Checked in this server.dll: CPlayerMove::SetupMove(player, ucmd, helper, move) at RVA 0x1FA960 (ret 10h) copies
+// ucmd+0x18/+0x1C/+0x20 (forward/side/up move) to move+0x2C/+0x30/+0x34 and ucmd+0x24 (buttons) to move+0x24. The live
+// player-move object is Portal's subclass, whose SetupMove calls the base one directly (call at RVA 0x2DCF7A) and then
+// reads the same ucmd again - so that call is redirected here and the ucmd is changed before both read it.
+static const unsigned kSetupMove = 0x1FA960, kSetupMoveCall = 0x2DCF7A;
+static char* g_setupMoveCall = nullptr;   // the patched call instruction (E8 rel32)
+static void* g_setupMoveOrig = nullptr;
+static int g_botInputEnt = 0;
+static float g_botInputFwd = 0.0f, g_botInputSide = 0.0f;
+static DWORD g_botInputUntil = 0;
+static int g_botInputHits = 0;
+
+typedef void(__thiscall* SetupMoveFn)(void*, void*, char*, void*, char*);
+static void __fastcall HookSetupMove(void* self, void* /*edx*/, void* player, char* ucmd, void* helper, char* move) {
+    if (g_botInputEnt > 0 && ucmd && HandleIs(player, g_botInputEnt)) {
+        if ((int)(GetTickCount() - g_botInputUntil) > 0) g_botInputEnt = 0;
+        else __try {
+            const int IN_FORWARD = 1 << 3, IN_BACK = 1 << 4, IN_MOVELEFT = 1 << 9, IN_MOVERIGHT = 1 << 10;
+            *reinterpret_cast<float*>(ucmd + 0x18) = g_botInputFwd;
+            *reinterpret_cast<float*>(ucmd + 0x1C) = g_botInputSide;
+            int& buttons = *reinterpret_cast<int*>(ucmd + 0x24);
+            buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
+            if (g_botInputFwd > 0) buttons |= IN_FORWARD; else if (g_botInputFwd < 0) buttons |= IN_BACK;
+            if (g_botInputSide > 0) buttons |= IN_MOVERIGHT; else if (g_botInputSide < 0) buttons |= IN_MOVELEFT;
+            if (++g_botInputHits == 1) Log("bot input: first usercmd overridden");
+        } __except (EXCEPTION_EXECUTE_HANDLER) { g_botInputEnt = 0; }
+    }
+    reinterpret_cast<SetupMoveFn>(g_setupMoveOrig)(self, player, ucmd, helper, move);
+}
+
+static bool HookBotInput() {
+    if (g_setupMoveCall) return true;
+    char* server = reinterpret_cast<char*>(GetModuleHandleA("server.dll"));
+    if (!server) { Log("bot input: server.dll missing"); return false; }
+    char* call = server + kSetupMoveCall;
+    __try {
+        if (memcmp(call - 2, "\x8b\xcf\xe8", 3) != 0 || call + 5 + *reinterpret_cast<int*>(call + 1) != server + kSetupMove ||
+            memcmp(server + kSetupMove, "\x55\x8b\xec\x83\xec\x60\x53\x56\x8b\x75\x14", 11) != 0) {
+            Log("bot input: SetupMove call not where expected - native bot input off");
+            return false;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("bot input: code unreadable"); return false; }
+    g_setupMoveOrig = server + kSetupMove;
+    int rel = static_cast<int>(reinterpret_cast<char*>(&HookSetupMove) - (call + 5));
+    if (!HudWrite(call + 1, reinterpret_cast<const unsigned char*>(&rel), 4)) { Log("bot input: patch failed"); return false; }
+    g_setupMoveCall = call;
+    Log("bot input hook installed");
+    return true;
+}
+static void UnhookBotInput() {
+    if (!g_setupMoveCall) return;
+    int rel = static_cast<int>(reinterpret_cast<char*>(g_setupMoveOrig) - (g_setupMoveCall + 5));
+    HudWrite(g_setupMoveCall + 1, reinterpret_cast<const unsigned char*>(&rel), 4);
+    g_setupMoveCall = nullptr;
+}
+
         if (m_loaded) return false;   // already loaded at startup (addons/solo_radial.vdf): a second plugin_load is refused
         HMODULE t0 = GetModuleHandleA("tier0.dll");
         if (t0) {
@@ -1604,10 +1666,10 @@ public:
         g_enginevgui = interfaceFactory ? interfaceFactory("VEngineVGui001", nullptr) : nullptr;
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
         ServerCommand("echo [SOLO-PLUGIN] servercommand ok\n");
-        if (g_engine) { HookMenu(); PatchAsianFontList(); m_loaded = true; }
+        if (g_engine) { HookMenu(); PatchAsianFontList(); HookBotInput(); m_loaded = true; }
         return g_engine != nullptr;
     }
-    virtual void Unload() { UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
+    virtual void Unload() { UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
@@ -1630,7 +1692,7 @@ public:
     }
     virtual void ServerActivate(void*, int, int) {}                                // 6
     virtual void GameFrame(bool) { PerfFrame(); }                                  // 7
-    virtual void LevelShutdown() { g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); }      // 8
+    virtual void LevelShutdown() { g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -1713,6 +1775,19 @@ public:
         }
         if (_stricmp(args.argv[0], "solo_laser_probe") == 0 && args.argc >= 2) {
             ProbeLasers(args);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_botinput") == 0 && args.argc >= 5) {
+            int ent = atoi(args.argv[1]);
+            float fwd = (float)atof(args.argv[2]), side = (float)atof(args.argv[3]), secs = (float)atof(args.argv[4]);
+            g_botInputFwd = fwd; g_botInputSide = side;
+            g_botInputUntil = GetTickCount() + (DWORD)(secs * 1000.0f);
+            g_botInputEnt = (fwd != 0 || side != 0) && secs > 0 && g_setupMoveCall ? ent : 0;
+            if (g_botInputEnt) g_botInputHits = 0;
+            char line[160];
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "bot input: ent %d forward %.0f side %.0f for %.1fs%s", ent, fwd, side, secs,
+                g_setupMoveCall ? "" : " (no hook!)");
+            Log(line);
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_shottrace") == 0 && args.argc >= 8) {

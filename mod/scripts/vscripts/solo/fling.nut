@@ -94,10 +94,211 @@
 	return null
 }
 
+// ---- Propulsion runway into a portal ------------------------------------------------------------------------------
+// The bot stands on a painted runway that points at the portal (mp_coop_paint_red_racer: run the strip, up the ramp,
+// across the pit into a floor portal far below). Too far for the plain fling, which only walks off a ledge. The run is
+// native: look at the portal and hold +forward; speed paint launches the bot off the ramp on its own.
+::SOLO_PROPFLING_BACK <- 512.0     // how far behind the bot the runway may start (more room to speed up)
+
+// Geometry only: the runway line from behind the bot through the bot to the lip, with paint sample points.
+::SoloPropFlingGeometry <- function(portal) {
+	local P = portal.GetOrigin(), Pt = P - Vector(0, 0, 36)   // the body's centre (feet + 36) goes through the portal centre
+	local from = SoloBotFloor()
+	local toward = SoloFlat(Pt - from)
+	if (toward.Length() < 256) return null
+	local dir = SoloNorm(toward)
+	// forward to the lip, keeping the floor points (the samples follow the ramp)
+	local pts = [{ s = 0.0, pos = from }], last = from, s = 0.0
+	for (; s < 2048; s += 24) {
+		local f = SoloPropulsionFloor(from + dir * (s + 24), last.z)
+		if (f == null) break
+		if (fabs(f.z - last.z) > SOLO_STEP_UP || SoloInHazard(f) || !SoloClearBetween(last, f, f.z - last.z)) return null
+		last = f
+		pts.append({ s = s + 24, pos = f })
+	}
+	if (s >= 2048 || s < 48) return null
+	// a wall ends the floor trace too: the body must be able to go on past the edge
+	if (SoloTrace(last + Vector(0, 0, 40), last + dir * 40 + Vector(0, 0, 40), SoloIgnore()).hit) return null
+	local lo = s, hi = s + 24.0
+	for (local i = 0; i < 5; i++) {
+		local mid = (lo + hi) * 0.5
+		if (SoloPropulsionFloor(from + dir * mid, last.z) != null) lo = mid
+		else hi = mid
+	}
+	local lipS = lo - 8.0
+	local lip = SoloPropulsionFloor(from + dir * lipS, last.z)
+	if (lip == null) return null
+	local backPt = SoloPropulsionFloor(from + dir * (lipS - 32.0), lip.z)
+	if (backPt == null) return null
+	local slope = (lip.z - backPt.z) / 32.0
+	if (slope < 0.16) slope = 0.0
+	if (SoloDot(SoloFlat(Pt - lip), dir) < 64) return null
+	// backward: room behind the bot
+	local back = 0.0, lastB = from
+	for (; back < SOLO_PROPFLING_BACK; back += 24) {
+		local f = SoloPropulsionFloor(from - dir * (back + 24), lastB.z)
+		if (f == null || fabs(f.z - lastB.z) > SOLO_STEP_UP || SoloInHazard(f) || !SoloClearBetween(lastB, f, f.z - lastB.z)) break
+		lastB = f
+		pts.insert(0, { s = -(back + 24), pos = f })
+	}
+	// paint samples: up to SOLO_GEL_BATCH, evenly over [-back, lipS]
+	local length = lipS + back
+	local n = ceil(length / 32.0).tointeger()
+	if (n > SOLO_GEL_BATCH) n = SOLO_GEL_BATCH
+	local step = length / n, samples = []
+	for (local i = 0; i < n; i++) {
+		local at = -back + (i + 0.5) * step, best = pts[0]
+		foreach (q in pts) if (fabs(q.s - at) < fabs(best.s - at)) best = q
+		local p = SoloPropulsionFloor(from + dir * at, best.pos.z)
+		if (p == null) p = best.pos
+		samples.append({ pos = p })
+	}
+	return { portal = portal, P = P, Pt = Pt, n = portal.GetForwardVector(), from = from, dir = dir, lip = lip,
+		lipS = lipS, slope = slope, back = back, samples = samples, step = step }
+}
+
+// Speed paint the runway needs: a full run to sv_speed_paint_max (800) from walking speed at the stock 500 u/s² is ~610u.
+::SOLO_PROPFLING_RUNUP <- 640.0
+::SoloBotForwardHeld <- false
+
+// "cmd2 +forward" sets the key but the client sends slot 2's move axes as 0, so the plugin writes the move of a held
+// key (cl_forwardspeed 175) into the bot's usercmds on the server; the engine moves it from there like any player.
+// The plugin lets go by itself after 10 s in case the release never comes.
+::SoloBotHoldForward <- function(on) {
+	if (on == ::SoloBotForwardHeld) return
+	::SoloBotForwardHeld = on
+	SoloServerCmd("cmd1 solo_botinput " + Solo.bot.entindex() + (on ? " 175 0 10" : " 0 0 0"))
+}
+
+// Is the bot on a painted runway that points at the portal? Probe the paint, then run it with the real +forward input:
+// the engine's speed paint, ramp launch and portal funnelling decide the flight, exactly as for a player.
+::SoloPropFlingTry <- function(portal) {
+	if (!SoloGelAvailable() || !SoloSettled()) return false
+	local g = SoloPropFlingGeometry(portal)
+	if (g == null) return false
+	SoloBotStop()
+	local f = { portal = portal, phase = "probe", t0 = Time(), last = Solo.bot.GetOrigin(), g = g,
+		probe = { id = 0, pending = [], sent = 0.0, paint = null } }
+	SoloFling.s = f
+	SoloGelSend(f.probe, Time(), g.samples)
+	SoloLog("propulsion fling: runway " + SoloVecStr(g.from) + " -> lip " + SoloVecStr(g.lip) + " slope " + g.slope +
+		" back " + g.back + " -> portal " + SoloVecStr(g.P))
+	SoloHud("봇: 주황 젤 활주로 확인", 1.0)
+	return true
+}
+
+::SoloPropFlingProbeDone <- function(id, mask) {
+	local f = SoloFling.s
+	if (f != null && "probe" in f && f.probe.id == id && f.probe.pending.len() > 0) { f.probe.paint = mask; f.probe.pending = [] }
+}
+
+// Paint known: start far enough back for a full run-up (when the runway allows), face the portal and hold +forward.
+::SoloPropFlingStart <- function(f) {
+	local g = f.g, mask = f.probe.paint, painted = 0, ahead = 0
+	foreach (i, sample in g.samples) {
+		if (-g.back + (i + 0.5) * g.step < 0) continue
+		ahead++
+		if ((mask & (2 << (i * 2))) != 0) painted++
+	}
+	// Hand-painted gel is blotchy and the probe only samples the centre line, so a thoroughly painted strip can still
+	// read 5/11. The engine runs the strip either way; the paint only tells whether this is meant as a runway. No paint
+	// at all, or a patchy strip while a plain fling from a ledge also works: take the plain fling.
+	if (ahead == 0 || painted == 0 || (painted * 2 < ahead && SoloFlingLaunch(f.portal) != null)) {
+		SoloLog("propulsion fling: runway not painted (" + painted + "/" + ahead + "), trying an ordinary fling")
+		SoloFling.s = null
+		SoloFlingOrdinary(f.portal)
+		return
+	}
+	local need = SOLO_PROPFLING_RUNUP - g.lipS
+	local s0 = need <= 0 ? 0.0 : -(need < g.back ? need : g.back)
+	f.start <- s0 >= -1 ? g.from : SoloPropulsionFloor(g.from + g.dir * s0, g.from.z)
+	if (f.start == null) f.start = g.from
+	SoloLog("propulsion fling: painted " + painted + "/" + ahead + ", run from " + SoloVecStr(f.start) + " (" + (g.lipS - s0) + "u to the lip)")
+	local begin = function() : (f) {
+		if (SoloFling.s != f) return
+		f.phase = "nrun"; f.t0 = Time(); f.last = Solo.bot.GetOrigin()
+		f.air <- false; f.peak <- 0.0
+		SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
+		local v = Solo.bot.GetVelocity()
+		Solo.bot.SetVelocity(Vector(0, 0, v.z))
+		SoloPropFlingSteer(f)
+		SoloBotHoldForward(true)
+		f.held <- true
+		SoloHud("봇: 주황 젤로 달려 포탈로 뛰어듦", 1.2)
+	}
+	if (SoloFlat(Solo.bot.GetOrigin() - f.start).Length() < 12) { begin(); return }
+	f.phase = "go"
+	SoloBotGoToThen(f.start, [{ pos = f.start, type = "walk", portal = null, arrive = 4.0 }], function(ok) : (f, begin) {
+		if (SoloFling.s != f) return
+		if (!ok) { SoloFling.s = null; SoloHud("봇이 활주로 출발점까지 못 감", 1.5); return }
+		begin()
+	})
+	SoloHud("봇: 활주로 출발점으로 이동", 1.2)
+}
+
+// Mouse look only: yaw at the portal centre, level pitch. Movement itself is the held key.
+::SoloPropFlingSteer <- function(f) {
+	local d = SoloFlat(f.g.Pt - Solo.bot.GetOrigin())
+	if (d.Length() < 32) return
+	local yaw = SoloVecAng(d)[1]
+	if ("yaw" in f && fabs(yaw - f.yaw) < 0.5) return
+	f.yaw <- yaw
+	SoloBotCmd(format("setang 0 %.2f 0", yaw))
+}
+
+::SoloPropFlingNativeTick <- function(f, t) {
+	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity()
+	local done = function(msg) : (f) {
+		SoloFling.s = null
+		SoloBotHoldForward(false)
+		if (msg != null) SoloHud(msg, 1.2)
+	}
+	if (bot.GetHealth() <= 0 || bot.GetMoveParent() != null) { done(null); return }
+	if ((o - f.last).Length() > 72) {
+		SoloLog("propulsion fling: through the portal " + SoloVecStr(f.last) + " -> " + SoloVecStr(o) + " v " + SoloVecStr(v) +
+			" (speed " + v.Length() + ", top run speed " + f.peak + ")")
+		done("봇: 포탈 통과")
+		return
+	}
+	f.last = o
+	local speed = SoloFlat(v).Length()
+	if (!f.air && speed > f.peak) f.peak = speed
+	if (t - f.t0 > 8.0 || !f.portal.IsValid() || !SoloPortalOpen(f.portal)) { done("봇: 포탈에 못 들어감"); return }
+	local ground = SoloOnGround(bot)
+	if (!f.air) {
+		if (t - f.t0 > 1.0 && speed < 60) {
+			SoloLog("propulsion fling: forward input did not move the bot (speed " + speed + ")")
+			done("봇: 달리기 입력이 먹히지 않음"); return
+		}
+		local progress = SoloDot(SoloFlat(o - f.start), f.g.dir)
+		local side = SoloFlat(f.start + f.g.dir * (progress > 0 ? progress : 0.0) - o)
+		if (side.Length() > 48) { SoloLog("propulsion fling: left the runway at " + SoloVecStr(o)); done("봇: 주황 젤 활주로를 벗어남"); return }
+		if (!ground && v.z > 20) {
+			f.air = true; f.takeoff <- o
+			SoloLog("propulsion fling: took off at " + SoloVecStr(o) + " v " + SoloVecStr(v))
+		}
+		SoloPropFlingSteer(f)
+		return
+	}
+	// airborne: keep looking at the portal (air control) until the portal takes the bot or it lands short
+	// SoloOnGround also says yes at the top of the arc (vertical speed ~0): the floor itself has to be under the feet
+	if (v.z <= 0 && SoloGelGroundContact(o)) {
+		SoloLog("propulsion fling: landed before the portal at " + SoloVecStr(o) + " v " + SoloVecStr(v))
+		done("봇: 포탈에 못 들어감")
+		return
+	}
+	SoloPropFlingSteer(f)
+}
+
 ::SoloBotFlyIntoPortal <- function(portal) {
 	if (SoloPortalRunPing(portal)) return
 	local n = portal.GetForwardVector()
 	if (n.z < 0.5) { SoloBotEnterPortal(portal); return }   // the wall approach uses any propulsion paint underfoot
+	if (SoloPropFlingTry(portal)) return
+	SoloFlingOrdinary(portal)
+}
+
+::SoloFlingOrdinary <- function(portal) {
 	local L = SoloFlingLaunch(portal)
 	if (L == null) { SoloFling.s = null; SoloHud("봇: 포탈로 뛰어들 자리를 못 찾음", 1.5); return }
 	SoloLog("fling: launch " + SoloVecStr(L.pos) + " v " + SoloVecStr(L.v) + " -> portal " + SoloVecStr(portal.GetOrigin()))
@@ -128,6 +329,8 @@
 
 ::SoloFlingTick <- function(t) {
 	local f = SoloFling.s
+	// any cancel (stop, new order, swap) drops the fling: let go of the held key
+	if (::SoloBotForwardHeld && (f == null || !("held" in f))) SoloBotHoldForward(false)
 	if (f == null || !Solo.ready) return
 	if (f.phase == "coast") {
 		if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { SoloFling.s = null; return }
@@ -140,8 +343,18 @@
 		SoloBotCommandMove(f.goal, null)
 		return
 	}
-	if (f.phase != "air") return
+	if (f.phase == "probe") {
+		if (f.probe.paint == null) {
+			if (t - f.probe.sent < 0.5) return
+			SoloLog("propulsion fling: no paint reply, trying an ordinary fling")
+			SoloFling.s = null; SoloFlingOrdinary(f.portal); return
+		}
+		SoloPropFlingStart(f)
+		return
+	}
+	if (f.phase != "air" && f.phase != "nrun") return
 	if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { SoloFling.s = null; return }
+	if (f.phase == "nrun") { SoloPropFlingNativeTick(f, t); return }
 	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity()
 	if ((o - f.last).Length() > 72) {
 		SoloFling.s = null
