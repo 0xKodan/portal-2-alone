@@ -40,6 +40,35 @@
 	return false
 }
 
+// The last crusher ends at x=256. Keep the landing speed along the lane
+// until the bot's entire hull has cleared it, then resolve any turn normally.
+::SoloMapStackLandingMove <- function(sig) {
+	local bot = Solo.bot, from = bot.GetOrigin(), v = bot.GetVelocity()
+	if (from.x < -336 || from.x >= 304 || fabs(from.z + 192) > 6 || v.x <= SOLO_WALK_SPEED) return false
+	local lane = fabs(from.y + 352) < fabs(from.y - 608) ? -352.0 : 608.0
+	if (fabs(from.y - lane) > 64 || fabs(v.y) > v.x * 0.45) return false
+
+	local pos = sig.pos
+	if (fabs(pos.x) > 65536 || fabs(pos.z) > 65536) {
+		local target = sig.ent >= 0 ? SoloEntAnyByIndex(sig.ent) : null
+		if (target == null) return false
+		pos = target.GetCenter()
+	}
+	if (pos.x < 320 || ("funnelEnt" in sig && sig.funnelEnt != null)) return false
+
+	local clear = Vector(320, from.y, -192), straight = Vector(384, from.y, -192)
+	local direct = sig.ent < 0 && pos.x >= 340 && pos.x <= 384 &&
+		fabs(pos.y - from.y) <= 3 && fabs(pos.z + 192) < 6 && SoloSigPing(sig).isFloor
+	local finish = direct ? pos : straight
+	local resume = direct ? null : function(ok) : (sig) {
+		if (ok) SoloRadialDo(sig)
+	}
+	SoloBotFollow([{ pos = clear, type = "walk", portal = null }, { pos = finish, type = "walk", portal = null }], finish, resume)
+	SoloLog("propulsion portal: running through crusher lane before resolving the destination")
+	SoloBotTickMove(Time())
+	return true
+}
+
 ::SoloSpeedFlingHints <- {
 	next = 0.0, shown = ""
 	loop = ["포탈 보고 날아가기 핑: 추진젤에서 계속 달리기", "+mouse_menu"]
