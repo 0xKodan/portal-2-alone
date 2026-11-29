@@ -381,6 +381,7 @@ Solo.tickFns.append(SoloLeverHintTick)
 	return e != null && e.IsValid() && e.GetModelName().tolower().find("reflection") != null
 }
 
+::SoloLaserBends <- 0   // look pings that bent a beam onto the pinged spot
 ::SoloLaserRequest <- 0
 ::SoloLaserProbe <- function(job) {
 	local args = ""
@@ -425,6 +426,7 @@ Solo.tickFns.append(SoloLeverHintTick)
 		if (beam.reflector == job.index) {
 			reflected = true
 			if ((SoloLaserClosest(beam, job.target) - job.target).Length() < 20.0) {
+				::SoloLaserBends++   // (map hints: mapfix/mp_coop_fan.nut)
 				SoloLaserFinish("봇: 레이저를 그쪽으로 굴절")
 				return
 			}
