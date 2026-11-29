@@ -824,6 +824,12 @@ static const char kLeverPullIcon[] = "icon_lever_pull";
 
 static void ShowPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
     const auto ping = reinterpret_cast<LocalPingFn>(g_funnelClient + kRadialLocalPingFn);
+    {
+        char line[160];
+        _snprintf_s(line, sizeof(line), _TRUNCATE, "ping shown: %s by %d at %.1f %.1f %.1f (t %.2f)", command ? command : "?", pinger,
+                    pos ? pos[0] : 0.0f, pos ? pos[1] : 0.0f, pos ? pos[2] : 0.0f, t);
+        Log(line);
+    }
     if (command && strcmp(command, "lever_pull") == 0) {
         char* imm = g_funnelClient + kLookIconPush + 1;
         const unsigned look = reinterpret_cast<unsigned>(g_funnelClient + kLookIconName);
@@ -841,37 +847,70 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
 }
 
 // The human's own ping (the ping menu's signify, client 0x3C48CD -> 0x3C3840)
-// 0x3C3840's ping spam guard: float last ping time[4] then int recent pings[4], by (team + split screen slot * 2)
-static constexpr size_t kPingSpamState = 0xA22D9C;
 static constexpr size_t kOwnPingSite = 0x3C48CD;
 static const unsigned char kOwnPingOriginal[] = { 0xE8, 0x6E, 0xEF, 0xFF, 0xFF };
 // A move ping is held back here instead of drawn: the script first looks for the nearest catwalk / light bridge on the
 // ray (the ping ray passes them) and then draws it once, there (solo_pingown) or where the menu put it (solo_pingrelease).
 // Drawing it twice gave two icons, two clicks and two floor marks - 0x3C3840 adds a ping, it does not move the last one.
 // Not answered in kPendingPingMs (a path that never asks): drawn where the menu put it (PendingPingFrame).
-struct PendingPing { bool on; void* target; float pos[3], normal[3]; int pinger; char command[32]; unsigned long since; };
+// 0x3C3840 puts the icon in the list of the active split screen slot (IVEngineClient 0x1FC Get-, 0x200
+// SetActiveSplitScreenPlayerSlot - returns the old one). Drawn from the server's frame or command, the active slot is not
+// the human's screen: only the world mark and the click came, the icon went to the bot's screen. So the slot the ping
+// menu drew in is kept and made active for the call (as the game's own split screen guard does).
+static void* ClientEngine() { return g_funnelClient ? *reinterpret_cast<void**>(g_funnelClient + 0x9AA22C) : nullptr; }
+static int GetActiveSlot() {
+    void* e = ClientEngine();
+    if (!e) return 0;
+    typedef int(__thiscall * Fn)(void*);
+    return reinterpret_cast<Fn>((*reinterpret_cast<void***>(e))[0x1FC / 4])(e);
+}
+static int SetActiveSlot(int slot) {
+    void* e = ClientEngine();
+    if (!e) return 0;
+    typedef int(__thiscall * Fn)(void*, int);
+    return reinterpret_cast<Fn>((*reinterpret_cast<void***>(e))[0x200 / 4])(e, slot);
+}
+static void ShowPingInSlot(int slot, void* target, const float* pos, const float* normal, int pinger, const char* command) {
+    const int old = SetActiveSlot(slot);
+    char line[96];
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "held ping: active split screen slot %d -> %d for the draw", old, slot);
+    Log(line);
+    __try { ShowPing(target, pos, normal, pinger, command, 0.0f); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: own ping fault"); }
+    SetActiveSlot(old);
+}
+struct PendingPing { bool on; void* target; float pos[3], normal[3]; int pinger, slot; char command[32]; unsigned long since; };
 static PendingPing g_pendingPing = {};
 static constexpr unsigned long kPendingPingMs = 400;
-static void DrawPendingPing(const float* pos, const float* normal) {
+static void DrawPendingPing(const float* pos, const float* normal, const char* why) {
     if (!g_pendingPing.on) return;
     g_pendingPing.on = false;
-    __try { ShowPing(g_pendingPing.target, pos ? pos : g_pendingPing.pos, normal ? normal : g_pendingPing.normal, g_pendingPing.pinger,
-                     g_pendingPing.command, 0.0f); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: held ping fault"); }
+    const float* at = pos ? pos : g_pendingPing.pos;
+    char line[200];
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "held ping: %s drawn at %.1f %.1f %.1f (%s, slot %d, %lu ms)", g_pendingPing.command,
+                at[0], at[1], at[2], why, g_pendingPing.slot, GetTickCount() - g_pendingPing.since);
+    Log(line);
+    ShowPingInSlot(g_pendingPing.slot, g_pendingPing.target, pos ? pos : g_pendingPing.pos, normal ? normal : g_pendingPing.normal,
+                   g_pendingPing.pinger, g_pendingPing.command);
 }
 static void PendingPingFrame() {
-    if (g_pendingPing.on && GetTickCount() - g_pendingPing.since > kPendingPingMs) DrawPendingPing(nullptr, nullptr);
+    if (g_pendingPing.on && GetTickCount() - g_pendingPing.since > kPendingPingMs) DrawPendingPing(nullptr, nullptr, "no answer in time");
 }
 static void __cdecl OwnPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
     const bool move = command && (strcmp(command, "move_here") == 0 || strcmp(command, "funnel_walk") == 0);
     if (move && pos && fabsf(pos[0]) < 65536.0f && fabsf(pos[1]) < 65536.0f && fabsf(pos[2]) < 65536.0f) {
-        if (g_pendingPing.on) DrawPendingPing(nullptr, nullptr);   // (the one before, never answered)
+        if (g_pendingPing.on) DrawPendingPing(nullptr, nullptr, "a newer ping came");   // (the one before, never answered)
         g_pendingPing.on = true;
         g_pendingPing.target = target;
         for (int i = 0; i < 3; ++i) { g_pendingPing.pos[i] = pos[i]; g_pendingPing.normal[i] = normal ? normal[i] : (i == 2 ? 1.0f : 0.0f); }
         g_pendingPing.pinger = pinger;
+        g_pendingPing.slot = GetActiveSlot();
         strncpy_s(g_pendingPing.command, command, _TRUNCATE);
         g_pendingPing.since = GetTickCount();
+        char line[160];
+        _snprintf_s(line, sizeof(line), _TRUNCATE, "held ping: the menu's %s at %.1f %.1f %.1f held (slot %d)", command, pos[0], pos[1], pos[2],
+                    g_pendingPing.slot);
+        Log(line);
         return;
     }
     ShowPing(target, pos, normal, pinger, command, t);
@@ -1943,7 +1982,7 @@ public:
         }
         // the held move ping (OwnPing) drawn where the menu put it
         if (_stricmp(args.argv[0], "solo_pingrelease") == 0) {
-            DrawPendingPing(nullptr, nullptr);
+            DrawPendingPing(nullptr, nullptr, "where the menu put it");
             return PLUGIN_STOP;
         }
         // the human's ping drawn somewhere else: "solo_pingown <pinger> <command> x y z nx ny nz". A move ping put on the
@@ -1951,26 +1990,12 @@ public:
         if (_stricmp(args.argv[0], "solo_pingown") == 0 && args.argc >= 9 && g_pendingPing.on) {
             float p[3] = { (float)atof(args.argv[3]), (float)atof(args.argv[4]), (float)atof(args.argv[5]) };
             float nrm[3] = { (float)atof(args.argv[6]), (float)atof(args.argv[7]), (float)atof(args.argv[8]) };
-            DrawPendingPing(p, nrm);
+            DrawPendingPing(p, nrm, "on the nearest floor on the ray");
             return PLUGIN_STOP;
         }
-        if (_stricmp(args.argv[0], "solo_pingown") == 0 && args.argc >= 9) {
-            // 0x3C3840 drops a ping that comes within 0.05 s x (recent pings + 1) of the last one of that screen and team
-            // (last time 0xA22D9C, recent count 0xA22DAC: 2 slots x 2 teams each) - and this one comes a few frames after the
-            // ping menu's own. Both cleared for the call, then put back, so the redraw does not count as a ping.
-            if (g_funnelClient) {
-                float p[3] = { (float)atof(args.argv[3]), (float)atof(args.argv[4]), (float)atof(args.argv[5]) };
-                float nrm[3] = { (float)atof(args.argv[6]), (float)atof(args.argv[7]), (float)atof(args.argv[8]) };
-                unsigned* spam = reinterpret_cast<unsigned*>(g_funnelClient + kPingSpamState);
-                unsigned saved[8];
-                __try {
-                    memcpy(saved, spam, sizeof(saved));
-                    memset(spam, 0, sizeof(saved));
-                    ShowPing(nullptr, p, nrm, atoi(args.argv[1]), args.argv[2], 0.0f);
-                    memcpy(spam, saved, sizeof(saved));
-                }
-                __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: own ping fault"); }
-            }
+        // (nothing held: the ping was already drawn where the menu put it - the 0.4 s fallback - so not drawn a second time)
+        if (_stricmp(args.argv[0], "solo_pingown") == 0) {
+            Log("held ping: answer came after it was drawn - left as it is");
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_laser_probe") == 0 && args.argc >= 2) {
