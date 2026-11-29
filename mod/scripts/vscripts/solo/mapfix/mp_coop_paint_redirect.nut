@@ -18,7 +18,17 @@ SoloEntFloor.mapFaces.append(SoloPaintRedirectFloor(1314, 1374, -128, 128, -132,
 	if (goal.x < 1250 || goal.y < 128 || goal.y > 640 || fabs(goal.z) > 24) return null
 	return {
 		lip = Vector(-12, 396, 128),
-		landings = [Vector(244, 396, -384), Vector(796, 396, -578)],
+		// Try the usual landing first, then look farther along each platform for live paint.
+		landings = [
+			[Vector(244, 396, -384), Vector(244, 368, -384), Vector(244, 424, -384),
+				Vector(244, 328, -384), Vector(244, 456, -384), Vector(244, 288, -384),
+				Vector(244, 248, -384), Vector(244, 520, -384), Vector(244, 568, -384),
+				Vector(284, 328, -384), Vector(224, 328, -384), Vector(284, 424, -384)],
+			[Vector(796, 396, -578), Vector(760, 396, -578), Vector(796, 348, -578),
+				Vector(760, 348, -578), Vector(796, 444, -578), Vector(760, 444, -578),
+				Vector(796, 300, -578), Vector(760, 300, -578), Vector(796, 252, -578),
+				Vector(760, 252, -578), Vector(796, 544, -578), Vector(760, 588, -578)]
+		],
 		// Approach the beam past the folding ramps, then ride it to the lower catwalk.
 		boardNear = Vector(1216, 218, -67),
 		catwalk = { exit = Vector(1344, -328, -132), centre = Vector(1216, -328, -132) }
