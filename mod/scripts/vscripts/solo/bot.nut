@@ -181,18 +181,18 @@
 // A shot fired on the way goes on with the move; one that has to walk to another spot first (the target hidden from
 // here) took the move over - remember the move it interrupted, and pick it up again once that shot is done (or given up)
 ::SoloFireKeepMove <- function(ping) {
-	if ("resume" in ping) return   // (the first one only: later ones are the walk to the spot itself)
+	if ("resumeMove" in ping) return   // (the first one only: later ones are the walk to the spot itself)
 	local m = SoloBot.move, p = SoloBot.pending, fn = null
 	if (m != null && "retry" in m) fn = m.retry
 	else if (m != null && "goal" in m && m.onDone == null) { local g = m.goal; fn = function() : (g) { SoloBotGoTo(g) } }
 	else if (p != null) fn = function() : (p) { SoloBotGoToThen(p.dest, p.tail, p.onDone) }
-	ping.resume <- fn
+	ping.resumeMove <- fn
 	if (fn != null) SoloLog("fire: the walk to a spot to shoot from interrupts a move - it goes on after the shot")
 }
 ::SoloFireResume <- function(ping) {
-	if (!("resume" in ping) || ping.resume == null) return
-	local fn = ping.resume
-	ping.resume = null
+	if (!("resumeMove" in ping) || ping.resumeMove == null) return
+	local fn = ping.resumeMove
+	ping.resumeMove = null
 	if (SoloBot.move != null || SoloBot.pending != null || SoloBot.act != null) return   // a newer command took over meanwhile
 	SoloLog("fire: shot done - going on with the interrupted move")
 	::SoloReplanBudget = 1
