@@ -211,7 +211,7 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 			EntFireByHandle(e, "RunScriptCode", "SoloSelScreenUpdate(" + n + ")", 0.4, null, null)
 		}
 		// the screen's level arrows: refresh the mod's overlay once the new selection is in
-		if (b <= 5) foreach (fname in ["AddLevelSelect", "SubtractLevelSelect"]) {
+		foreach (fname in ["AddLevelSelect", "SubtractLevelSelect"]) {
 			if (!(fname in sc)) continue
 			local of = sc[fname], cb = b
 			sc[fname] <- function(n) : (of, sc, e, cb) {
@@ -319,13 +319,13 @@ Solo.tickFns.append(SoloProgressTick)
 	}
 }
 
-// Course-room level select screen (track<c>-vgui_screen_name): the game draws its level cells and state icon from the
+// Course-room level select screen (track<c>-vgui_screen_name, courses 1-6): the game draws its level cells and state icon from the
 // save file. The screen is switched to the mod's overlay for the progress (solo_sel_b<c>_d<done>, tools/hubboards.py)
 // only when that changes - rebuilding it on every selection restarted the game's sliding selection marker. The
 // state icon (shown when a finished level is selected) is a little vgui_screen of our own in front of it.
 ::SoloSelState <- { name = {}, icon = {} }
 ::SoloSelScreenUpdate <- function(c) {
-	if (!SoloProgressUsable() || c < 1 || c > 5) return
+	if (!SoloProgressUsable() || c < 1 || c > SOLO_BRANCH_MAPS.len()) return
 	if ("SOLO_HUB_BOARDS_OFF" in getroottable() && ::SOLO_HUB_BOARDS_OFF) return
 	local panel = Entities.FindByName(null, "track" + c + "-vgui_screen_name")
 	if (panel == null) return
@@ -376,8 +376,8 @@ Solo.tickFns.append(SoloProgressTick)
 
 // Console toggle for comparing with the game's own signs:  script SoloCmd_HubBoards(0)  /  script SoloCmd_HubBoards(1)
 ::SoloCmd_HubBoards <- function(on) {
-	if (on) { SoloHubBoards(); for (local c = 1; c <= 5; c++) SoloSelScreenUpdate(c); SoloHud("허브 표지판: 모드 진행도", 2.0); return }
-	for (local c = 1; c <= 5; c++) {
+	if (on) { SoloHubBoards(); for (local c = 1; c <= 6; c++) SoloSelScreenUpdate(c); SoloHud("허브 표지판: 모드 진행도", 2.0); return }
+	for (local c = 1; c <= 6; c++) {
 		local panel = Entities.FindByName(null, "panel_" + c)
 		if (panel != null) panel.__KeyValueFromString("panelname", "mp_hub_screen_branch_" + c)
 		local sp = Entities.FindByName(null, "track" + c + "-vgui_screen_name")
