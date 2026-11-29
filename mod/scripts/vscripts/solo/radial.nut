@@ -58,6 +58,48 @@
 	return { pos = f, normal = Vector(0, 0, 1), dir = dir, isFloor = true, isWall = false }
 }
 
+// The nearest floor a body meets along the human's ping ray. Ping rays pass catwalk gratings, solid catwalk models and
+// hard light bridges; a body stops on them, so a move ping always goes onto the nearest one, even with a floor
+// behind it. The engine's trace (solo_shottrace) sees all of them; without it, the script trace (gratings only).
+// Portal pings do not come here: a portal shot still passes catwalks and bridges.
+// cb(floor point or null) - null when the first thing on the ray is the ping point itself or not a floor.
+// mask: solid, window, grate, moveable - not player clips (a clip over a pit is no floor: mp_coop_teambts) nor players
+::SOLO_PING_BODY_MASK <- 0x1 | 0x2 | 0x8 | 0x4000
+::SoloPingBodyFloorScript <- function(pos) {
+	local p = { pos = pos }, g = SoloPingGrate(p)
+	return g != p ? g.pos : null
+}
+::SoloPingBodyFloor <- function(pos, cb) {
+	local eye = Solo.human.EyePosition()
+	if ((pos - eye).Length() < 64) { cb(null); return }
+	if (::SoloShotEngine == false) { cb(SoloPingBodyFloorScript(pos)); return }
+	local req = { kind = "floor", aimAt = pos, t = Time(), cb = cb, done = false }
+	::SoloShotReq = req
+	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.human.entindex(), eye.x, eye.y, eye.z,
+		pos.x, pos.y, pos.z, SOLO_PING_BODY_MASK))
+	SoloLater(0.6, function() : (req, pos) {
+		if (req.done) return
+		req.done = true
+		if (::SoloShotReq == req) ::SoloShotReq = null
+		SoloLog("move ping: no engine trace answer - script floor check")
+		req.cb(SoloPingBodyFloorScript(pos))
+	})
+}
+// the engine's answer (SoloShotTraceDone)
+::SoloPingBodyFloorDone <- function(r, ok, frac, hit, nz, contents, surface) {
+	if (r.done) return
+	r.done = true
+	if (!ok) { r.cb(SoloPingBodyFloorScript(r.aimAt)); return }
+	local f = null
+	if (nz > 0.7 && frac < 0.999 && (hit - r.aimAt).Length() > 24) {
+		f = SoloFindFloor(hit.x, hit.y, hit.z + 8, hit.z - 8)
+		if (f == null || fabs(f.z - hit.z) > 4) f = hit
+	}
+	SoloLog(format("move ping: a body first meets %s at %s (contents 0x%X, surface %s)%s", f != null ? "a floor" : "the ping point / no floor",
+		SoloVecStr(hit), contents, surface, f != null ? " - the ping went on to " + SoloVecStr(r.aimAt) : ""))
+	r.cb(f)
+}
+
 // Map hook: function(eye, pos) -> floor point or null. A floor the ping ray passed through that is not there right now
 // but will be when the bot gets there (mp_coop_paint_longjump_intro: the floor panels that swing up one after another).
 // Judged from the human's line of sight, so a stacked ping is judged when it is stacked.
@@ -313,25 +355,20 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		if (plate != null) { SoloBotOntoFaithPlate(plate); break }
 		local mapFloor = ("mapFloor" in sig) ? sig.mapFloor : (("funnelEnt" in sig) ? null : SoloPingMapRay(sig))
 		if (mapFloor != null) { SoloBotCommandMove(mapFloor, null); break }
-		local gr = ("funnelEnt" in sig) ? ping : SoloPingGrate(ping)   // (stacked: already judged when stacked)
-		// a grating, or something else that stops bodies and not pings (a player clip over a pit - mp_coop_teambts: the
-		// bot was sent up onto one)? The engine's trace says what it is (CONTENTS_GRATE 0x8); asked once, then this
-		// ping is done again with the answer (SoloShotTraceDone)
-		if (gr != ping && ::SoloShotEngine != false && !("grateChecked" in sig)) {
-			local eye = Solo.human.EyePosition()
-			::SoloShotReq = { kind = "grate", sig = sig, aimAt = sig.pos, t = Time() }
-			// mask: what stops a player - solid, window, grate, moveable, player clip, monster
-			SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.human.entindex(), eye.x, eye.y, eye.z,
-				sig.pos.x, sig.pos.y, sig.pos.z, 0x1 | 0x2 | 0x8 | 0x4000 | 0x10000 | 0x2000000))
-			SoloLater(0.6, function() : (sig) {
-				if (::SoloShotReq == null || !("sig" in ::SoloShotReq) || ::SoloShotReq.sig != sig) return
-				::SoloShotReq = null; sig.grateChecked <- true; sig.grateOK <- true
+		// the nearest catwalk / light bridge on the ping ray wins over whatever is behind it (stacked: already judged
+		// when stacked); asked once, then this ping is done again with the answer
+		if (!("funnelEnt" in sig) && !("bodyFloorChecked" in sig)) {
+			SoloPingBodyFloor(sig.pos, function(f) : (sig) {
+				sig.bodyFloorChecked <- true
+				sig.bodyFloor <- f
 				SoloRadialDo(sig)
 			})
 			break
 		}
-		if ("grateOK" in sig && !sig.grateOK) { SoloLog("move ping: not a grating there - the ping point stands"); gr = ping }
-		ping = gr
+		if ("bodyFloor" in sig && sig.bodyFloor != null) {
+			SoloBotCommandMovePing({ pos = sig.bodyFloor, normal = Vector(0, 0, 1), dir = ping.dir, isFloor = true, isWall = false }, sig.pos)
+			break
+		}
 		if (!("funnelEnt" in sig)) ping = SoloPingThroughHole(ping)
 		SoloBotCommandMovePing(ping, sig.pos)
 		break
