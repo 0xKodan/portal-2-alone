@@ -1703,13 +1703,17 @@ static char* g_setupMoveCall = nullptr;   // the patched call instruction (E8 re
 static void* g_setupMoveOrig = nullptr;
 static int g_botInputEnt = 0;
 static float g_botInputFwd = 0.0f, g_botInputSide = 0.0f;
-static DWORD g_botInputUntil = 0;
+// The duration is counted in server ticks (GameFrame runs once per simulated tick), not wall-clock time, so it holds
+// the same game time under host_timescale (tests run sped up).
+static const float kTicksPerSec = 60.0f;   // Portal 2 tick interval 1/60 s
+static unsigned g_serverTicks = 0;
+static unsigned g_botInputUntil = 0;
 static int g_botInputHits = 0;
 
 typedef void(__thiscall* SetupMoveFn)(void*, void*, char*, void*, char*);
 static void __fastcall HookSetupMove(void* self, void* /*edx*/, void* player, char* ucmd, void* helper, char* move) {
     if (g_botInputEnt > 0 && ucmd && HandleIs(player, g_botInputEnt)) {
-        if ((int)(GetTickCount() - g_botInputUntil) > 0) g_botInputEnt = 0;
+        if ((int)(g_serverTicks - g_botInputUntil) > 0) g_botInputEnt = 0;
         else __try {
             const int IN_FORWARD = 1 << 3, IN_BACK = 1 << 4, IN_MOVELEFT = 1 << 9, IN_MOVERIGHT = 1 << 10;
             *reinterpret_cast<float*>(ucmd + 0x18) = g_botInputFwd;
@@ -1792,7 +1796,7 @@ public:
         }
     }
     virtual void ServerActivate(void*, int, int) {}                                // 6
-    virtual void GameFrame(bool) { PerfFrame(); }                                  // 7
+    virtual void GameFrame(bool simulating) { PerfFrame(); if (simulating) ++g_serverTicks; }   // 7
     virtual void LevelShutdown() { g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
@@ -1898,7 +1902,7 @@ public:
             int ent = atoi(args.argv[1]);
             float fwd = (float)atof(args.argv[2]), side = (float)atof(args.argv[3]), secs = (float)atof(args.argv[4]);
             g_botInputFwd = fwd; g_botInputSide = side;
-            g_botInputUntil = GetTickCount() + (DWORD)(secs * 1000.0f);
+            g_botInputUntil = g_serverTicks + (unsigned)(secs * kTicksPerSec + 0.5f);
             g_botInputEnt = (fwd != 0 || side != 0) && secs > 0 && g_setupMoveCall ? ent : 0;
             if (g_botInputEnt) g_botInputHits = 0;
             char line[160];

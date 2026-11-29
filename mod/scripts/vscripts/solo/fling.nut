@@ -101,9 +101,9 @@
 ::SOLO_PROPFLING_BACK <- 512.0     // how far behind the bot the runway may start (more room to speed up)
 
 // Geometry only: the runway line from behind the bot through the bot to the lip, with paint sample points.
-::SoloPropFlingGeometry <- function(portal) {
+// `from`: a floor point on the runway (the bot's own floor for a radial order, a search node for a planned fling).
+::SoloPropFlingGeometry <- function(portal, from) {
 	local P = portal.GetOrigin(), Pt = P - Vector(0, 0, 36)   // the body's centre (feet + 36) goes through the portal centre
-	local from = SoloBotFloor()
 	local toward = SoloFlat(Pt - from)
 	if (toward.Length() < 256) return null
 	local dir = SoloNorm(toward)
@@ -172,13 +172,15 @@
 
 // Is the bot on a painted runway that points at the portal? Probe the paint, then run it with the real +forward input:
 // the engine's speed paint, ramp launch and portal funnelling decide the flight, exactly as for a player.
-::SoloPropFlingTry <- function(portal) {
+// `from` null: from where the bot stands. `plannedMove`: the planned move this fling is a waypoint of (path.nut "propfling"):
+// it goes on from the landing, or ends as failed, instead of the radial order's fallbacks.
+::SoloPropFlingTry <- function(portal, from, plannedMove) {
 	if (!SoloGelAvailable() || !SoloSettled()) return false
-	local g = SoloPropFlingGeometry(portal)
+	local g = SoloPropFlingGeometry(portal, from != null ? from : SoloBotFloor())
 	if (g == null) return false
 	SoloBotStop()
 	local f = { portal = portal, phase = "probe", t0 = Time(), last = Solo.bot.GetOrigin(), g = g,
-		probe = { id = 0, pending = [], sent = 0.0, paint = null } }
+		probe = { id = 0, pending = [], sent = 0.0, paint = null }, plannedMove = plannedMove }
 	SoloFling.s = f
 	SoloGelSend(f.probe, Time(), g.samples)
 	SoloLog("propulsion fling: runway " + SoloVecStr(g.from) + " -> lip " + SoloVecStr(g.lip) + " slope " + g.slope +
@@ -203,6 +205,11 @@
 	// Hand-painted gel is blotchy and the probe only samples the centre line, so a thoroughly painted strip can still
 	// read 5/11. The engine runs the strip either way; the paint only tells whether this is meant as a runway. No paint
 	// at all, or a patchy strip while a plain fling from a ledge also works: take the plain fling.
+	if (f.plannedMove != null && (ahead == 0 || painted * 3 < ahead)) {
+		SoloLog("propulsion fling: runway not painted (" + painted + "/" + ahead + ") - the planned fling is off")
+		SoloPropFlingFail(f, "봇: 활주로의 주황 젤이 바뀜 - 다시 지시해 주세요")
+		return
+	}
 	if (ahead == 0 || painted == 0 || (painted * 2 < ahead && SoloFlingLaunch(f.portal) != null)) {
 		SoloLog("propulsion fling: runway not painted (" + painted + "/" + ahead + "), trying an ordinary fling")
 		SoloFling.s = null
@@ -230,7 +237,7 @@
 	f.phase = "go"
 	SoloBotGoToThen(f.start, [{ pos = f.start, type = "walk", portal = null, arrive = 4.0 }], function(ok) : (f, begin) {
 		if (SoloFling.s != f) return
-		if (!ok) { SoloFling.s = null; SoloHud("봇이 활주로 출발점까지 못 감", 1.5); return }
+		if (!ok) { SoloPropFlingFail(f, "봇이 활주로 출발점까지 못 감"); return }
 		begin()
 	})
 	SoloHud("봇: 활주로 출발점으로 이동", 1.2)
@@ -249,15 +256,19 @@
 ::SoloPropFlingNativeTick <- function(f, t) {
 	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity()
 	local done = function(msg) : (f) {
-		SoloFling.s = null
 		SoloBotHoldForward(false)
-		if (msg != null) SoloHud(msg, 1.2)
+		SoloPropFlingFail(f, msg)
 	}
 	if (bot.GetHealth() <= 0 || bot.GetMoveParent() != null) { done(null); return }
 	if ((o - f.last).Length() > 72) {
 		SoloLog("propulsion fling: through the portal " + SoloVecStr(f.last) + " -> " + SoloVecStr(o) + " v " + SoloVecStr(v) +
 			" (speed " + v.Length() + ", top run speed " + f.peak + ")")
-		done("봇: 포탈 통과")
+		SoloBotHoldForward(false)
+		SoloHud("봇: 포탈 통과", 1.2)
+		if (f.plannedMove == null) { SoloFling.s = null; return }
+		// a planned fling: ride the flight out (catapults included), then go on with the move from the landing
+		delete f.held
+		f.phase = "coast"; f.t0 = t
 		return
 	}
 	f.last = o
@@ -290,11 +301,18 @@
 	SoloPropFlingSteer(f)
 }
 
+// A propulsion fling ended without going through: a radial order just stops, a planned move ends as failed.
+::SoloPropFlingFail <- function(f, msg) {
+	if (SoloFling.s == f) SoloFling.s = null
+	if (msg != null) SoloHud(msg, 1.5)
+	if (f.plannedMove != null && f.plannedMove.onDone != null) f.plannedMove.onDone(false)
+}
+
 ::SoloBotFlyIntoPortal <- function(portal) {
 	if (SoloPortalRunPing(portal)) return
 	local n = portal.GetForwardVector()
 	if (n.z < 0.5) { SoloBotEnterPortal(portal); return }   // the wall approach uses any propulsion paint underfoot
-	if (SoloPropFlingTry(portal)) return
+	if (SoloPropFlingTry(portal, null, null)) return
 	SoloFlingOrdinary(portal)
 }
 
@@ -334,10 +352,22 @@
 	if (f == null || !Solo.ready) return
 	if (f.phase == "coast") {
 		if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { SoloFling.s = null; return }
-		if (t - f.t0 > 4.0) { SoloFling.s = null; SoloHud("봇: 포탈에서 나온 뒤 착지하지 못함"); return }
+		local plannedMove = ("plannedMove" in f) ? f.plannedMove : null
+		if (t - f.t0 > (plannedMove != null ? 6.0 : 4.0)) {
+			SoloFling.s = null; SoloHud("봇: 포탈에서 나온 뒤 착지하지 못함")
+			if (plannedMove != null && plannedMove.onDone != null) plannedMove.onDone(false)
+			return
+		}
 		local o = Solo.bot.GetOrigin(), v = Solo.bot.GetVelocity()
 		if (t - f.t0 < 0.18 || v.z > 0 || !SoloGelGroundContact(o)) return
 		SoloFling.s = null
+		if (plannedMove != null) {
+			// the whole move again from the landing (its tail and onDone included): mostly a short walk to the goal
+			SoloLog("propulsion fling: landed at " + SoloVecStr(o) + " - going on to " + SoloVecStr(plannedMove.goal))
+			if ("retry" in plannedMove) plannedMove.retry()
+			else SoloBotGoToThen(plannedMove.goal, null, plannedMove.onDone)
+			return
+		}
 		if (o.z < f.goal.z - 64) SoloLog("propulsion: landed below the crusher lane; searching from the landing")
 		SoloLog("propulsion: continuing to button from " + SoloVecStr(o))
 		SoloBotCommandMove(f.goal, null)
@@ -346,6 +376,7 @@
 	if (f.phase == "probe") {
 		if (f.probe.paint == null) {
 			if (t - f.probe.sent < 0.5) return
+			if (f.plannedMove != null) { SoloLog("propulsion fling: no paint reply"); SoloPropFlingFail(f, "봇: 활주로의 젤을 확인하지 못함"); return }
 			SoloLog("propulsion fling: no paint reply, trying an ordinary fling")
 			SoloFling.s = null; SoloFlingOrdinary(f.portal); return
 		}
@@ -384,3 +415,158 @@
 	bot.SetVelocity(Vector(d.x, d.y, v.z))
 }
 Solo.tickFns.append(SoloFlingTick)
+
+// ---- Propulsion flings in the path search ---------------------------------------------------------------------------
+// A move ping across the pit (mp_coop_paint_red_racer: the strip, the ramp, the far floor portal, out of a wall portal
+// high up and across the room) had no way: a portal pair whose exit has no floor in front of it is left out of the
+// search (path.nut SoloPortalEdges), and the fling was only there as a radial order. Now each probed propulsion node
+// (gel.nut) is checked as the start of a runway at every open upward-facing portal - the same geometry as the radial
+// order - and with the strip painted and a landing out of the partner portal, a "propfling" edge goes to that landing.
+// The bot runs it like the radial order (SoloPropFlingTry with the planned move) and re-plans from where it lands.
+::SOLO_PROPFLING_CHECKS <- 16   // runway geometry checks per portal and search (each walks the strip to the lip)
+
+::SoloPropFlingCandidates <- function() {
+	local out = []
+	foreach (p, k in SoloPortal.info) {
+		if (!k.open || !p.IsValid() || p.GetForwardVector().z < 0.5) continue
+		local q = SoloPortalOfGroup(k.group, 1 - k.idx)
+		if (q == null || !q.IsValid() || !SoloPortal.info[q].open) continue
+		out.append({ portal = p, exit = q, yaws = {}, checks = 0, done = false })
+	}
+	return out
+}
+
+// A probed propulsion node: start a runway check toward a portal (true = a paint probe went out).
+::SoloPropFlingSearchNode <- function(s, t, node) {
+	local g = s.gel
+	if (!("fling" in g)) g.fling <- { cands = SoloPropFlingCandidates(), seen = {}, run = null }
+	local fs = g.fling
+	if (fs.cands.len() == 0 || fs.run != null) return false
+	local key = SoloKey(node.pos)
+	if (key in fs.seen) return false
+	fs.seen[key] <- true
+	foreach (c in fs.cands) {
+		if (c.done || c.checks >= SOLO_PROPFLING_CHECKS || !c.portal.IsValid()) continue
+		local P = c.portal.GetOrigin(), d = SoloFlat(P - node.pos)
+		if (d.Length() < 256 || d.Length() > 2400 || node.pos.z < P.z + 40) continue
+		// nodes side by side on one strip see the portal at almost the same angle: one check per half degree
+		local yaw = (SoloVecAng(d)[1] * 2.0).tointeger()
+		if (yaw in c.yaws) continue
+		c.yaws[yaw] <- true
+		c.checks++
+		local geo = SoloPropFlingGeometry(c.portal, node.pos)
+		if (geo == null) continue
+		fs.run = { cand = c, node = node, geo = geo }
+		SoloGelSend(g, t, geo.samples)
+		return true
+	}
+	return false
+}
+
+::SoloPropFlingSearchProbeDone <- function(g, mask) {
+	if (!("fling" in g) || g.fling.run == null || ("paint" in g.fling.run)) return false
+	g.fling.run.paint <- mask
+	return true
+}
+
+// The probed runway: painted enough, and a landing out of the partner portal closer to the goal -> the edge.
+::SoloPropFlingSearchStep <- function(s) {
+	local g = s.gel
+	if (!("fling" in g) || g.fling.run == null || !("paint" in g.fling.run)) return false
+	local r = g.fling.run, geo = r.geo, c = r.cand
+	g.fling.run = null
+	local painted = 0, ahead = 0
+	foreach (i, sample in geo.samples) {
+		if (-geo.back + (i + 0.5) * geo.step < 0) continue
+		ahead++
+		if ((r.paint & (2 << (i * 2))) != 0) painted++
+	}
+	// (hand-painted strips read blotchy on the centre line: a third is a runway, as the run itself is the engine's)
+	if (ahead == 0 || painted * 3 < ahead) {
+		SoloLog(format("path: runway %s -> portal %s not painted (%d/%d)", SoloVecStr(r.node.pos), SoloVecStr(geo.P), painted, ahead))
+		return true
+	}
+	if (!c.exit.IsValid()) { c.done = true; return true }
+	// speed into the portal: the run up to the lip (sv_speed_paint_max at most), then the fall down to it
+	local run = geo.lipS + geo.back, e = SOLO_WALK_SPEED * SOLO_WALK_SPEED + 2.0 * SOLO_PROPULSION_ACCEL * run
+	if (e > SOLO_PROPULSION_MAX * SOLO_PROPULSION_MAX) e = SOLO_PROPULSION_MAX * SOLO_PROPULSION_MAX
+	local fall = geo.lip.z - geo.P.z
+	local speed = sqrt(e + 2.0 * SOLO_GRAVITY * (fall > 0 ? fall : 0.0))
+	local landing = SoloFlingExitLanding(c.exit, speed)
+	c.done = true   // the landing hangs on the exit (its catapult) far more than on which strip node starts the run
+	if (landing == null || SoloInHazard(landing)) {
+		SoloLog("path: propulsion fling into " + SoloVecStr(geo.P) + ": no landing out of " + c.exit + " (speed ~" + speed.tointeger() + ")")
+		return true
+	}
+	if ((landing - s.goal).Length() >= (r.node.pos - s.goal).Length() - SOLO_CELL) {
+		SoloLog("path: propulsion fling into " + SoloVecStr(geo.P) + " lands at " + SoloVecStr(landing) + " - no closer to the goal")
+		return true
+	}
+	local cost = geo.lipS * 0.65 + (landing - geo.lip).Length() * SOLO_WALK_SPEED / speed + 120.0
+	SoloLog(format("path: propulsion fling %s -> lip %s -> portal %s -> landing %s (painted %d/%d, ~%d u/s)",
+		SoloVecStr(r.node.pos), SoloVecStr(geo.lip), SoloVecStr(geo.P), SoloVecStr(landing), painted, ahead, speed.tointeger()))
+	SoloPathPush(s, r.node, landing, cost, "propfling", c.portal, { start = r.node.pos, landing = landing })
+	return true
+}
+
+// Where a body thrown out of portal `q` at `speed` comes down. A catapult around the portal's mouth (the maps aim
+// their flings that way: red_racer's catapult_launch_exit) throws it at its launch target, an info_target out in
+// front - VScript cannot read the catapult's launchTarget, so take the one straight along the portal's facing.
+// Without one, the plain arc straight out of the portal.
+::SoloFlingExitLanding <- function(q, speed) {
+	local qo = q.GetOrigin(), nq = q.GetForwardVector(), mouth = qo + nq * 20.0
+	local e = null
+	while ((e = Entities.FindByClassname(e, "trigger_catapult")) != null) {
+		local rel = mouth - e.GetOrigin(), lo = e.GetBoundingMins(), hi = e.GetBoundingMaxs()
+		if (rel.x < lo.x - 16 || rel.x > hi.x + 16 || rel.y < lo.y - 16 || rel.y > hi.y + 16 || rel.z < lo.z - 16 || rel.z > hi.z + 16) continue
+		local f = SoloCatapultTargetFloor(qo, nq)
+		if (f != null) {
+			SoloLog("path: exit " + q + " is in catapult " + e.GetName() + " - lands by its target at " + SoloVecStr(f))
+			return f
+		}
+	}
+	return SoloFlingArcLanding(qo + nq * 24.0, nq * speed)
+}
+
+::SoloCatapultTargetFloor <- function(qo, nq) {
+	local h = SoloFlat(nq)
+	if (h.Length() < 0.3) return null
+	h = SoloNorm(h)
+	local best = null, bestDot = 0.94, e = null
+	while ((e = Entities.FindByClassname(e, "info_target")) != null) {
+		local d = SoloFlat(e.GetOrigin() - qo), L = d.Length()
+		if (L < 128 || L > 4000) continue
+		local dot = SoloDot(d * (1.0 / L), h)
+		if (dot > bestDot) { bestDot = dot; best = e }
+	}
+	if (best == null) return null
+	local p = best.GetOrigin()
+	return SoloFindFloor(p.x, p.y, p.z + 24, p.z - 300)
+}
+
+// The feet's arc from body centre `c` with velocity `v` until it meets something: a floor there is the landing.
+::SoloFlingArcLanding <- function(c, v) {
+	local feet = c - Vector(0, 0, 36), prev = feet
+	for (local t = 0.04; t <= 5.0; t += 0.04) {
+		local p = feet + Vector(v.x * t, v.y * t, v.z * t - 0.5 * SOLO_GRAVITY * t * t)
+		local tr = SoloTrace(prev, p, SoloIgnore())
+		if (tr.hit) {
+			local f = SoloFindFloor(tr.pos.x, tr.pos.y, tr.pos.z + 12, tr.pos.z - 32)
+			return f != null && !SoloInHazard(f) ? f : null
+		}
+		if (SoloInHazard(p)) return null
+		prev = p
+	}
+	return null
+}
+
+// The move reached a "propfling" waypoint's runway node: hand over to the fling, the move resumes from the landing.
+::SoloBotPropFlingWp <- function(t, m, wp) {
+	SoloBot.move = null
+	local portal = wp.portal
+	local ok = portal.IsValid() && (portal in SoloPortal.info) && SoloPortalOpen(portal) && SoloPropFlingTry(portal, wp.gel.start, m)
+	if (ok) return
+	SoloLog("propulsion fling: planned run from " + SoloVecStr(wp.gel.start) + " is gone")
+	SoloHud("봇: 주황 젤 활주로로 포탈에 뛰어들 수 없음", 1.5)
+	if (m.onDone != null) m.onDone(false)
+}

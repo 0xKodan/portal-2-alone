@@ -673,6 +673,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (wp.type == "walljump") { SoloBotWallJumpTick(t, m, wp, o, v); return }
 	if (wp.type == "propulsion") { SoloBotPropulsionTick(t, m, wp, o, v); return }
 	if (wp.type == "longjump") { SoloBotLongjumpTick(t, m, wp, o, v); return }
+	if (wp.type == "propfling") { SoloBotPropFlingWp(t, m, wp); return }   // (fling.nut)
 
 	// drop waypoint: the floor below is just past the ledge edge, but the body (32u wide) still rests on the ledge
 	// when its centre gets there. Walk on past it until we actually fall; done once we are down at its height.

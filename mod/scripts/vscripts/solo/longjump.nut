@@ -49,6 +49,8 @@
 
 // `blue` is a probed bounce-paint node. Walk back against `dir` over the cells the search already probed: a run of
 // propulsion paint right behind it makes a long jump runway ending at its edge.
+// Returns true when the jump went into the search, an array of cell keys when the runway is there but the search has
+// not reached its start yet (any of them in s.best: try again), null otherwise.
 ::SoloLongjumpLandings <- function(s, blue, dir) {
 	local p = blue.pos, step = fabs(dir.x) > 0.1 && fabs(dir.y) > 0.1 ? SOLO_CELL * 1.4142 : SOLO_CELL
 	local cells = [], last = p, gap = 0
@@ -66,9 +68,11 @@
 	if (orange < SOLO_LONGJUMP_MIN_ORANGE) return
 	// start a cell behind the strip (the held key reaches walking speed there), on a node the search reached
 	local back = cells[cells.len() - 1], start = SoloPropulsionFloor(back - dir * step, back.z)
+	local wait = [SoloKey(back)]
+	if (start != null && fabs(start.z - back.z) <= SOLO_STEP_UP) wait.append(SoloKey(start))
 	if (start == null || fabs(start.z - back.z) > SOLO_STEP_UP || !(SoloKey(start) in s.best)) start = back
 	local startKey = SoloKey(start)
-	if (!(startKey in s.best)) return
+	if (!(startKey in s.best)) return wait
 	local from = s.best[startKey]
 	local h = SoloLongjumpSpeed(orange), vz = SOLO_LONGJUMP_VZ
 	local takeoff = p - dir * (step * 0.5)
@@ -115,6 +119,85 @@
 	SoloLog(format("longjump: runway %s -> bounce %s (%.0fu of speed paint, ~%.0f u/s) -> landing %s (%.0fu, natural %.0fu)",
 		SoloVecStr(start), SoloVecStr(p), orange, h, SoloVecStr(best.f), best.d, best.natural))
 	SoloPathPush(s, from, best.f, (p - start).Length() * 0.65 + best.d * SOLO_WALK_SPEED / h + 60.0, "longjump", null, run)
+	return true
+}
+
+// ---- Runways the map fix names: searched first ----------------------------------------------------------------------
+// Found the ordinary way, a runway comes up only once the search has walked onto its bounce cells and probed the strip
+// behind them, a dozen cells per round trip, eight directions per painted cell: in mp_coop_paint_longjump_intro (the
+// only way on is the long jump) that took 10-20 s and 700-1500 nodes. A map fix can name the lanes instead
+// (::SoloMapLongjumps(from, goal) -> [{ a, b }], a straight lane along x or y on SOLO_CELL points, `a` at the run-up
+// end, `b` past the bounce end). Their paint is probed before the search starts; where a propulsion strip runs into
+// bounce paint the long jump is offered as soon as the search reaches the strip's start - no paint, no jump.
+::SoloLongjumpSeedInit <- function(s) {
+	if (::SoloMapLongjumps == null || s.goalWaypoint != null) return
+	local lanes = ::SoloMapLongjumps(s.open[0].pos, s.goal)
+	if (lanes == null || lanes.len() == 0) return
+	local cells = []
+	foreach (li, lane in lanes) {
+		local d = SoloFlat(lane.b - lane.a), dir = SoloNorm(d), n = (d.Length() / SOLO_CELL).tointeger()
+		for (local i = 0; i <= n; i++) {
+			local f = SoloPropulsionFloor(lane.a + dir * (SOLO_CELL * i), lane.a.z)
+			if (f != null) cells.append({ pos = f, lane = li, paint = 0 })
+		}
+	}
+	if (cells.len() == 0) return
+	s.gel.seed <- { lanes = lanes, cells = cells, next = 0, batch = null, edges = null }
+}
+
+// Probe the lanes' paint, a batch per round trip; false while that goes on.
+::SoloLongjumpSeedReady <- function(s, g, t) {
+	if (!("seed" in g) || g.seed.edges != null) return true
+	local sd = g.seed
+	if (sd.next < sd.cells.len()) {
+		local end = sd.next + SOLO_GEL_BATCH < sd.cells.len() ? sd.next + SOLO_GEL_BATCH : sd.cells.len()
+		sd.batch = sd.cells.slice(sd.next, end)
+		sd.next = end
+		SoloGelSend(g, t, sd.batch)
+		return false
+	}
+	// every lane cell that is bounce paint right after propulsion paint: a runway's edge (the walk back decides the rest)
+	sd.edges = []
+	for (local i = 1; i < sd.cells.len(); i++) {
+		local c = sd.cells[i], b = sd.cells[i - 1]
+		if (c.lane != b.lane || (c.paint & 1) == 0 || (b.paint & 2) == 0) continue
+		local lane = sd.lanes[c.lane]
+		sd.edges.append({ node = { pos = c.pos }, dir = SoloNorm(SoloFlat(lane.b - lane.a)), wait = null })
+	}
+	local painted = 0
+	foreach (c in sd.cells) if (c.paint != 0) painted++
+	SoloLog(format("longjump: map runway lanes - %d cells, %d painted, %d runway edge(s)", sd.cells.len(), painted, sd.edges.len()))
+	return true
+}
+
+::SoloLongjumpSeedProbeDone <- function(g, mask) {
+	if (!("seed" in g) || g.seed.batch == null) return false
+	foreach (i, c in g.seed.batch) {
+		c.paint = (mask >> (i * 2)) & 3
+		if (c.paint != 0) g.paintAt[SoloKey(c.pos)] <- c.paint
+	}
+	g.seed.batch = null
+	return true
+}
+
+// Offer each runway's jump once the search has reached its start (before any other gel work); true when it did work.
+::SoloLongjumpSeedStep <- function(s) {
+	local g = s.gel
+	if (!("seed" in g) || g.seed.edges == null) return false
+	local edges = g.seed.edges
+	for (local i = 0; i < edges.len(); i++) {
+		local e = edges[i]
+		if (e.wait != null) {
+			local reached = false
+			foreach (k in e.wait) if (k in s.best) reached = true
+			if (!reached) continue
+		}
+		local r = SoloLongjumpLandings(s, e.node, e.dir)
+		if (typeof r == "array") e.wait = r
+		else edges.remove(i)
+		return true
+	}
+	return false
 }
 
 ::SoloLongjumpHolding <- function() {
