@@ -89,6 +89,7 @@
 	SoloPropFlingProbeDone(id, mask)
 	local m = SoloBot.move
 	if (m != null && ("gelProbe" in m) && m.gelProbe.id == id) m.gelProbe.paint = mask
+	if (m != null && ("landProbe" in m) && m.landProbe.id == id) m.landProbe.paint = mask
 	if (m != null && ("longjump" in m) && m.longjump.probe != null && m.longjump.probe.id == id) m.longjump.probe.paint = mask
 	if (m != null && ("speedRun" in m)) {
 		local r = m.speedRun
@@ -120,6 +121,16 @@
 		SoloGelSend(m.gelProbe, t, points)
 	}
 	return m.gelProbe
+}
+
+// The paint where the current waypoint comes down (drop / leap / gel jump landing), asked once per waypoint: a body
+// landing on repulsion gel crouches so it does not bounce off again (bot.nut, SoloBotGelLandCheck)
+::SoloGelLandingProbe <- function(m, t, pos) {
+	if (!("landProbe" in m) || m.landProbe.k != m.k) {
+		m.landProbe <- { k = m.k, id = 0, pending = [], sent = t, paint = null }
+		SoloGelSend(m.landProbe, t, [{ pos = pos }])
+	}
+	return m.landProbe
 }
 
 ::SoloGelGroundContact <- function(o) {
@@ -423,4 +434,84 @@
 	local speed = remaining > 0.03 ? distance / remaining : SOLO_WALK_SPEED
 	local want = SoloNorm(d) * (speed < SOLO_WALK_SPEED ? speed : SOLO_WALK_SPEED)
 	bot.SetVelocity(Vector(want.x, want.y, v.z))
+}
+
+// Wall jumps (the routes come from the map fixes: mp_coop_paint_walljumps, mp_coop_paint_longjump_intro). One run at a
+// wall painted with repulsion gel and one jump: from there on the engine's bounces carry the body along by themselves,
+// with no input at all. A route gives launch/land, samples (wall gel probe points), fallZ, and
+//   pick(paint)  -> { launch, run } (where to jump and the flat direction to run in), or null: not painted for it
+//   broken()     -> why it cannot go on, or null
+//   landed(o, v) -> the body stands where the jump was meant to take it
+::SOLO_WALLJUMP_RUN <- 175.0
+::SOLO_WALLJUMP_RUNUP <- 48.0
+::SoloWallJumpExpand <- function(s, cur, route) {
+	if (!("paint" in route)) return
+	local side = route.pick(route.paint)
+	if (side == null) return
+	if ((cur.pos - side.launch).Length() > 32 || !SoloClearBetween(cur.pos, side.launch, 0)) return
+	if (SoloPathCrossesFunnel(s, side.launch, route.land)) return
+	SoloPathPush(s, cur, route.land, 360.0, "walljump", null, route)
+}
+
+::SoloBotWallJumpTick <- function(t, m, wp, o, v) {
+	local route = wp.gel, bot = Solo.bot
+	if (!("wallJump" in m) || m.wallJump.k != m.k) m.wallJump <- { k = m.k, launched = false, side = null, run = false }
+	local state = m.wallJump
+	// No time limit once launched: the bounces need no input and go on by themselves whatever we decide, and any
+	// new order takes over anyway. Only a real failure ends it - the route broken, a fall, or coming to rest anywhere
+	// but the landing. (Before the launch, the run-up still has a time limit.)
+	local why = route.broken()
+	if (why == null && o.z < route.fallZ) why = "fell"
+	if (why == null && !state.launched && t - m.wpT0 > 12.0) why = "run-up timeout"
+	if (why == null && state.launched && t - m.wpT0 > 1.0 && SoloOnGround(bot) && v.Length() < 20 && !route.landed(o, v))
+		why = "came to rest short of the landing"
+	if (why != null) {
+		SoloLog("wall jump stopped (" + why + ") at " + SoloVecStr(o) + " vel " + SoloVecStr(v))
+		SoloBotMoveDone(false, "봇: 반발 젤 벽 점프 실패")
+		return
+	}
+	if (!state.launched) {
+		// The paint as it is now decides the side (the search's look may be old).
+		if (state.side == null) {
+			bot.SetVelocity(Vector(0, 0, v.z))
+			local check = SoloGelMovementProbe(m, t, route.samples)
+			if (check.paint == null && t - check.sent < 0.5) return
+			state.side = check.paint != null ? route.pick(check.paint) : null
+			if (state.side == null) { SoloBotMoveDone(false, "봇: 마주 보는 두 벽에 반발 젤이 필요함"); return }
+			return
+		}
+		local launch = state.side.launch, run = state.side.run
+		// Run-up: stand back from the launch spot, run at the wall through it and jump there with a real jump
+		// input like a player. (Setting 500u/s outright from a standstill flung the bot off like a shot.)
+		if (state.run) {
+			local off = SoloFlat(launch - o), along = off.x * run.x + off.y * run.y
+			if (along <= 0 && SoloOnGround(bot)) {
+				state.launched = true
+				SoloLog("wall jump launch " + SoloVecStr(o) + " run " + SoloVecStr(run) + " speed " + format("%.0f", SoloFlat(v).Length()))
+				m.wpT0 = t   // the flight gets its own time (the run-up and paint check used up part of it)
+				SoloBotCmd("+jump")
+				SoloLater(0.1, function() { SoloBotCmd("-jump") })
+				return
+			}
+			local lane = off - run * along   // drift off the line through the launch spot
+			bot.SetVelocity(Vector(run.x * SOLO_WALLJUMP_RUN + lane.x * 4.0, run.y * SOLO_WALLJUMP_RUN + lane.y * 4.0, v.z))
+			return
+		}
+		local d = SoloFlat(launch - run * SOLO_WALLJUMP_RUNUP - o), gap = d.Length()
+		if (gap > 2) {
+			local want = SoloNorm(d) * (gap > 20 ? SOLO_WALK_SPEED : gap * 8)
+			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			return
+		}
+		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotCmd(format("setang 0 %.2f 0", atan2(run.y, run.x) * 180.0 / PI))
+		state.run = true
+		return
+	}
+	// The bounces carry the body on by themselves - no input, no steering (forcing the way toward the landing flung
+	// the bot across).
+	if (route.landed(o, v)) {
+		m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
+		return
+	}
 }

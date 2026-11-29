@@ -27,10 +27,35 @@
 	if (!SoloSettled() || t < LD.until) return
 	switch (LD.stage) {
 	case 0:
-		if (!("opened" in LD)) {
-			LD.opened <- true
+		// shut first: the way must be blocked (no path, and no walking into the panels)
+		if (!("shut" in LD)) {
+			LD.shut <- 1
+			Solo.bot.SetOrigin(Vector(-930, -1508, 384)); Solo.bot.SetVelocity(Vector(0, 0, 0)); Solo.human.SetOrigin(Vector(-877, -1415, 384))
+			LD.until = t + 0.6; return
+		}
+		if (LD.shut == 1) {
+			LD.shut = 2; LD.stuck = 0; LD.t0 = t
+			SoloBotCommandGoTo(Vector(-1070, -1508, 384))
+			LD.until = t + 0.5; return
+		}
+		if (LD.shut == 2) {
+			// shut: walk up to it and wait there (no walking into the panels)
+			if (t < LD.t0 + 5) return
+			local o = Solo.bot.GetOrigin()
+			SoloTest(LD.stuck == 0 && o.x > -965 && SoloBot.doorWait != null, "lj_door_shut",
+				format("stuck %d end %s waiting %s", LD.stuck, SoloVecStr(o), SoloBot.doorWait != null ? "yes" : "no"))
+			LD.shut = 3; LD.t0 = t
 			EntFire("chamber_exit_a-door_open", "Trigger")
-			LD.until = t + 4.0; return
+			return
+		}
+		if (LD.shut == 3) {
+			// it opens: the waiting bot goes through on its own
+			local o = Solo.bot.GetOrigin(), d = SoloFlat(o - Vector(-1070, -1508, 384)).Length()
+			if (d > 40 && t < LD.t0 + 12) return
+			SoloTest(d <= 40 && LD.stuck == 0, "lj_door_wait_then_go", format("dist %.0f stuck %d time %.1f", d, LD.stuck, t - LD.t0))
+			LD.shut = 4
+			SoloBotStop()
+			LD.opened <- true
 		}
 		local e = null
 		while ((e = Entities.FindByModel(e, "models/props_underground/test_chamber_door.mdl")) != null)

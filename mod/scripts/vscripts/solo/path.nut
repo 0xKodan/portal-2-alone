@@ -100,6 +100,44 @@
 ::SoloDoorState <- function(door) { if (!(door in SoloDoors) || !SoloDoors[door]) SoloLog("door open: " + door); SoloDoors[door] <- true }
 ::SoloDoorShut <- function(door) { if (!(door in SoloDoors) || SoloDoors[door]) SoloLog("door shut: " + door); SoloDoors[door] <- false }
 
+// Is a test_chamber_door.mdl prop open? Nothing tells the mod (a logic_relay plays its animation): read its two panels'
+// bone followers, which slide sideways from the middle to 31.7u out in about a second (tests/dbg_lj_door_anim.nut).
+// Shut, the bot walked into the panels and stopped at x=-972.8 every time (mp_coop_paint_longjump_intro: the door
+// opens only after both levers and a step on the lower floor, and a ping sent right after met it still shut).
+// A door already sliding open counts as open: it is clear long before the bot gets there.
+::SoloPropDoorLast <- {}
+::SoloPropDoorOpen <- function(door) {
+	local o = door.GetOrigin(), l = door.GetLeftVector(), off = 999.0, e = null
+	while ((e = Entities.FindByModel(e, door.GetModelName())) != null) {
+		if (e.GetClassname() != "phys_bone_follower") continue
+		local d = e.GetOrigin() - o
+		if (d.z < 40 || SoloFlat(d).Length() > 64) continue   // the frame's root follower sits at the floor
+		local a = fabs(SoloDot(d, l))
+		if (a < off) off = a
+	}
+	if (off > 900) return true    // no panels found: do not block the way
+	local last = door in SoloPropDoorLast ? SoloPropDoorLast[door] : off
+	SoloPropDoorLast[door] <- off
+	return off >= 30.0 || (off > 2.0 && off > last + 0.5)
+}
+// Poll those doors into SoloDoors (so the closed-door wait in bot.nut sees them open) and rebuild the obstacles when
+// one changes: the straight-walk check before a move uses them without a search.
+::SoloPropDoorPollAt <- 0.0
+::SoloPropDoorPoll <- function(t) {
+	if (t < SoloPropDoorPollAt) return
+	SoloPropDoorPollAt = t + 0.2
+	local e = null, changed = false
+	while ((e = Entities.FindByModel(e, "models/props_underground/test_chamber_door.mdl")) != null) {
+		if (e.GetClassname() != "prop_dynamic") continue
+		local open = SoloPropDoorOpen(e)
+		if (e in SoloDoors && SoloDoors[e] == open) continue
+		if (open) SoloDoorState(e); else SoloDoorShut(e)
+		changed = true
+	}
+	if (changed) SoloRefreshObstacles()
+}
+Solo.tickFns.append(SoloPropDoorPoll)
+
 ::SoloRefreshObstacles <- function() {
 	SoloDoorsScan()
 	SoloPath.obstacles = []
@@ -107,6 +145,7 @@
 	local boxes = []
 	foreach (door, open in SoloDoors) {
 		if (open || !door.IsValid() || door.GetName() in SoloProximityDoors) continue
+		if (door.GetClassname() == "prop_dynamic") continue   // test_chamber_door.mdl: its own box below
 		boxes.append({ o = door.GetOrigin(), f = door.GetForwardVector(), l = door.GetLeftVector(), u = door.GetUpVector(),
 			mins = door.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 0), maxs = door.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 0) })
 	}
@@ -134,6 +173,10 @@
 			boxes.append({ o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector(),
 				mins = Vector(-5.0 - g, y0 - g, 0), maxs = Vector(5.0 + g, y1 + g, 138.0) })
 		}
+		// shut: the whole doorway (panels 3u thick in the door plane)
+		if (e in SoloDoors ? !SoloDoors[e] : !SoloPropDoorOpen(e))
+			boxes.append({ o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector(),
+				mins = Vector(-3.0 - SOLO_HALF, -48.0, 0), maxs = Vector(3.0 + SOLO_HALF, 48.0, 138.0) })
 	}
 	if (GetMapName() == "mp_coop_tbeam_maze") {
 		// The exit hall's player clips are invisible to TraceLine. Include player width and extend the

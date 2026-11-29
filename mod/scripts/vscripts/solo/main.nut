@@ -82,6 +82,9 @@
 // a bridge must not hold the bot's orders back.
 ::SoloSettled <- function() {
 	if (!Solo.ready) return false
+	// bouncing on repulsion gel: at the top of a bounce the vertical speed is ~0 and SoloOnGround says "standing", so a
+	// move planned from there started high in the air (a drop it could never step off) - wait until it has come to rest
+	if (("SoloBotGelDuck" in getroottable()) && SoloBotGelDuck.on) return false
 	if (Solo.settledOnce) return Solo.bot.GetMoveParent() == null && (SoloOnGround(Solo.bot) || SoloFunnelInside(Solo.bot) != null)
 	return SoloBodiesFree() && Solo.freeSince > 0.0 && Time() - Solo.freeSince > 1.5
 }
@@ -192,13 +195,16 @@ IncludeScript("solo/gesture")
 foreach (m in ["mp_coop_start", "mp_coop_race_2", "mp_coop_fling_crushers", "mp_coop_tbeam_end", "mp_coop_lobby_3", "mp_coop_paint_speed_fling", "mp_coop_paint_redirect", "mp_coop_paint_walljumps", "mp_coop_paint_longjump_intro"]) if (GetMapName() == m) { try { IncludeScript("solo/mapfix/" + m) } catch (e) { SoloLog("map fix " + m + " failed: " + e) } }
 
 SoloLog("main.nut loaded on " + GetMapName())
-// Queue the view at map spawn, including transitions while TAB was held.
-SoloServerCmd(::SoloFullscreen ? "ss_force_primary_fullscreen 1" : "ss_force_primary_fullscreen 0")
-SoloServerCmd("ss_pipsplit 0")
-SoloStartTimer(0.015)
 Solo.tickFns.append(SoloFullscreenTick)
+// one-off start-up: not again on an in-place script reload (solo/reload.nut) - a second timer would tick twice
+if (!("SoloReloading" in getroottable()) || !::SoloReloading) {
+	// Queue the view at map spawn, including transitions while TAB was held.
+	SoloServerCmd(::SoloFullscreen ? "ss_force_primary_fullscreen 1" : "ss_force_primary_fullscreen 0")
+	SoloServerCmd("ss_pipsplit 0")
+	SoloStartTimer(0.015)
 
-if ("SOLO_TEST" in getroottable()) {
-	SoloLog("test mode: " + SOLO_TEST)
-	IncludeScript("solo/tests/" + SOLO_TEST)
+	if ("SOLO_TEST" in getroottable()) {
+		SoloLog("test mode: " + SOLO_TEST)
+		IncludeScript("solo/tests/" + SOLO_TEST)
+	}
 }
