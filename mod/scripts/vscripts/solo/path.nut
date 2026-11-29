@@ -178,6 +178,18 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			boxes.append({ o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector(),
 				mins = Vector(-3.0 - SOLO_HALF, -48.0, 0), maxs = Vector(3.0 + SOLO_HALF, 48.0, 138.0) })
 	}
+	// prop_testchamber_door (portal_door_combined.mdl) frames its doorway the same way, invisible to TraceLine. Its .phy
+	// frame is an arch: posts at 51.6..64u either side of the middle up to 65u, then narrowing to 43.9u at 62..83u (a
+	// standing body's head height) and further above, 18.4u thick either way. A wide world hole let the path pass 31.6u
+	// off the middle and the bot's head caught on the arch (mp_coop_lobby_3, track6-prop_door_hall).
+	while ((e = Entities.FindByClassname(e, "prop_testchamber_door")) != null) {
+		local g = SOLO_HALF + 10.0
+		foreach (side in [1.0, -1.0]) {
+			local y0 = side > 0 ? 43.9 : -64.0, y1 = side > 0 ? 64.0 : -43.9
+			boxes.append({ o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector(),
+				mins = Vector(-18.4 - g, y0 - g, 0), maxs = Vector(18.4 + g, y1 + g, 110.0) })
+		}
+	}
 	if (GetMapName() == "mp_coop_tbeam_maze") {
 		// The exit hall's player clips are invisible to TraceLine. Include player width and extend the
 		// boxes to the door frame so the bot lines up with the opening while it is still on the stairs.
