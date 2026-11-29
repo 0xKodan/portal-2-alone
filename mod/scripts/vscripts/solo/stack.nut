@@ -64,12 +64,14 @@
 		local mf = fch == null && sig.cmd == "move_here" ? SoloPingMapRay(sig) : null
 		if (mf != null) copy.mapFloor <- mf
 		else if (fch == null) {   // grating / hole checks also depend on the original line of sight
-			local g = SoloPingGrate(SoloSigPing(sig))
-			if ((g.pos - sig.pos).Length() > 1) { copy.pos = g.pos; copy.normal = Vector(0, 0, 1) }
-			else {
-				local h = SoloPingThroughHole(SoloSigPing(sig))
-				if ((h.pos - sig.pos).Length() > 1) { copy.pos = h.pos; copy.normal = h.normal }
-			}
+			local h = SoloPingThroughHole(SoloSigPing(sig))
+			if ((h.pos - sig.pos).Length() > 1) { copy.pos = h.pos; copy.normal = h.normal }
+			// the nearest catwalk / light bridge on the ray wins (the engine answers a frame later)
+			SoloPingBodyFloor(sig.pos, function(f) : (copy) {
+				if (f == null) return
+				copy.pos = f; copy.normal = Vector(0, 0, 1)
+				SoloLog("stack: move ping put on the nearest floor on the ray at " + SoloVecStr(f))
+			})
 		}
 	}
 	SoloStack.items.append(copy)

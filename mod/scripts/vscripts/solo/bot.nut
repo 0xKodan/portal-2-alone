@@ -131,12 +131,8 @@
 		r.cb(ok && SoloShotEngineClear(frac, Vector(x, y, z), r.aimAt, contents, flags))
 		return
 	}
-	if ("kind" in r && r.kind == "grate") {   // a move ping's grating check (radial.nut)
-		r.sig.grateChecked <- true
-		r.sig.grateOK <- !ok || (contents & 0x8) != 0
-		if (ok) SoloLog(format("move ping: the first thing a body meets on the ray is %s (contents 0x%X, surface %s)",
-			(contents & 0x8) ? "a grating" : "not a grating", contents, surface))
-		SoloRadialDo(r.sig)
+	if ("kind" in r && r.kind == "floor") {   // a move ping's nearest floor on the ray (radial.nut)
+		SoloPingBodyFloorDone(r, ok, frac, Vector(x, y, z), nz, contents, surface)
 		return
 	}
 	if (!ok) {
