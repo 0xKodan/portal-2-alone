@@ -884,6 +884,11 @@ static bool PingBodyFloor(const float* pos, float* out) {
     for (int i = 0; i < 3; i++) out[i] = end[i];
     return true;
 }
+// The menu sent the ping's signify (with the point behind the catwalk) just before this draw; the game makes the floor
+// mark from it on the server. The corrected point is kept here and put into that signify when it arrives
+// (ClientCommand, FixSignify), so the mark - and the script - get the catwalk / bridge point too.
+struct PingFix { bool on; float from[3], to[3]; unsigned long at; };
+static PingFix g_pingFix = {};
 static void __cdecl OwnPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
     const bool move = command && (strcmp(command, "move_here") == 0 || strcmp(command, "funnel_walk") == 0);
     if (move && pos && fabsf(pos[0]) < 65536.0f && fabsf(pos[1]) < 65536.0f && fabsf(pos[2]) < 65536.0f) {
@@ -896,11 +901,36 @@ static void __cdecl OwnPing(void* target, const float* pos, const float* normal,
             _snprintf_s(line, sizeof(line), _TRUNCATE, "move ping icon: on the nearest floor on the ray at %.1f %.1f %.1f (the ping went on to %.1f %.1f %.1f)",
                         floor[0], floor[1], floor[2], pos[0], pos[1], pos[2]);
             Log(line);
+            g_pingFix.on = true;
+            for (int i = 0; i < 3; i++) { g_pingFix.from[i] = pos[i]; g_pingFix.to[i] = floor[i]; }
+            g_pingFix.at = GetTickCount();
             ShowPing(nullptr, floor, up, pinger, command, t);
             return;
         }
     }
     ShowPing(target, pos, normal, pinger, command, t);
+}
+
+// "signify move_here <ent> <f> x y z nx ny nz" whose point is the one OwnPing moved: the corrected point and an up normal
+static void FixSignify(CCommand& a) {
+    if (!g_pingFix.on || a.argc < 10 || _stricmp(a.argv[0], "signify") != 0) return;
+    if (_stricmp(a.argv[1], "move_here") != 0 && _stricmp(a.argv[1], "funnel_walk") != 0) return;
+    if (GetTickCount() - g_pingFix.at > 2000) { g_pingFix.on = false; return; }
+    for (int i = 0; i < 3; i++) if (fabsf((float)atof(a.argv[4 + i]) - g_pingFix.from[i]) > 0.5f) return;
+    g_pingFix.on = false;
+    static char nums[6][32];
+    const float vals[6] = { g_pingFix.to[0], g_pingFix.to[1], g_pingFix.to[2], 0.0f, 0.0f, 1.0f };
+    for (int i = 0; i < 6; i++) { _snprintf_s(nums[i], sizeof(nums[i]), _TRUNCATE, "%.2f", vals[i]); a.argv[4 + i] = nums[i]; }
+    // ArgS() too: "signify" + the rest
+    char full[sizeof(a.argSBuffer)]; size_t n = 0;
+    for (int i = 0; i < a.argc && n < sizeof(full) - 1; i++) {
+        if (i > 0) full[n++] = ' ';
+        for (const char* p = a.argv[i]; *p && n < sizeof(full) - 1; p++) full[n++] = *p;
+    }
+    full[n] = 0;
+    memcpy(a.argSBuffer, full, n + 1);
+    a.argv0size = (int)strlen(a.argv[0]) + 1;
+    Log("signify: move ping point put on the nearest floor on the ray (the floor mark goes there)");
 }
 
 static void __cdecl PartnerPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
@@ -2078,6 +2108,7 @@ public:
         // "signify <command> <int> <x y z> <...>" carries the radial menu choice (move_here, portal_place_floor, ...).
         if (_strnicmp(args.argv[0], "CoopPingTool", 12) != 0 && _stricmp(args.argv[0], "signify") != 0)
             return PLUGIN_CONTINUE;
+        FixSignify(const_cast<CCommand&>(args));
         // raw text, sanitised for a Squirrel string literal
         char raw[256]; size_t n = 0;
         for (int i = 0; i < args.argc && n < sizeof(raw) - 2; i++) {
