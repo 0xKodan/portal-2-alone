@@ -210,6 +210,26 @@
 		}
 	}
 	//--------------------------------------------------------------
+	// a circuit breaker lever (the plugin: its box, sent by solo/use.nut SoloSendLeverTargets) - the ping pulls it
+	"Command,Entity.SoloLever"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"hud/commands/countdown"
+		}
+		"Center"
+		{
+			"command"	"lever_pull"
+			"icon"		"solo/cmd_lever"
+		}
+		"South"
+		{
+			"command"	"move_here"
+			"icon"		"hud/commands/move_here"
+		}
+	}
+	//--------------------------------------------------------------
 	"Command,World.SoloFunnel"
 	{
 		"North"

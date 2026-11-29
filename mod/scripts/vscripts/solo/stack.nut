@@ -16,7 +16,7 @@
 ::SOLO_STACK_NAMES <- {
 	move_here = "이동", funnel_walk = "이동", funnel_ride = "터널 타기", portal_place_floor = "포탈 2 쏘기", portal_place_wall = "포탈 1 쏘기",
 	portal_enter = "포탈 들어가기", portal_exit = "포탈로 뛰어들기", box_pickup = "큐브 집기",
-	box_putdown = "큐브 내려놓기", look = "보기", catapult_ride = "발사대 타기"
+	box_putdown = "큐브 내려놓기", look = "보기", catapult_ride = "발사대 타기", lever_pull = "레버 당기기"
 }
 ::SoloStackName <- function(sig) {
 	if (SoloSigPullsLever(sig)) return "레버 당기기"
@@ -27,9 +27,9 @@
 // a stacked wait's seconds (its own, from the wheel, or the countdown's)
 ::SoloWaitSecs <- function(it) { return ("secs" in it) ? it.secs : SOLO_COUNTDOWN_SECS }
 ::SoloRadialWaitSecs <- 0   // set by the plugin right before a countdown ping (1..9; 0: none)
-// a button or look ping at a lever: the bot pulls it (radial.nut)
+// the lever's own ping (lever_pull), or a button or look ping at a lever: the bot pulls it (radial.nut)
 ::SoloSigPullsLever <- function(sig) {
-	return (sig.cmd.find("button") == 0 || sig.cmd == "look") && SoloSigLever(sig) != null
+	return (sig.cmd == "lever_pull" || sig.cmd.find("button") == 0 || sig.cmd == "look") && SoloSigLever(sig) != null
 }
 
 // Called first by the radial dispatch: true when the stack took the ping

@@ -306,6 +306,19 @@
 	}
 	return best
 }
+// The levers' boxes for the plugin's ping menu (solo_radial_lever): aimed at, the menu is the lever's own
+// (radialmenu.txt "Entity.SoloLever") and the ping is "pull the lever" (lever_pull) with the lever icon. A little
+// bigger than the knob, so the menu does not flicker off its thin handle (sent once, with the faith plates: bot.nut).
+::SOLO_LEVER_MENU_MARGIN <- 8.0
+::SoloSendLeverTargets <- function() {
+	foreach (c in SoloCountdownTargets()) {
+		if (!c.lever) continue
+		local e = c.ent, o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector()
+		local m = SOLO_LEVER_MENU_MARGIN, lo = e.GetBoundingMins(), hi = e.GetBoundingMaxs()
+		SoloServerCmd(format("cmd1 solo_radial_lever %.3f %.3f %.3f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.2f %.2f %.2f %.2f %.2f %.2f",
+			o.x, o.y, o.z, f.x, f.y, f.z, l.x, l.y, l.z, u.x, u.y, u.z, lo.x - m, lo.y - m, lo.z - m, hi.x + m, hi.y + m, hi.z + m))
+	}
+}
 // walk up to the lever and pull it (Use, the bot as the activator)
 ::SoloBotPullLever <- function(knob) {
 	local target = knob.GetCenter()
@@ -332,7 +345,7 @@
 ::SOLO_LEVER_HINTS <- {   // [caption, key binding]
 	on = ["행동 쌓기", "solo_stack"],
 	cd = ["카운트다운 핑: 기다리기 (휠로 1~9초)", "+mouse_menu"],
-	lever = ["레버를 보고 보기 핑: 레버 당기기", "+mouse_menu"],
+	lever = ["레버를 보고 핑: 레버 당기기", "+mouse_menu"],
 	run = ["행동 실행", "solo_stack"]
 }
 ::SoloLeverHintTick <- function(t) {

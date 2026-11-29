@@ -814,6 +814,39 @@ static constexpr size_t kPartnerPingSite = 0x3C45DA;
 static const unsigned char kPartnerPingOriginal[] = { 0xE8, 0x61, 0xF2, 0xFF, 0xFF };
 static constexpr size_t kCountdown3Icon = 0x81BD50;   // "icon_countdown_3"
 
+// "pull the lever" (lever_pull, the lever's own ping menu: radialmenu.txt "Entity.SoloLever") is not one of the game's
+// commands, so 0x3C3840 would show no icon. It is shown as a look ping with the icon's name switched for the call: the
+// "icon_look" the look branch pushes (0x3C3CC8 push imm32) points at icon_lever_pull instead (scripts/signifier_textures.txt
+// maps it to materials/vgui/solo/cmd_lever).
+static constexpr size_t kLookIconPush = 0x3C3CC8;   // push "icon_look"
+static constexpr size_t kLookIconName = 0x81BDA4;   // "icon_look"
+static const char kLeverPullIcon[] = "icon_lever_pull";
+
+static void ShowPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
+    const auto ping = reinterpret_cast<LocalPingFn>(g_funnelClient + kRadialLocalPingFn);
+    if (command && strcmp(command, "lever_pull") == 0) {
+        char* imm = g_funnelClient + kLookIconPush + 1;
+        const unsigned look = reinterpret_cast<unsigned>(g_funnelClient + kLookIconName);
+        const unsigned lever = reinterpret_cast<unsigned>(kLeverPullIcon);
+        unsigned char want[5] = { 0x68 };
+        memcpy(want + 1, &look, sizeof(look));
+        if (HudBytes(imm - 1, want, sizeof(want)) && HudWrite(imm, reinterpret_cast<const unsigned char*>(&lever), sizeof(lever))) {
+            __try { ping(target, pos, normal, pinger, "look", t); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: lever ping fault"); }
+            HudWrite(imm, reinterpret_cast<const unsigned char*>(&look), sizeof(look));
+            return;
+        }
+        command = "look";
+    }
+    ping(target, pos, normal, pinger, command, t);
+}
+
+// The human's own ping (the ping menu's signify, client 0x3C48CD -> 0x3C3840)
+static constexpr size_t kOwnPingSite = 0x3C48CD;
+static const unsigned char kOwnPingOriginal[] = { 0xE8, 0x6E, 0xEF, 0xFF, 0xFF };
+static void __cdecl OwnPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
+    ShowPing(target, pos, normal, pinger, command, t);
+}
+
 static void __cdecl PartnerPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
     const auto ping = reinterpret_cast<LocalPingFn>(g_funnelClient + kRadialLocalPingFn);
     char one[16];
@@ -832,7 +865,7 @@ static void __cdecl PartnerPing(void* target, const float* pos, const float* nor
             return;
         }
     }
-    ping(target, pos, normal, pinger, command, t);
+    ShowPing(target, pos, normal, pinger, command, t);
 }
 
 static void __declspec(naked) SkipBeamLoopWhileSampling() {
@@ -900,6 +933,7 @@ static const FunnelPatch kFunnelPatches[] = {
     { kRadialSetupSite, kRadialSetupOriginal, sizeof(kRadialSetupOriginal), 0xE8, reinterpret_cast<unsigned>(&SetupFunnelRadial) },
     { kRadialSignifySite, kRadialSignifyOriginal, sizeof(kRadialSignifyOriginal), 0xE8, reinterpret_cast<unsigned>(&SignifyFunnelRadial) },
     { kPartnerPingSite, kPartnerPingOriginal, sizeof(kPartnerPingOriginal), 0xE8, reinterpret_cast<unsigned>(&PartnerPing) },
+    { kOwnPingSite, kOwnPingOriginal, sizeof(kOwnPingOriginal), 0xE8, reinterpret_cast<unsigned>(&OwnPing) },
 };
 
 static void PatchFunnelMenu() {
@@ -945,15 +979,22 @@ static void UnpatchFunnelMenu() {
 
 // Most faith plate props are non-solid. Check their visible surface against the native
 // ping segment, which already ends at the first solid target or synthetic beam hit.
+// The circuit breaker levers (func_door_rotating "...push_button_knob", mp_coop_teambts) are not hit by the native ping
+// trace either (it goes on to the wall behind): their box, sent by the script (solo_radial_lever), gets its own menu -
+// "Entity.SoloLever", whose ping is "pull the lever" (lever_pull).
+static const char kLeverContext[] = "Entity.SoloLever";
 struct CatapultTarget {
     float origin[3];
     float axes[3][3];
+    float mins[3], maxs[3];
+    bool lever;
 };
 static std::vector<CatapultTarget> g_catapultTargets;
 
 static float CatapultHit(const CatapultTarget& plate, const float* start, const float* end, float limit) {
-    // The resting model is 128 by 64 and its visible top is just above the origin.
-    const float mins[] = { -64, -32, -8 }, maxs[] = { 64, 32, 8 };
+    // (a faith plate: the resting model is 128 by 64 and its visible top is just above the origin)
+    const float* mins = plate.mins;
+    const float* maxs = plate.maxs;
     float enter = 0, leave = limit;
     for (int axis = 0; axis < 3; ++axis) {
         float offset = 0, delta = 0;
@@ -982,6 +1023,20 @@ static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float*
         if (hit <= nearest) { nearest = hit; best = &plate; }
     }
     if (!best) return false;
+    if (best->lever) {
+        // the ping goes on the box's centre, facing the human
+        memcpy(context, kLeverContext, sizeof(kLeverContext));
+        float d[3], len = 0;
+        memcpy(pos, best->origin, sizeof(best->origin));
+        for (int axis = 0; axis < 3; ++axis) {
+            const float local = (best->mins[axis] + best->maxs[axis]) * 0.5f;
+            for (int k = 0; k < 3; ++k) pos[k] += best->axes[axis][k] * local;
+        }
+        for (int i = 0; i < 3; ++i) { d[i] = ray[i] - ray[3 + i]; len += d[i] * d[i]; }
+        len = sqrtf(len);
+        for (int i = 0; i < 3; ++i) normal[i] = len > 0.001f ? d[i] / len : 0.0f;
+        return true;
+    }
     memcpy(context, kCatapultContext, sizeof(kCatapultContext));
     memcpy(pos, best->origin, sizeof(best->origin));
     memcpy(normal, best->axes[2], sizeof(best->axes[2]));
@@ -1755,7 +1810,27 @@ public:
                 for (int i = 0; i < 3; ++i) plate.origin[i] = static_cast<float>(atof(args.argv[1 + i]));
                 for (int axis = 0; axis < 3; ++axis)
                     for (int i = 0; i < 3; ++i) plate.axes[axis][i] = static_cast<float>(atof(args.argv[4 + axis * 3 + i]));
+                const float mins[] = { -64, -32, -8 }, maxs[] = { 64, 32, 8 };
+                memcpy(plate.mins, mins, sizeof(mins));
+                memcpy(plate.maxs, maxs, sizeof(maxs));
+                plate.lever = false;
                 g_catapultTargets.push_back(plate);
+            }
+            return PLUGIN_STOP;
+        }
+        // a lever's box: origin, forward / left / up, local mins, maxs (solo/use.nut SoloSendLeverTargets)
+        if (_stricmp(args.argv[0], "solo_radial_lever") == 0 && args.argc == 19) {
+            if (g_coopView && g_catapultMenuSite) {
+                CatapultTarget lever;
+                for (int i = 0; i < 3; ++i) lever.origin[i] = static_cast<float>(atof(args.argv[1 + i]));
+                for (int axis = 0; axis < 3; ++axis)
+                    for (int i = 0; i < 3; ++i) lever.axes[axis][i] = static_cast<float>(atof(args.argv[4 + axis * 3 + i]));
+                for (int i = 0; i < 3; ++i) {
+                    lever.mins[i] = static_cast<float>(atof(args.argv[13 + i]));
+                    lever.maxs[i] = static_cast<float>(atof(args.argv[16 + i]));
+                }
+                lever.lever = true;
+                g_catapultTargets.push_back(lever);
             }
             return PLUGIN_STOP;
         }
