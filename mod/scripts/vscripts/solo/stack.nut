@@ -68,7 +68,7 @@
 			if ((h.pos - sig.pos).Length() > 1) { copy.pos = h.pos; copy.normal = h.normal }
 			// the nearest catwalk / light bridge on the ray wins (the engine answers a frame later)
 			SoloPingBodyFloor(sig.pos, function(f) : (copy) {
-				if (f == null) return
+				if (f == null) { SoloPingRelease(); return }
 				copy.pos = f; copy.normal = Vector(0, 0, 1)
 				// the icon there now, and the bot's ping there when it does it
 				if ("raw" in copy) copy.raw = SoloPingRawAt(copy.raw, f, copy.normal)

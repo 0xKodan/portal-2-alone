@@ -85,10 +85,13 @@
 		req.cb(SoloPingBodyFloorScript(pos))
 	})
 }
-// The human's ping icon moved to where the move ping was put (the menu drew it at the spot behind the catwalk)
+// The human's move ping icon: the plugin holds it back from the ping menu until the nearest floor on the ray is known,
+// then draws it once - on that catwalk / light bridge (SoloPingShowOwn) or where the menu put it (SoloPingRelease).
+// (Not answered within 0.4 s: drawn where the menu put it.)
 ::SoloPingShowOwn <- function(cmd, pos) {
 	SoloServerCmd(format("cmd1 solo_pingown %d %s %.2f %.2f %.2f 0 0 1", Solo.human.entindex(), cmd, pos.x, pos.y, pos.z))
 }
+::SoloPingRelease <- function() { SoloServerCmd("cmd1 solo_pingrelease") }
 // The signify text with another point and normal (a stacked ping is shown later from it: SoloStackPing)
 ::SoloPingRawAt <- function(raw, pos, normal) {
 	local tok = split(raw, " ")
@@ -375,7 +378,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 			SoloPingBodyFloor(sig.pos, function(f) : (sig) {
 				sig.bodyFloorChecked <- true
 				sig.bodyFloor <- f
-				if (f != null) SoloPingShowOwn(sig.cmd, f)
+				if (f != null) SoloPingShowOwn(sig.cmd, f); else SoloPingRelease()
 				SoloRadialDo(sig)
 			})
 			break

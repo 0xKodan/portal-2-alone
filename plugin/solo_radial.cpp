@@ -845,7 +845,35 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
 static constexpr size_t kPingSpamState = 0xA22D9C;
 static constexpr size_t kOwnPingSite = 0x3C48CD;
 static const unsigned char kOwnPingOriginal[] = { 0xE8, 0x6E, 0xEF, 0xFF, 0xFF };
+// A move ping is held back here instead of drawn: the script first looks for the nearest catwalk / light bridge on the
+// ray (the ping ray passes them) and then draws it once, there (solo_pingown) or where the menu put it (solo_pingrelease).
+// Drawing it twice gave two icons, two clicks and two floor marks - 0x3C3840 adds a ping, it does not move the last one.
+// Not answered in kPendingPingMs (a path that never asks): drawn where the menu put it (PendingPingFrame).
+struct PendingPing { bool on; void* target; float pos[3], normal[3]; int pinger; char command[32]; unsigned long since; };
+static PendingPing g_pendingPing = {};
+static constexpr unsigned long kPendingPingMs = 400;
+static void DrawPendingPing(const float* pos, const float* normal) {
+    if (!g_pendingPing.on) return;
+    g_pendingPing.on = false;
+    __try { ShowPing(g_pendingPing.target, pos ? pos : g_pendingPing.pos, normal ? normal : g_pendingPing.normal, g_pendingPing.pinger,
+                     g_pendingPing.command, 0.0f); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: held ping fault"); }
+}
+static void PendingPingFrame() {
+    if (g_pendingPing.on && GetTickCount() - g_pendingPing.since > kPendingPingMs) DrawPendingPing(nullptr, nullptr);
+}
 static void __cdecl OwnPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
+    const bool move = command && (strcmp(command, "move_here") == 0 || strcmp(command, "funnel_walk") == 0);
+    if (move && pos && fabsf(pos[0]) < 65536.0f && fabsf(pos[1]) < 65536.0f && fabsf(pos[2]) < 65536.0f) {
+        if (g_pendingPing.on) DrawPendingPing(nullptr, nullptr);   // (the one before, never answered)
+        g_pendingPing.on = true;
+        g_pendingPing.target = target;
+        for (int i = 0; i < 3; ++i) { g_pendingPing.pos[i] = pos[i]; g_pendingPing.normal[i] = normal ? normal[i] : (i == 2 ? 1.0f : 0.0f); }
+        g_pendingPing.pinger = pinger;
+        strncpy_s(g_pendingPing.command, command, _TRUNCATE);
+        g_pendingPing.since = GetTickCount();
+        return;
+    }
     ShowPing(target, pos, normal, pinger, command, t);
 }
 
@@ -1798,7 +1826,7 @@ public:
         }
     }
     virtual void ServerActivate(void*, int, int) {}                                // 6
-    virtual void GameFrame(bool simulating) { PerfFrame(); if (simulating) ++g_serverTicks; }   // 7
+    virtual void GameFrame(bool simulating) { PerfFrame(); PendingPingFrame(); if (simulating) ++g_serverTicks; }   // 7
     virtual void LevelShutdown() { g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
@@ -1913,9 +1941,19 @@ public:
             Log(line);
             return PLUGIN_STOP;
         }
-        // the human's own ping shown again somewhere else: "solo_pingown <pinger> <command> x y z nx ny nz". A move ping put on
-        // the nearest catwalk / light bridge on the ray (the ping ray passed it): the icon goes there too. One ping per player
-        // stays on screen, so this one replaces the icon the ping menu drew at the spot behind it.
+        // the held move ping (OwnPing) drawn where the menu put it
+        if (_stricmp(args.argv[0], "solo_pingrelease") == 0) {
+            DrawPendingPing(nullptr, nullptr);
+            return PLUGIN_STOP;
+        }
+        // the human's ping drawn somewhere else: "solo_pingown <pinger> <command> x y z nx ny nz". A move ping put on the
+        // nearest catwalk / light bridge on the ray (the ping ray passed it): the held ping is drawn there instead.
+        if (_stricmp(args.argv[0], "solo_pingown") == 0 && args.argc >= 9 && g_pendingPing.on) {
+            float p[3] = { (float)atof(args.argv[3]), (float)atof(args.argv[4]), (float)atof(args.argv[5]) };
+            float nrm[3] = { (float)atof(args.argv[6]), (float)atof(args.argv[7]), (float)atof(args.argv[8]) };
+            DrawPendingPing(p, nrm);
+            return PLUGIN_STOP;
+        }
         if (_stricmp(args.argv[0], "solo_pingown") == 0 && args.argc >= 9) {
             // 0x3C3840 drops a ping that comes within 0.05 s x (recent pings + 1) of the last one of that screen and team
             // (last time 0xA22D9C, recent count 0xA22DAC: 2 slots x 2 teams each) - and this one comes a few frames after the
