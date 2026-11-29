@@ -50,10 +50,6 @@
 	if (e == null) {
 		e = Entities.CreateByClassname("env_instructor_hint")
 		e.__KeyValueFromString("targetname", name)
-		e.__KeyValueFromString("hint_caption", caption)
-		e.__KeyValueFromString("hint_activator_caption", caption)
-		if (binding != null) e.__KeyValueFromString("hint_binding", binding)
-		e.__KeyValueFromString("hint_icon_onscreen", binding != null ? "use_binding" : "icon_tip")
 		e.__KeyValueFromString("hint_icon_offscreen", "icon_tip")
 		e.__KeyValueFromString("hint_color", "255 255 255")
 		e.__KeyValueFromString("hint_static", "1")
@@ -61,6 +57,11 @@
 		e.__KeyValueFromString("hint_local_player_only", "1")
 		e.__KeyValueFromString("hint_allow_nodraw_target", "1")
 	}
+	// caption and key every time: a hint made before a script reload keeps showing its old text otherwise
+	e.__KeyValueFromString("hint_caption", caption)
+	e.__KeyValueFromString("hint_activator_caption", caption)
+	e.__KeyValueFromString("hint_binding", binding != null ? binding : "")
+	e.__KeyValueFromString("hint_icon_onscreen", binding != null ? "use_binding" : "icon_tip")
 	EntFireByHandle(e, "ShowHint", "", 0, Solo.human, Solo.human)
 }
 ::SoloHintEnd <- function(name) {
