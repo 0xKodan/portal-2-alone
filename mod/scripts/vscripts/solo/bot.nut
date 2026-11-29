@@ -551,8 +551,17 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local bot = Solo.bot, po = portal.GetOrigin(), pn = portal.GetForwardVector()
 	local wall = fabs(pn.z) < 0.5
 	local aim = wall ? po - pn * 48 : po   // walk past the plane of a wall portal
-	local dir = SoloNorm(SoloFlat(aim - o))
 	local gap = wall ? SoloDot(SoloFlat(o - po), SoloNorm(SoloFlat(pn))) : 0.0
+	// planned lane (SoloPathPortalLanes): keep to the line straight out from the portal at that offset, and get back
+	// onto it quickly when off it (aim at a lane point halfway to the wall instead of 48u behind it)
+	local lwp = ("path" in m && m.k < m.path.len()) ? m.path[m.k] : null
+	if (wall && lwp != null && "lane" in lwp && lwp.portal == portal) {
+		local n = SoloNorm(SoloFlat(pn)), side = Vector(-n.y, n.x, 0)
+		local err = lwp.lane - SoloDot(SoloFlat(o - po), side)
+		aim = po + side * lwp.lane - n * 48
+		if (fabs(err) > 2.0 && gap > 24.0) aim = po + side * lwp.lane + n * (gap * 0.5)
+	}
+	local dir = SoloNorm(SoloFlat(aim - o))
 	local speed = wall ? SoloPropulsionMoveSpeed(t, m, o, v, dir, gap, SOLO_WALK_SPEED, false) : SOLO_WALK_SPEED
 	local want = dir * speed
 	// raised wall portal: its bottom edge (centre - SOLO_PORTAL_HALF_H) above a step -> jump in. The jump is

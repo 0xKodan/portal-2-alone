@@ -593,13 +593,63 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	return true
 }
 
+// Walking into a wall portal at a slant from a grid node beside its centre line, the body crossed whatever framed the
+// approach at an angle (mp_coop_teambts: the pillar portal is reached through a 70u gap in the walkway railing whose
+// edge is only 3u past the body when centred on the portal - the slanted walk from the node 8u off-centre scraped it).
+// Pick a lane straight out along the portal normal, inside the opening and clear for the body all the way to the
+// mouth, and come in along it: the portal waypoint gets the lane offset (SoloBotPortalStep keeps to it) and the walk
+// point before it moves onto the lane (or a lane point is added when that move is not walkable).
+::SOLO_PORTAL_LANE_MAX <- 14.0   // half the portal width (32) - body half width (16) - 2
+::SoloPortalLane <- function(portal, from) {
+	local po = portal.GetOrigin(), n = SoloNorm(SoloFlat(portal.GetForwardVector())), side = Vector(-n.y, n.x, 0)
+	local rel = SoloFlat(from - po), d = SoloDot(rel, n), cur = SoloDot(rel, side)
+	if (d < 20.0 || d > 160.0) return null
+	local c = cur > SOLO_PORTAL_LANE_MAX ? SOLO_PORTAL_LANE_MAX : (cur < -SOLO_PORTAL_LANE_MAX ? -SOLO_PORTAL_LANE_MAX : cur)
+	local cands = []
+	for (local s = -SOLO_PORTAL_LANE_MAX; s <= SOLO_PORTAL_LANE_MAX + 0.1; s += 2.0) cands.append(s)
+	cands.sort(function(a, b) : (c) {
+		local ka = fabs(a - c) * 0.5 + fabs(a), kb = fabs(b - c) * 0.5 + fabs(b)   // the middle first, then nearby
+		return ka < kb ? -1 : (ka > kb ? 1 : 0)
+	})
+	foreach (s in cands) {
+		local p = po + n * d + side * s
+		local f = SoloFindFloor(p.x, p.y, from.z + SOLO_STEP_UP + 2, from.z - SOLO_STEP_UP - 2)
+		if (f == null || SoloInHazard(f)) continue
+		local mouth = po + n * 4.0 + side * s
+		if (!SoloClearBetween(f, Vector(mouth.x, mouth.y, f.z), 0)) continue
+		return { s = s, pos = f, off = fabs(s - cur) }
+	}
+	return null
+}
+::SoloPathPortalLanes <- function(path) {
+	for (local i = 1; i < path.len(); i++) {
+		local w = path[i], prev = path[i - 1]
+		if (w.type != "portal" || w.portal == null || !w.portal.IsValid() || prev.type != "walk") continue
+		if (fabs(w.portal.GetForwardVector().z) >= 0.5) continue
+		local lane = SoloPortalLane(w.portal, prev.pos)
+		if (lane == null) continue
+		w.lane <- lane.s
+		if (lane.off < 3.0) continue
+		if (i >= 2 && path[i - 2].portal == null && path[i - 2].type == "walk" && SoloWalkable(path[i - 2].pos, lane.pos)) {
+			SoloLog(format("portal lane: walk point %s -> %s (lane %.0f)", SoloVecStr(prev.pos), SoloVecStr(lane.pos), lane.s))
+			prev.pos = lane.pos
+			prev.arrive <- 6.0
+		} else if (SoloWalkable(prev.pos, lane.pos)) {
+			SoloLog(format("portal lane: added %s (lane %.0f)", SoloVecStr(lane.pos), lane.s))
+			path.insert(i, { pos = lane.pos, type = "walk", portal = null, arrive = 6.0 })
+			i++
+		}
+	}
+	return path
+}
+
 ::SoloPathTick <- function(t) {
 	local s = SoloPath.search
 	if (s == null) return
 	if ("ce" in s) { SoloPathCenterStep(s); return }
 	if ("sm" in s) {
 		if (!SoloPathSmoothStep(s)) return
-		local path = s.sm.out, reached = s.sm.reached
+		local path = SoloPathPortalLanes(s.sm.out), reached = s.sm.reached
 		foreach (i, w in path) SoloLog(format("  wp %d %s %s", i, w.type, SoloVecStr(w.pos)) +
 			((w.type == "portal" || w.type == "portal_flight") ? " via " + w.portal : ""))
 		SoloLog(format("path %s: %d nodes expanded, %d waypoints, %.2fs", reached ? "found" : "PARTIAL", s.expanded, path.len(), Time() - s.t0))
