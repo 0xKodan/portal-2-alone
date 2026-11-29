@@ -22,7 +22,8 @@
 	local sig = {
 		cmd = tok[1], ent = tok[2].tointeger(), value = tok[3].tofloat(),
 		pos = Vector(tok[4].tofloat(), tok[5].tofloat(), tok[6].tofloat()),
-		normal = Vector(tok[7].tofloat(), tok[8].tofloat(), tok[9].tofloat())
+		normal = Vector(tok[7].tofloat(), tok[8].tofloat(), tok[9].tofloat()),
+		raw = raw   // the command as the game got it (a stacked ping is shown with it when it is done: SoloStackPing)
 	}
 	if (!SoloRequireReady()) return
 	// pinged the void: no usable position. Portal pings are fine - they go by the portal's entity index, and their ray
@@ -56,6 +57,64 @@
 	SoloLog("move ping through a grating at " + SoloVecStr(f) + " (the ping went on to " + SoloVecStr(ping.pos) + ")")
 	return { pos = f, normal = Vector(0, 0, 1), dir = dir, isFloor = true, isWall = false }
 }
+
+// Map hook: function(eye, pos) -> floor point or null. A floor the ping ray passed through that is not there right now
+// but will be when the bot gets there (mp_coop_paint_longjump_intro: the floor panels that swing up one after another).
+// Judged from the human's line of sight, so a stacked ping is judged when it is stacked.
+::SoloMapPingRay <- null
+::SoloPingMapRay <- function(sig) {
+	if (SoloMapPingRay == null || fabs(sig.pos.x) >= 65536) return null
+	local f = SoloMapPingRay(Solo.human.EyePosition(), sig.pos)
+	if (f != null) SoloLog("move ping: the map puts it on " + SoloVecStr(f) + " (the ping went on to " + SoloVecStr(sig.pos) + ")")
+	return f
+}
+// Map hook: function(from, dest) -> what the move is waiting for (a string for the log) or null. Floors that come
+// and go (mp_coop_paint_longjump_intro's swinging panels): a move across one that is down now is held - whatever
+// the bot is doing goes on (a leap toward the panel before it) - and starts the moment the way is there, instead of
+// a search that finds no way (it ran on for 12 s and the bot never left, though the panels came up meanwhile).
+::SoloMapMoveWait <- null
+// Map hook: function(from, dest) -> where to go meanwhile (the last floor before the first missing piece) or null.
+// The panels come up one after another: the bot goes as far as it can and waits right in front of the next one.
+::SoloMapMoveStage <- null
+::SOLO_PANEL_WAIT_SECS <- 30.0
+// `retry`: how to start the move again once the way is there (null: a plain move to dest)
+::SoloBotMoveGate <- function(dest, retry) {
+	SoloBot.panelWait <- null
+	if (SoloMapMoveWait == null) return false
+	local o = Solo.bot.GetOrigin()
+	local why = SoloMapMoveWait(o, dest)
+	if (why == null) return false
+	SoloBot.panelWait = { pos = dest, until = Time() + SOLO_PANEL_WAIT_SECS, retry = retry }
+	local st = SoloMapMoveStage != null ? SoloMapMoveStage(o, dest) : null
+	if (st != null && SoloFlat(st - o).Length() > 24) {
+		SoloLog("move to " + SoloVecStr(dest) + ": " + why + " - meanwhile to " + SoloVecStr(st))
+		SoloBot.panelWait.stage <- st
+		SoloBotGoTo(st)
+	} else SoloLog("move to " + SoloVecStr(dest) + " held: " + why + " - go when it is there")
+	SoloHud("봇: 발판이 올라오면 이동", 1.5)
+	return true
+}
+::SoloPanelWaitTick <- function(t) {
+	if (!Solo.ready || !("panelWait" in SoloBot) || SoloBot.panelWait == null) return
+	local w = SoloBot.panelWait, p = w.pos
+	if (t > w.until) { SoloBot.panelWait = null; SoloLog("move to " + SoloVecStr(p) + ": the way never came"); SoloHud("봇: 발판이 올라오지 않음", 1.5); return }
+	local o = Solo.bot.GetOrigin()
+	if (SoloMapMoveWait != null && SoloMapMoveWait(o, p) != null) {
+		// the next piece came up but one further on is still missing: on to the floor in front of that one
+		local st = SoloMapMoveStage != null ? SoloMapMoveStage(o, p) : null
+		if (st != null && SoloFlat(st - o).Length() > 24 && (!("stage" in w) || SoloFlat(st - w.stage).Length() > 24)) {
+			SoloLog("move to " + SoloVecStr(p) + ": further on meanwhile, to " + SoloVecStr(st))
+			w.stage <- st
+			SoloBotGoTo(st)
+		}
+		return
+	}
+	SoloBot.panelWait = null
+	SoloLog("move to " + SoloVecStr(p) + ": the way is there - go")
+	if (w.retry != null) w.retry()
+	else SoloBotCommandMove(p, null)
+}
+Solo.tickFns.append(SoloPanelWaitTick)
 
 // Walls here are full of small holes and gaps. A ping through one lands on something behind the wall, where the
 // bot cannot go. Test a body-sized bundle of parallel rays around the ping ray: if most of them stop well before the
@@ -166,7 +225,7 @@
 }
 ::SoloRadialDo <- function(sig) {
 	local ping = SoloSigPing(sig)
-	if (sig.cmd != "look") SoloUseCancel()
+	if (sig.cmd != "look") { SoloUseCancel(); SoloBot.panelWait <- null }
 	if (sig.cmd != "look" && sig.cmd.find("portal") != 0) SoloUse.reach = null   // a button ping re-arms below
 	if (sig.cmd.find("button") == 0) {   // button_press, button_tall_press ...
 		local lever = SoloSigLever(sig)   // the ping menu's "pull the lever" comes as button_tall_press
@@ -246,6 +305,8 @@
 		// and the path jumped over it or stopped beside it)
 		local plate = SoloFaithPlateNear(sig.pos)
 		if (plate != null) { SoloBotOntoFaithPlate(plate); break }
+		local mapFloor = ("mapFloor" in sig) ? sig.mapFloor : (("funnelEnt" in sig) ? null : SoloPingMapRay(sig))
+		if (mapFloor != null) { SoloBotCommandMove(mapFloor, null); break }
 		local gr = ("funnelEnt" in sig) ? ping : SoloPingGrate(ping)   // (stacked: already judged when stacked)
 		// a grating, or something else that stops bodies and not pings (a player clip over a pit - mp_coop_teambts: the
 		// bot was sent up onto one)? The engine's trace says what it is (CONTENTS_GRATE 0x8); asked once, then this

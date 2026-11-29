@@ -172,6 +172,7 @@ IncludeScript("solo/ping")
 IncludeScript("solo/path")
 IncludeScript("solo/gel")
 IncludeScript("solo/propulsion")
+IncludeScript("solo/longjump")
 IncludeScript("solo/entfloor")
 IncludeScript("solo/bot")
 IncludeScript("solo/exitlift")
@@ -188,7 +189,7 @@ IncludeScript("solo/medals")
 IncludeScript("solo/gesture")
 // per-map fixes (only some maps have one)
 // (a broken map fix must never stop the whole mod from loading)
-foreach (m in ["mp_coop_start", "mp_coop_race_2", "mp_coop_fling_crushers", "mp_coop_tbeam_end", "mp_coop_lobby_3", "mp_coop_paint_speed_fling", "mp_coop_paint_redirect", "mp_coop_paint_walljumps"]) if (GetMapName() == m) { try { IncludeScript("solo/mapfix/" + m) } catch (e) { SoloLog("map fix " + m + " failed: " + e) } }
+foreach (m in ["mp_coop_start", "mp_coop_race_2", "mp_coop_fling_crushers", "mp_coop_tbeam_end", "mp_coop_lobby_3", "mp_coop_paint_speed_fling", "mp_coop_paint_redirect", "mp_coop_paint_walljumps", "mp_coop_paint_longjump_intro"]) if (GetMapName() == m) { try { IncludeScript("solo/mapfix/" + m) } catch (e) { SoloLog("map fix " + m + " failed: " + e) } }
 
 SoloLog("main.nut loaded on " + GetMapName())
 // Queue the view at map spawn, including transitions while TAB was held.
