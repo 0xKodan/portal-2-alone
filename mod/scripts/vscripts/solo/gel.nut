@@ -39,15 +39,32 @@
 		return false
 	}
 	if ("descent" in g && g.descent != null) {
+		if (!("descentLandings" in g)) g.descentLandings <- []
+		local index = g.descentLandings.len()
+		local samples = g.descent.landings[index]
 		if (!("descentPaint" in g)) {
 			local points = []
-			foreach (p in g.descent.landings) points.append({ pos = p })
+			foreach (p in samples) points.append({ pos = p })
 			SoloGelSend(g, t, points)
 			return false
 		}
+		local floors = []
+		foreach (i, p in samples) {
+			if (((g.descentPaint >> (i * 2)) & 1) == 0) continue
+			local floor = SoloFindFloor(p.x, p.y, p.z + 4, p.z - 4)
+			if (floor != null) floors.append(floor)
+		}
+		delete g.descentPaint
+		if (floors.len() == 0) {
+			SoloLog("gel: descent platform " + (index + 1) + " has no usable bounce paint in " + samples.len() + " samples")
+			g.descent = null
+			return true
+		}
+		g.descentLandings.append(floors)
+		if (g.descentLandings.len() < g.descent.landings.len()) return false
 		local route = g.descent
 		g.descent = null
-		SoloGelPlanDescent(s, route, g.descentPaint)
+		SoloGelPlanDescent(s, route, g.descentLandings)
 	}
 	return true
 }
@@ -170,64 +187,79 @@
 	return { from = from, to = to, vz = vz, flight = flight }
 }
 
-::SoloGelPlanDescent <- function(s, route, paint) {
-	local from = SoloFindFloor(route.lip.x, route.lip.y, route.lip.z + 4, route.lip.z - 4)
-	if (from == null) return
-	local lip = from, legs = [], vz = SOLO_JUMP_SPEED
-	foreach (i, p in route.landings) {
-		if (((paint >> (i * 2)) & 1) == 0) {
-			SoloLog("gel: descent landing " + (i + 1) + " has no bounce paint at " + SoloVecStr(p))
-			return
-		}
-		local floor = SoloFindFloor(p.x, p.y, p.z + 4, p.z - 4)
-		if (floor == null) return
+::SoloGelDescentRoute <- function(s, route, landings, boards, from, legs, vz) {
+	if (legs.len() == landings.len()) return SoloGelDescentExits(s, route, boards, from, legs, vz)
+	foreach (floor in landings[legs.len()]) {
 		local leg = SoloGelDescentLeg(s, from, floor, vz, null)
-		if (leg == null) return
+		if (leg == null) continue
 		legs.append(leg)
-		vz = SOLO_GRAVITY * leg.flight - vz - 20.0
-		if (vz < SOLO_GEL_SPEED) vz = SOLO_GEL_SPEED
-		from = floor
+		local rebound = SOLO_GRAVITY * leg.flight - vz - 20.0
+		if (rebound < SOLO_GEL_SPEED) rebound = SOLO_GEL_SPEED
+		local exits = SoloGelDescentRoute(s, route, landings, boards, floor, legs, rebound)
+		if (exits.len() != 0) return exits
+		legs.pop()
 	}
-	local exits = []
+	return []
+}
+
+::SoloGelDescentBoards <- function(s, route) {
+	local boards = []
 	foreach (fe in s.funnels) {
 		local base = 0.0
 		foreach (i, sg in fe.chain) {
 			local landings = fe.exits
 			if ("catwalk" in route) {
-				if (i != fe.chain.len() - 1) { base += sg.len; continue }
-				local deck = SoloFunnelCatwalkExit(sg, base, route.catwalk)
+				local deck = i == fe.chain.len() - 1 ? SoloFunnelCatwalkExit(sg, base, route.catwalk) : null
 				landings = deck != null ? [deck] : []
 			}
-			if (landings.len() == 0) { base += sg.len; continue }
-			local along = SoloDot(from - sg.s, sg.f)
-			local entries = [along, along - 48.0, along + 48.0]
-			if ("boardNear" in route) entries.insert(0, SoloDot(route.boardNear - sg.s, sg.f))
-			foreach (a in entries) {
-				if (a < 24 || a > sg.len - 24) continue
-				local count = exits.len()
-				local axis = sg.s + sg.f * a
-				local side = SoloNorm(Vector(-sg.f.y, sg.f.x, 0))
-				if (SoloDot(from - axis, side) < 0) side *= -1
-				// Board a horizontal beam below its axis to keep the descending arc clear of overhead lips.
-				local p = axis + side * 32 - Vector(0, 0, fabs(sg.f.z) < 0.1 ? 60 : 36)
-				local last = SoloGelDescentLeg(s, from, p, vz, sg.ent)
-				if (last == null) continue
-				local flight = clone legs
-				flight.append(last)
-				foreach (x in landings) {
-					local ride = x.along - (base + a)
-					if (ride < 16) continue
-					local w = { funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q,
-						descent = { legs = flight, seg = sg } }
-					if ("deck" in x) w.deck <- x.deck
-					exits.append({ pos = x.F, waypoint = w, cost = 240.0 + ride * 0.8 })
-				}
-				if (exits.len() > count) break
-			}
+			if (landings.len() != 0) boards.append({ chain = fe.chain, seg = sg, base = base, landings = landings })
 			base += sg.len
 		}
 	}
-	if (exits.len() == 0) { SoloLog("gel: descent has no reachable funnel exit"); return }
+	return boards
+}
+
+::SoloGelDescentExits <- function(s, route, boards, from, legs, vz) {
+	local exits = []
+	foreach (board in boards) {
+		local sg = board.seg
+		local along = SoloDot(from - sg.s, sg.f)
+		local entries = [along, along - 48.0, along + 48.0]
+		if ("boardNear" in route) entries.insert(0, SoloDot(route.boardNear - sg.s, sg.f))
+		foreach (a in entries) {
+			if (a < 24 || a > sg.len - 24) continue
+			local count = exits.len()
+			local axis = sg.s + sg.f * a
+			local side = SoloNorm(Vector(-sg.f.y, sg.f.x, 0))
+			if (SoloDot(from - axis, side) < 0) side *= -1
+			// Board a horizontal beam below its axis to keep the descending arc clear of overhead lips.
+			local p = axis + side * 32 - Vector(0, 0, fabs(sg.f.z) < 0.1 ? 60 : 36)
+			local last = SoloGelDescentLeg(s, from, p, vz, sg.ent)
+			if (last == null) continue
+			local flight = clone legs
+			flight.append(last)
+			foreach (x in board.landings) {
+				local ride = x.along - (board.base + a)
+				if (ride < 16) continue
+				local w = { funnel = true, chain = board.chain, a1 = x.along, Q = x.Q,
+					descent = { legs = flight, seg = sg } }
+				if ("deck" in x) w.deck <- x.deck
+				exits.append({ pos = x.F, waypoint = w, cost = 240.0 + ride * 0.8 })
+			}
+			if (exits.len() > count) break
+		}
+	}
+	return exits
+}
+
+::SoloGelPlanDescent <- function(s, route, landings) {
+	local lip = SoloFindFloor(route.lip.x, route.lip.y, route.lip.z + 4, route.lip.z - 4)
+	if (lip == null) return
+	local legs = []
+	local boards = SoloGelDescentBoards(s, route)
+	if (boards.len() == 0) { SoloLog("gel: descent beam does not reach a usable exit"); return }
+	local exits = SoloGelDescentRoute(s, route, landings, boards, lip, legs, SOLO_JUMP_SPEED)
+	if (exits.len() == 0) { SoloLog("gel: descent has no reachable funnel exit from sampled paint"); return }
 	local cost = null
 	foreach (x in exits) {
 		local c = x.cost + (s.goal - x.pos).Length()
@@ -235,7 +267,9 @@
 	}
 	s.descent <- { lip = lip, exits = exits, cost = cost }
 	s.open[0].f = SoloPathEstimate(s, s.open[0].pos)
-	SoloLog("gel: descent has " + exits.len() + " funnel exits")
+	local chosen = ""
+	foreach (leg in legs) chosen += " " + SoloVecStr(leg.to)
+	SoloLog("gel: descent landings" + chosen + " with " + exits.len() + " funnel exits")
 }
 
 ::SoloGelDescentExpand <- function(s, cur) {
