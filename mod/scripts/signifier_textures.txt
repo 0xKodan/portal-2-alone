@@ -248,5 +248,14 @@
 				"width"		"128"
 				"height"	"128"
 		}
-	}	
+		// "pull the lever" (lever_pull): the plugin shows it as a look ping with this icon (solo_radial.cpp ShowPing)
+		"icon_lever_pull"
+		{
+				"file"		"vgui/solo/cmd_lever"
+				"x"			"0"
+				"y"			"0"
+				"width"		"128"
+				"height"	"128"
+		}
+	}
 }

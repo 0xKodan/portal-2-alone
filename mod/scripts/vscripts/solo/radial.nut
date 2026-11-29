@@ -4,7 +4,7 @@
 //   signify <cmd> <entindex> <f> <x y z> <nx ny nz>
 //       cmd = the radial choice, same names as scripts/radialmenu.txt:
 //       look, move_here, portal_place_floor, portal_place_wall, portal_enter, portal_exit, countdown,
-//       box_pickup, box_putdown, button_press, button_tall_press ...
+//       box_pickup, box_putdown, button_press, button_tall_press, lever_pull ...
 
 ::SoloRadialLog <- []
 
@@ -227,6 +227,12 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	local ping = SoloSigPing(sig)
 	if (sig.cmd != "look") { SoloUseCancel(); SoloBot.panelWait <- null }
 	if (sig.cmd != "look" && sig.cmd.find("portal") != 0) SoloUse.reach = null   // a button ping re-arms below
+	if (sig.cmd == "lever_pull") {   // the lever's own ping menu (radialmenu.txt "Entity.SoloLever", the plugin)
+		local lever = SoloSigLever(sig)
+		if (lever == null) { SoloHud("가리킨 레버를 찾지 못함", 1.2); return }
+		SoloBotPullLever(lever)
+		return
+	}
 	if (sig.cmd.find("button") == 0) {   // button_press, button_tall_press ...
 		local lever = SoloSigLever(sig)   // the ping menu's "pull the lever" comes as button_tall_press
 		if (lever != null) { SoloBotPullLever(lever); return }

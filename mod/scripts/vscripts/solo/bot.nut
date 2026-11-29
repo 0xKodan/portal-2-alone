@@ -985,6 +985,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		SoloServerCmd(format("cmd1 solo_radial_catapult %.3f %.3f %.3f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f",
 			o.x, o.y, o.z, f.x, f.y, f.z, l.x, l.y, l.z, u.x, u.y, u.z))
 	}
+	SoloSendLeverTargets()   // (use.nut)
 }
 // true while riding a throw: skip the move's steering this tick
 ::SoloBotRideFling <- function(t, m) {
