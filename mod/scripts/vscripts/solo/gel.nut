@@ -12,7 +12,7 @@
 
 ::SoloGelSearchInit <- function(s) {
 	if (!SoloGelAvailable()) return
-	s.gel <- { queue = [], pending = [], nodes = [], id = 0, sent = 0.0, direction = 0, runway = null }
+	s.gel <- { queue = [], pending = [], nodes = [], id = 0, sent = 0.0, direction = 0, runway = null, paintAt = {} }
 	if (::SoloMapWallJump != null && s.goalWaypoint == null)
 		s.gel.wallJump <- ::SoloMapWallJump(s.goal)
 	if (::SoloMapGelDescent != null && s.goalWaypoint == null) {
@@ -89,6 +89,7 @@
 	SoloPropFlingProbeDone(id, mask)
 	local m = SoloBot.move
 	if (m != null && ("gelProbe" in m) && m.gelProbe.id == id) m.gelProbe.paint = mask
+	if (m != null && ("longjump" in m) && m.longjump.probe != null && m.longjump.probe.id == id) m.longjump.probe.paint = mask
 	if (m != null && ("speedRun" in m)) {
 		local r = m.speedRun
 		if (r.id == id && r.pending.len() > 0) {
@@ -105,7 +106,10 @@
 	else if (g.runway != null) g.runway.paint <- mask
 	else foreach (i, n in g.pending) {
 		local paint = (mask >> (i * 2)) & 3
-		if (paint != 0) g.nodes.append({ node = n, paint = paint })
+		if (paint != 0) {
+			g.nodes.append({ node = n, paint = paint })
+			g.paintAt[SoloKey(n.pos)] <- paint   // long jump runways read the strip behind a bounce cell (longjump.nut)
+		}
 	}
 	g.pending = []
 }
@@ -325,7 +329,10 @@
 	if (g.nodes.len() == 0) return false
 	local entry = g.nodes[0], dir = SOLO_DIRS[g.direction]
 	if (++g.direction >= SOLO_DIRS.len()) { g.direction = 0; g.nodes.remove(0) }
-	if ((entry.paint & 1) != 0) SoloBounceLandings(s, entry.node, dir)
+	if ((entry.paint & 1) != 0) {
+		SoloBounceLandings(s, entry.node, dir)
+		SoloLongjumpLandings(s, entry.node, dir)
+	}
 	if ((entry.paint & 2) != 0) {
 		local runway = SoloPropulsionRunway(s, entry.node, dir)
 		if (runway != null) {

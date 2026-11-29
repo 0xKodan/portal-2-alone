@@ -61,7 +61,9 @@
 		// button)
 		local fch = sig.cmd == "move_here" ? SoloPingFunnel(sig) : null
 		copy.funnelEnt <- fch != null ? ::SoloPingFunnelSeg.ent : null
-		if (fch == null) {   // grating / hole checks also depend on the original line of sight
+		local mf = fch == null && sig.cmd == "move_here" ? SoloPingMapRay(sig) : null
+		if (mf != null) copy.mapFloor <- mf
+		else if (fch == null) {   // grating / hole checks also depend on the original line of sight
 			local g = SoloPingGrate(SoloSigPing(sig))
 			if ((g.pos - sig.pos).Length() > 1) { copy.pos = g.pos; copy.normal = Vector(0, 0, 1) }
 			else {
@@ -100,16 +102,52 @@
 	local items = SoloStack.items
 	local m = SoloBot.move, landing = m != null && ("portalRun" in m) ? m : null
 	SoloStack.on = false
-	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, deadline = 0.0, started = false, cdUntil = 0.0, landing = landing }
+	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, deadline = 0.0, started = false, cdUntil = 0.0, landing = landing,
+		cdRaw = null, cdShown = 0, cdNext = null }
 	SoloLog("stack: run " + items.len() + " action(s)")
 	if (landing == null) SoloStackDo()
 	else SoloLog("stack: waiting for propulsion landing")
 	SoloStackShow(true)
 }
+// The game's own ping (marker, icon) for a stacked action, shown when the bot starts it: while stacking the ping menu
+// shows no icon (the plugin; they are not being done yet); now the human sees what the bot does and when. Sent as the
+// bot's ping (cmd2): the human's screen shows a partner's ping with its icon (its own pings' icons come from its menu).
+// Once per action ("pinged": the action after a wait is shown on the wait's zero, not again when it starts).
+::SoloStackPing <- function(it) {
+	if (!("raw" in it) || it.raw.find("signify ") != 0 || ("pinged" in it)) return
+	it.pinged <- true
+	SoloServerCmd("cmd2 solo_pingshow " + it.raw)
+}
+// A stacked wait counts down where it was pinged, as the game's own countdown does: one bot ping a second, N .. 1 (countdown_N:
+// the plugin has icons for 4..9 too). Sent with no time (0.00): each one shows right away. On zero the action that comes
+// after the wait (cdNext) is pinged instead of "go" - "go" only when nothing (or another wait) comes after it. (One ping
+// per player stays on screen, so that action's ping, shown any earlier, would be gone with the next number.)
+::SoloStackCountdownPing <- function(raw, name) {
+	local tok = split(raw, " ")
+	if (tok.len() < 10) return
+	tok[1] = name; tok[3] = "0.00"
+	local s = ""
+	foreach (i, x in tok) s += (i > 0 ? " " : "") + x
+	SoloServerCmd("cmd2 solo_pingshow " + s)
+}
+::SoloStackCountdownPings <- function(t) {
+	local r = SoloStack.run
+	if (r == null || r.cdRaw == null) return
+	local left = r.cdUntil - t
+	if (left <= 0.05) {
+		if (r.cdNext != null && ("raw" in r.cdNext) && r.cdNext.raw.find("signify ") == 0) SoloStackPing(r.cdNext)
+		else SoloStackCountdownPing(r.cdRaw, "countdown_go")
+		r.cdRaw = null; r.cdNext = null
+		return
+	}
+	local n = ceil(left - 0.05).tointeger()
+	if (n >= 1 && n <= 9 && n != r.cdShown) { r.cdShown = n; SoloStackCountdownPing(r.cdRaw, "countdown_" + n) }
+}
 // start action r.i
 ::SoloStackDo <- function(landed = false) {
 	local r = SoloStack.run, it = r.items[r.i]
 	SoloLog("stack: action " + (r.i + 1) + " " + it.cmd)
+	if (it.cmd != "countdown") SoloStackPing(it)
 	if (landed && it.cmd == "move_here" && ("SoloMapStackLandingMove" in getroottable()) && SoloMapStackLandingMove(it)) {
 		SoloStackDispatched(0.5)
 		return
@@ -118,14 +156,18 @@
 	// the wait, and what comes right after it on zero
 	local secs = SoloWaitSecs(it)
 	r.cdUntil = Time() + secs
+	r.cdRaw = ("raw" in it) && it.raw.find("signify ") == 0 ? it.raw : null
+	r.cdShown = 0
 	local next = r.i + 1 < r.items.len() ? r.items[r.i + 1] : null
+	r.cdNext = next != null && next.cmd != "countdown" ? next : null
+	SoloStackCountdownPings(Time())
 	if (next != null) {
 		local nearButton = false
 		foreach (c in SoloCountdownTargets()) if ((c.ent.GetCenter() - next.pos).Length() < 160) nearButton = true
 		local lever = SoloSigPullsLever(next) ? SoloSigLever(next) : null
 		if ((next.cmd.find("button") == 0 || lever != null) && nearButton) {
 			::SoloCountdownForce = lever != null ? lever : SoloSigEntity(next, SOLO_PEDESTAL_CLASSES, 96)
-			r.i++   // the press is part of the wait now
+			r.i++   // the press is part of the wait now (its ping: on zero, cdNext)
 			SoloBotCountdown(next, secs); SoloStackDispatched(0.6 + secs)
 			return
 		}
@@ -144,7 +186,7 @@
 // nothing of the bot's is in progress (a walk, a path search, a door wait, an armed press, a timed job)
 ::SoloStackBotIdle <- function() {
 	return SoloBot.move == null && SoloPath.search == null && SoloUse.wait == null && SoloUse.reach == null &&
-		SoloUse.later.len() == 0
+		SoloUse.later.len() == 0 && (!("panelWait" in SoloBot) || SoloBot.panelWait == null)
 }
 
 ::SoloStackTick <- function(t) {
@@ -159,6 +201,7 @@
 		} else if (SoloBot.move != r.landing) SoloStackClear("취소")
 		return
 	}
+	SoloStackCountdownPings(t)
 	if (t < r.waitUntil) return
 	local m = SoloBot.move
 	if (m != null && ("portalRun" in m)) return
@@ -173,7 +216,11 @@ Solo.tickFns.append(SoloStackTick)
 // ---- on screen: a box in the lower left on the game's HUD (the swap counter's element, tools/stackhud.py): the
 // stacked actions as the game's own ping icons, the countdown, and the keys as icons. The plugin switches the
 // pictures (solo_stackhud). Without the plugin: a text in the middle of the screen.
-::SOLO_STACK_MAX <- 8   // icon slots in the box
+::SOLO_STACK_MAX <- 16   // icon places in the box: two rows of SOLO_STACK_ROW
+::SOLO_STACK_ROW <- 8
+// action i -> the box's icon place (tools/stackhud.py: 0..7 the upper row of the taller box, 8..15 the lower row):
+// up to a row's worth the one-row box (the lower row), more: the taller box, filled from the top
+::SoloStackSlot <- function(i, n) { return n > SOLO_STACK_ROW ? i : SOLO_STACK_ROW + i }
 // ping -> icon number (tools/stackhud.py ICONS)
 ::SoloStackIcon <- function(sig) {
 	local c = sig.cmd
@@ -200,24 +247,24 @@ Solo.tickFns.append(SoloStackTick)
 	local parts = ["Sk*=0"]
 	if (on) {
 		local items = r != null ? r.items : SoloStack.items
-		parts.append("SkBg=1")
+		local u = items.len() > SOLO_STACK_ROW ? "SkU" : "Sk"   // the taller box for a second row
+		parts.append(u + "Bg=1")
 		if (r == null) {
-			parts.append("SkTitle=1"); parts.append("SkHintCd=1"); parts.append("SkHintCdN=1"); parts.append("SkHintRun=1")
+			parts.append(u + "Title=1"); parts.append("SkHintCd=1"); parts.append("SkHintCdN=1"); parts.append("SkHintRun=1")
 			parts.append("SkHintKey=1"); parts.append("SkHintKeyB=1"); parts.append("SkHintCancel=1")
 			if (items.len() == 0) parts.append("SkEmpty=1")
 		} else {
-			parts.append("SkTitleRun=1")
+			parts.append(u + "TitleRun=1")
 			parts.append("SkRunKey=1"); parts.append("SkRunKeyB=1"); parts.append("SkRunCancel=1")
 			local left = r.cdUntil - Time()
-			if (left > 0) { local n = ceil(left).tointeger(); parts.append("SkCd" + (n < 1 ? 1 : (n > 9 ? 9 : n)) + "=1") }
+			if (left > 0) { local n = ceil(left).tointeger(); parts.append(u + "Cd" + (n < 1 ? 1 : (n > 9 ? 9 : n)) + "=1") }
 		}
 		foreach (i, it in items) {
 			if (i >= SOLO_STACK_MAX) break
-			parts.append("Sk" + i + "_" + SoloStackIcon(it) + "=1")
-			if (r != null) {
-				if (i == r.i) parts.append("Sk" + i + "_Cur=1")
-				else if (i < r.i) parts.append("Sk" + i + "_Done=1")
-			}
+			local k = SoloStackSlot(i, items.len())
+			// the icon's colour (tools/stackhud.py): grey still to come, orange being done, blue done
+			local state = r == null || i > r.i ? "" : (i == r.i ? "R" : "D")
+			parts.append("Sk" + k + "_" + SoloStackIcon(it) + state + "=1")
 		}
 	}
 	local cmd = (on ? "1 " : "0 ")

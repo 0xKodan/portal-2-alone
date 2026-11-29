@@ -246,6 +246,25 @@
 
 // ---------------------------------------------------------------- portal edges
 
+// A wall portal hanging past the end of a walkway has no floor straight in front of it (mp_coop_paint_longjump_intro:
+// the human's portal on the wall beside the broken catwalk's end - the pair was left out and the bot climbed over the
+// debris instead). Take a floor spot off to the side whose straight walk to SoloBotPortalStep's aim (48u behind the
+// portal centre) still crosses the opening with the body inside it (crossing within 18u of the centre line).
+::SoloWallPortalSideEntry <- function(po, np, maxRise) {
+	local n = SoloNorm(SoloFlat(np)), side = Vector(-n.y, n.x, 0)
+	local mouth = po + n * 8.0
+	foreach (dist in [24.0, 40.0, 56.0, 72.0])
+		foreach (s in [8.0, -8.0, 16.0, -16.0, 24.0, -24.0, 32.0, -32.0, 40.0, -40.0]) {
+			if (fabs(s) * 48.0 / (dist + 48.0) > 18.0) continue
+			local c = po + n * dist + side * s
+			local f = SoloFindFloor(c.x, c.y, po.z + 8, po.z - 160)
+			if (f == null || po.z - f.z >= maxRise) continue
+			if (!SoloClearBetween(f, Vector(mouth.x, mouth.y, f.z), 0)) continue
+			return f
+		}
+	return null
+}
+
 // Open portal pairs usable as shortcuts: [ { from, entry, exit } ]
 ::SoloPortalEdges <- function() {
 	local out = []
@@ -264,6 +283,10 @@
 				local onBridge = SoloEntFloorZ(f.x, f.y, f.z + 2, f.z - 2, "projected_wall_entity") != null
 				if (entry == null || onBridge) { entry = f; entryOnBridge = onBridge }
 				if (onBridge) break
+			}
+			if (entry == null) {
+				entry = SoloWallPortalSideEntry(po, np, 130.0)
+				if (entry != null) SoloLog("portal " + p + ": no floor straight in front - walk in from the side at " + SoloVecStr(entry))
 			}
 		} else if (np.z > 0.5) entry = po   // floor portal: step onto it and fall in
 		// exits: a wall portal anywhere up a wall drops us onto whatever is below in front of it (no fall damage -

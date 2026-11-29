@@ -6,9 +6,13 @@ The element is stretched over the bottom of the screen (no background of its own
 show is a child here, hidden, and the plugin switches them by name (solo_stackhud, plugin/solo_radial.cpp):
   SkBg SkTitle SkTitleRun SkCd1..9 SkEmpty SkWheelBg SkWheel (the ping menu's wait: "the wheel sets the seconds") SkHintCd SkHintCdN SkHintRun SkHintKey SkHintKeyB SkHintCancel
   SkRunKey SkRunKeyB SkRunCancel (the cancel key while running)
-  Sk<slot>_<type>   one ping icon per slot and type (the game's own radial menu icons, vgui/hud/commands/*)
-  Sk<slot>_Cur      the frame behind the action being done
-  Sk<slot>_Done     the shade over a finished action
+  SkU*: the taller box for a second icon row (SkUBg SkUTitle SkUTitleRun SkUCd1..9 SkUWheelBg SkUWheel), grown upwards
+  Sk<slot>_<type>   one ping icon per slot and type (the game's own radial menu icons, vgui/hud/commands/*): grey,
+                    stacked / still to come
+  Sk<slot>_<type>R  the same, orange (P-body's ping colour): the action being done
+  Sk<slot>_<type>D  the same, blue (Atlas' ping colour): a finished action
+Slots are places, not actions: 0..7 the upper row (only in the taller box), 8..15 the lower row. Up to 8 actions sit
+in the lower row of the one-row box; more: actions 0..7 above, 8..15 below (stack.nut SoloStackSlot).
 Run: python -I tools/stackhud.py   (then tools/makevpk.py)
 """
 import os
@@ -19,7 +23,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import statsscreens as ss  # noqa: E402  (write_vtf_rgba, paths)
 
 RES = os.path.join(ss.ROOT, "mod", "vpk", "resource", "ui", "hud_challenge_stats_panel.res")
-SLOTS = 8
+SLOTS = 16                # 2 rows of PER_ROW
+PER_ROW = 8
 # icon order = the type numbers the script sends (stack.nut SOLO_STACK_ICONS)
 ICONS = ["hud/commands/button_press", "hud/commands/move_here", "solo/cmd_portal2",
          "solo/cmd_portal1", "hud/commands/portal_enter_floor", "hud/commands/portal_exit_floor",
@@ -31,6 +36,10 @@ ICONS += CD_ICONS
 PANEL_TALL = 150          # the element: the bottom 150 units of the screen, full width
 BG = "0 0 0 180"          # the swap counter's own box colour
 FONT = "GamerTag"         # the swap counter's font
+# a running stack: the action being done in the ping colour of P-body (orange), the finished ones in Atlas' (blue);
+# the ones still to come keep the icons' own grey
+TINT_RUN = "255 150 30 255"
+TINT_DONE = "70 160 255 255"
 
 # stack box geometry (units of the element; the counter box sits 5 above the bottom, so does this one)
 BOX_X, BOX_W, BOX_H = 10, 216, 70
@@ -41,6 +50,11 @@ STEP = ICON + 2
 ROW_TITLE = BOX_Y + 5
 ROW_ICONS = BOX_Y + 23
 ROW_HINT = BOX_Y + 52
+# the taller box (two icon rows): the same bottom, one icon row higher
+BOX_H2 = BOX_H + STEP
+BOX_Y2 = PANEL_TALL - 5 - BOX_H2
+ROW_TITLE2 = BOX_Y2 + 5
+ROW_ICONS_UP = ROW_ICONS - STEP
 
 
 def entry(name, kind, x, y, w, h, **kv):
@@ -55,10 +69,12 @@ def entry(name, kind, x, y, w, h, **kv):
     return "\n".join(out)
 
 
-def image(name, x, y, w, h, img=None, fill=None, z=None, visible="0"):
+def image(name, x, y, w, h, img=None, fill=None, z=None, visible="0", tint=None):
     kv = {"scaleImage": "1", "visible": visible}
     if img:
         kv["image"] = img
+    if tint:   # multiplies the picture (ImagePanel "drawcolor": the grey diamond takes the colour, the black figure stays)
+        kv["drawcolor"] = tint
     if fill:
         kv["fillcolor"] = fill
     if z is not None:
@@ -198,17 +214,26 @@ def main():
     out.append(label("SkTitleRun", tx, ROW_TITLE, 120, 15, "행동 실행", color="255 220 120 255", z=2))
     for n in range(1, 10):   # the countdown before zero, right after the title
         out.append(image("SkCd%d" % n, tx + 64, ROW_TITLE - 4, 22, 22, img=CD_ICONS[n - 1], z=2))
+    out.append(image("SkUBg", BOX_X, BOX_Y2, BOX_W, BOX_H2, fill=BG, z=0))
+    out.append(label("SkUTitle", tx, ROW_TITLE2, 120, 15, "행동 쌓기", z=2))
+    out.append(label("SkUTitleRun", tx, ROW_TITLE2, 120, 15, "행동 실행", color="255 220 120 255", z=2))
+    for n in range(1, 10):
+        out.append(image("SkUCd%d" % n, tx + 64, ROW_TITLE2 - 4, 22, 22, img=CD_ICONS[n - 1], z=2))
     # over the box while the ping menu points at the wait (the plugin shows it): the wheel sets its seconds
     out.append(image("SkWheelBg", BOX_X, BOX_Y - 24, BOX_W, 20, fill=BG, z=0))
     out.append(label("SkWheel", tx, BOX_Y - 21, BOX_W - 2 * PAD, 15, "휠: 대기 시간 · 메뉴 키를 놓아 추가",
                      color="255 220 120 255", z=2))
+    out.append(image("SkUWheelBg", BOX_X, BOX_Y2 - 24, BOX_W, 20, fill=BG, z=0))
+    out.append(label("SkUWheel", tx, BOX_Y2 - 21, BOX_W - 2 * PAD, 15, "휠: 대기 시간 · 메뉴 키를 놓아 추가",
+                     color="255 220 120 255", z=2))
     out.append(label("SkEmpty", tx, ROW_ICONS + 4, BOX_W - 2 * PAD, 15, "핑으로 행동을 추가", color="170 176 184 255", z=2))
     for i in range(SLOTS):
-        x = tx + i * STEP
-        out.append(image("Sk%d_Cur" % i, x - 2, ROW_ICONS - 2, ICON + 4, ICON + 4, fill="255 220 120 230", z=1))
+        x = tx + (i % PER_ROW) * STEP
+        y = ROW_ICONS_UP if i < PER_ROW else ROW_ICONS
         for t, icon in enumerate(ICONS):
-            out.append(image("Sk%d_%d" % (i, t), x, ROW_ICONS, ICON, ICON, img=icon, z=2))
-        out.append(image("Sk%d_Done" % i, x, ROW_ICONS, ICON, ICON, fill="0 0 0 160", z=3))
+            out.append(image("Sk%d_%d" % (i, t), x, y, ICON, ICON, img=icon, z=2))
+            out.append(image("Sk%d_%dR" % (i, t), x, y, ICON, ICON, img=icon, z=2, tint=TINT_RUN))
+            out.append(image("Sk%d_%dD" % (i, t), x, y, ICON, ICON, img=icon, z=2, tint=TINT_DONE))
     # hint row: [N] 실행   [B] 취소   (running: [B] 취소 only)
     hx = tx
     out.append(image("SkHintCd", hx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))

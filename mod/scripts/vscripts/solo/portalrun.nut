@@ -9,20 +9,24 @@
 	local a = entry.GetOrigin(), b = exit.GetOrigin(), n = entry.GetForwardVector(), q = exit.GetForwardVector()
 	if (fabs(n.z) > 0.15) return null
 	local end = SoloFindFloor(a.x + n.x * 28, a.y + n.y * 28, a.z - 24, a.z - 84)
-	if (end == null || fabs(from.z - end.z) > SOLO_STEP_UP) return null
-	local toward = SoloNorm(SoloFlat(end - from)), dist = SoloFlat(end - from).Length()
-	if (dist > 640 || SoloDot(SoloFlat(from - a), n) < 0 ||
-		(dist > 16 && SoloDot(toward, n) > -0.45)) return null
+	if (end == null) return null
+	// from == null: the loop alone, wherever the bot is (it walks to the start first)
+	if (from != null) {
+		if (fabs(from.z - end.z) > SOLO_STEP_UP) return null
+		local toward = SoloNorm(SoloFlat(end - from)), dist = SoloFlat(end - from).Length()
+		if (dist > 640 || SoloDot(SoloFlat(from - a), n) < 0 ||
+			(dist > 16 && SoloDot(toward, n) > -0.45)) return null
+	}
 	local along = SoloNorm(SoloFlat(a - b)), span = SoloFlat(a - b).Length()
 	local loop = span >= 96 && span <= 672 && fabs(a.z - b.z) < 24 &&
 		SoloDot(along, n) < -0.94 && SoloDot(along, q) > 0.94
-	if (!loop && q.z < 0.30) return null
+	if (!loop && (q.z < 0.30 || from == null)) return null
 	local start = from
 	if (loop) {
 		start = SoloFindFloor(b.x + q.x * 28, b.y + q.y * 28, b.z - 24, b.z - 84)
 		if (start == null || fabs(start.z - end.z) > SOLO_STEP_UP) return null
 	}
-	if (!SoloWalkableWide(from, end) || (loop && !SoloWalkableWide(start, end))) return null
+	if ((from != null && !SoloWalkableWide(from, end)) || (loop && !SoloWalkableWide(start, end))) return null
 	return { entry = entry, exit = exit, loop = loop, start = start, end = end, a = a,
 		entryKey = SoloPortalKey(entry), exitKey = SoloPortalKey(exit) }
 }
@@ -73,10 +77,26 @@
 	}
 }
 
-::SoloPortalRunPing <- function(portal) {
+::SoloPortalRunPing <- function(portal) { return SoloPortalRunPingAt(portal, true) }
+
+::SoloPortalRunPingAt <- function(portal, approach) {
 	if (!SoloGelAvailable() || !SoloSettled()) return false
 	local route = SoloPortalRunRoute(portal, SoloBotFloor())
-	if (route == null) return false
+	if (route == null) {
+		// A loop the bot is not standing in front of (mp_coop_paint_speed_catch: the pair sits in a corridor far
+		// from the bot): walk to the loop's start in front of the exit, then run it from there.
+		if (!approach) return false
+		route = SoloPortalRunRoute(portal, null)
+		if (route == null) return false
+		if (SoloPortalRunProbe(route, Time()).painted == false) return false
+		SoloLog("propulsion portal: walking to the loop start " + SoloVecStr(route.start))
+		SoloBotGoToThen(route.start, null, function(ok) : (portal) {
+			if (!ok) return
+			if (!SoloPortalRunPingAt(portal, false)) SoloBotEnterPortal(portal)
+		})
+		SoloHud("봇: 가속 루프 시작점으로 이동", 1.2)
+		return true
+	}
 	local t = Time(), probe = SoloPortalRunProbe(route, t)
 	if (probe.painted == false) return false
 	SoloBotStop()

@@ -30,6 +30,7 @@
 	try { SoloUseCancel() } catch (e) {}
 	SoloBot.pending = null
 	SoloBot.doorWait = null
+	SoloBot.panelWait <- null
 	if ("SoloFling" in getroottable()) SoloFling.s = null
 	if ("SoloExitLift" in getroottable()) SoloExitLift.target = null
 	SoloBot.move = null
@@ -271,6 +272,11 @@
 }
 
 // Walk to `dest` (floor point), pathfinding if the straight line is not walkable.
+// Map hook: function(from, dest) -> points to turn at ([] = straight) when walking there in straight lines is fine
+// although SoloWalkableWide says no, else null
+// (mp_coop_paint_longjump_intro: 24u slits between the panels and gratings a body just walks over - each search
+// there cost ~0.25 s and planned a jump over every slit, on a run that has to beat the panels dropping).
+::SoloMapStraight <- null
 ::SoloReplanBudget <- 1
 ::SoloBotGoTo <- function(dest) { SoloBotGoToThen(dest, null, null) }
 // user-issued move: fresh re-plan budget
@@ -286,6 +292,9 @@
 		return
 	}
 	SoloBot.pending = null
+	// a move with something to do at the end (pull a lever, press a button) across a floor that is not there yet:
+	// the same wait as a plain move (radial.nut), then this whole move again
+	if ((tail != null || onDone != null) && SoloBotMoveGate(dest, function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) })) return
 	local from = SoloBotFloor()
 	try { SoloMarker(dest) } catch (e) {}
 	local finish = function(path) : (tail, dest, onDone) {
@@ -309,7 +318,14 @@
 			return
 		}
 	}
-	if (SoloWalkableWide(from, dest)) { finish([{ pos = from, type = "walk", portal = null }, { pos = dest, type = "walk", portal = null }]); SoloHud("봇: 이동", 0.8); return }
+	local via = SoloWalkableWide(from, dest) ? [] :
+		(((tail == null || tail.len() == 0) && SoloMapStraight != null) ? SoloMapStraight(from, dest) : null)
+	if (via != null) {
+		local path = [{ pos = from, type = "walk", portal = null }]
+		foreach (w in via) path.append({ pos = w, type = "walk", portal = null })
+		path.append({ pos = dest, type = "walk", portal = null })
+		finish(path); SoloHud("봇: 이동", 0.8); return
+	}
 	SoloHud("봇: 경로 계산 중...", 1.0)
 	SoloPathStart(from, dest, function(path, partial) : (finish, dest, tail, onDone) {
 		// a "partial" path that ends right next to the goal is the path (mp_coop_fan: a launch spot at a ledge's edge,
@@ -409,6 +425,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (fabs(n.z) < 0.5) {
 		entry = SoloFindFloor(o.x + n.x * 40, o.y + n.y * 40, o.z + 8, o.z - 160)
 		if (entry != null && o.z - entry.z > 174) entry = null   // bottom edge out of jumping reach
+		if (entry == null) entry = SoloWallPortalSideEntry(o, n, 174.0)   // past a walkway's end: from the side
 	}
 	else if (n.z > 0.5) {
 		// next to a floor portal, on the side the bot comes from: walking to a spot on the far side would cross the
@@ -562,6 +579,25 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	bot.SetVelocity(Vector(want.x, want.y, v.z))
 }
 
+// Coming down at sideways speed v with tl seconds left, aimed at landing point wp: is there floor at wp's height all
+// the way to where the body would really come down (and a bit beyond), with nothing in between? Then overshooting
+// wp is harmless.
+::SoloLandingRoom <- function(o, v, tl, wp) {
+	local fv = SoloFlat(v)
+	if (fv.Length() < 1) return false
+	local dir = SoloNorm(fv)
+	local land = Vector(o.x + fv.x * tl, o.y + fv.y * tl, wp.z) + dir * SOLO_HALF
+	local span = SoloFlat(land - wp).Length()
+	local steps = (span / 16.0).tointeger() + 1
+	for (local i = 0; i <= steps; i++) {
+		local q = wp + (land - wp) * (i.tofloat() / steps)
+		local f = SoloFindFloor(q.x, q.y, wp.z + SOLO_STEP_UP + 4, wp.z - SOLO_STEP_UP - 4)
+		if (f == null || SoloInHazard(f)) return false
+	}
+	local a = wp + Vector(0, 0, SOLO_KNEE), b = land + Vector(0, 0, SOLO_KNEE)
+	return !SoloTrace(a, b, SoloIgnore()).hit && !SoloSegmentInEntSolid(a, b, 0.0)
+}
+
 ::SoloBotTickMove <- function(t) {
 	local m = SoloBot.move, bot = Solo.bot
 	if ("portalRun" in m) { SoloPortalRunTick(t, m); return }
@@ -621,6 +657,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (wp.type == "gel") { SoloBotGelTick(t, m, wp, o, v); return }
 	if (wp.type == "walljump") { SoloBotWallJumpTick(t, m, wp, o, v); return }
 	if (wp.type == "propulsion") { SoloBotPropulsionTick(t, m, wp, o, v); return }
+	if (wp.type == "longjump") { SoloBotLongjumpTick(t, m, wp, o, v); return }
 
 	// drop waypoint: the floor below is just past the ledge edge, but the body (32u wide) still rests on the ledge
 	// when its centre gets there. Walk on past it until we actually fall; done once we are down at its height.
@@ -646,7 +683,11 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if ("dropChangedAt" in m) delete m.dropChangedAt
 		// (a leap that landed - possibly on a moving platform at another height - counts once we are over the landing)
 		local landed = leap && ("leapJumped" in m) && m.leapJumped && onGround && SoloFlat(wp.pos - o).Length() < 64
-		if (landed || (fabs(o.z - wp.pos.z) < 40 && onGround && (!leap || SoloFlat(wp.pos - o).Length() < 48))) {
+		// (or came down past it, on its floor: the jump was not braked onto the point - see below)
+		local segPrev = m.k > 0 ? m.path[m.k - 1].pos : o
+		local past = onGround && fabs(o.z - wp.pos.z) < 40 && SoloFlat(wp.pos - o).Length() < 160 &&
+			SoloDot(SoloFlat(o - wp.pos), SoloNorm(SoloFlat(wp.pos - segPrev))) > 0
+		if (landed || past || (fabs(o.z - wp.pos.z) < 40 && onGround && (!leap || SoloFlat(wp.pos - o).Length() < 48))) {
 			if ("leapJumped" in m) m.leapJumped = false
 			if ("leapJumpT" in m) m.leapJumpT = null
 			m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
@@ -659,9 +700,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			// steer down onto the landing: walking off a high ledge at walk speed carries far past a narrow target
 			// (mp_coop_catapult_2: a 232u drop onto a light bridge 72u out - 0.9 s of fall at 175 is 154u: over the bridge
 			// and into the goo). Coming down, set the sideways speed that ends right at the waypoint.
+			// Only where coming down further on would be bad: on a wide floor (a gap between two walkways, the landing
+			// point just past the edge) slowing down to hit the point was a visible brake in mid-air that cost about
+			// half a second per jump (mp_coop_paint_longjump_intro's panel run) - keep the speed there.
 			if (v.z < 0 && o.z - wp.pos.z > 8) {
 				local tl = SoloFallTime(v.z, o.z - wp.pos.z)
-				if (tl > 0.08) {
+				if (tl > 0.08 && SoloFlat(wp.pos - o).Length() < SoloFlat(v).Length() * tl && SoloLandingRoom(o, v, tl, wp.pos)) {
+					if (!("roomLogK" in m) || m.roomLogK != m.k) { m.roomLogK <- m.k; SoloLog("landing: floor beyond " + SoloVecStr(wp.pos) + " - no brake") }
+				} else if (tl > 0.08) {
 					local need = SoloFlat(wp.pos - o) * (1.0 / tl), cap = SoloFlat(v).Length()
 					if (cap < SOLO_WALK_SPEED) cap = SOLO_WALK_SPEED
 					if (need.Length() > cap) need = SoloNorm(need) * cap

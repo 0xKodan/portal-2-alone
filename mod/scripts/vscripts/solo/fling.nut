@@ -330,7 +330,7 @@
 ::SoloFlingTick <- function(t) {
 	local f = SoloFling.s
 	// any cancel (stop, new order, swap) drops the fling: let go of the held key
-	if (::SoloBotForwardHeld && (f == null || !("held" in f))) SoloBotHoldForward(false)
+	if (::SoloBotForwardHeld && !SoloLongjumpHolding() && (f == null || !("held" in f))) SoloBotHoldForward(false)
 	if (f == null || !Solo.ready) return
 	if (f.phase == "coast") {
 		if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { SoloFling.s = null; return }

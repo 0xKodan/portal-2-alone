@@ -1,7 +1,8 @@
 // solo_radial: minimal Portal 2 server plugin.
 // Forwards the co-op radial/ping client commands (CoopPingTool, signify) to the solo VScript mod as
 //   script SoloOnRadial(<client index>, "<raw command>")
-// and lets the game handle the command normally (PLUGIN_CONTINUE), so the native ping still shows.
+// and lets the game handle the command normally (PLUGIN_CONTINUE), so the native ping still shows (while stacking a wait
+// shows its seconds only: PartnerPing; the bot's ping comes when the stacked action is done: solo_pingshow).
 //
 // ABI notes (verified against this build, see tools/pe_vtable.py):
 //  - IServerPluginCallbacks "ISERVERPLUGINCALLBACKS003": Source 2013 order + ClientFullyConnect after
@@ -740,7 +741,9 @@ static int RadialSlot() {
 // time the menu opens, latched by the menu's signify and handed to the script with the ping (ClientCommand)
 static int g_waitSecs = 3;
 static int g_signifyWait = 0;
-static bool g_stackStacking = false;   // the stack box is up and taking pings (solo_stackhud with SkTitle=1)
+static int g_stackWaitPicked = 3;   // the seconds of the last wait put on the stack with the ping menu (PartnerPing)
+static bool g_stackStacking = false;   // the stack box is up and taking pings (solo_stackhud with SkTitle=1 / SkUTitle=1)
+static bool g_stackTall = false;       // the taller box (a second icon row, SkU*: tools/stackhud.py)
 
 static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, const float* pos, const float* normal, int mode) {
     if (!g_samplingFunnelWalk) g_waitSecs = 3;
@@ -775,6 +778,7 @@ static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* comma
     typedef void(__thiscall* Signify)(void*, const char*);
     const auto signify = reinterpret_cast<Signify>(g_funnelClient + 0x3C4770);
     if (command && strcmp(command, "countdown") == 0) g_signifyWait = g_stackStacking ? g_waitSecs : 0;
+    if (command && strcmp(command, "countdown") == 0 && g_stackStacking) g_stackWaitPicked = g_waitSecs;
     if (!g_coopView || strcmp(command, "funnel_walk") != 0) {
         signify(panel, command);
         return;
@@ -791,6 +795,44 @@ static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* comma
     memcpy(fields, &target, sizeof(target));
     signify(panel, command);
     memcpy(fields, &original, sizeof(original));
+}
+
+// client 0x3C3840 shows a ping on this screen: (target entity, pos, normal, pinger entindex, command, time) - the command's
+// icon over the spot (icon_<command>), the HUD click; a countdown with a time still to come lines up countdown_3 .. go
+// one second apart. The ping menu calls it for the human's own pings; the server's AddLocator message for the others.
+static constexpr size_t kRadialLocalPingFn = 0x3C3840;
+typedef void(__cdecl* LocalPingFn)(void* target, const float* pos, const float* normal, int pinger, const char* command, float t);
+
+// The partner's pings (the server's AddLocator message, client 0x3C45DA -> 0x3C3840) - for the human, the bot's pings: a
+// stacked action as the bot does it (solo_pingshow). A stacked wait counts down with them, one ping a second
+// (countdown_N .. countdown_1, countdown_go: icon_countdown_N, the low click). The game knows countdown_1..3; 4..9 are
+// shown as its countdown_3 with the icon's name switched to icon_countdown_N for the call (scripts/signifier_textures.txt
+// maps those to materials/vgui/solo/countdown_N).
+// A countdown ping comes back this way to the human too (the menu sends it with a time, 0.3 s): while stacking it is a
+// wait put on the stack, not a countdown now - only its seconds show (countdown_N, N the wheel's: g_stackWaitPicked).
+static constexpr size_t kPartnerPingSite = 0x3C45DA;
+static const unsigned char kPartnerPingOriginal[] = { 0xE8, 0x61, 0xF2, 0xFF, 0xFF };
+static constexpr size_t kCountdown3Icon = 0x81BD50;   // "icon_countdown_3"
+
+static void __cdecl PartnerPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
+    const auto ping = reinterpret_cast<LocalPingFn>(g_funnelClient + kRadialLocalPingFn);
+    char one[16];
+    if (g_stackStacking && command && strcmp(command, "countdown") == 0) {
+        const int n = g_stackWaitPicked >= 1 && g_stackWaitPicked <= 9 ? g_stackWaitPicked : 3;
+        _snprintf_s(one, sizeof(one), _TRUNCATE, "countdown_%d", n);
+        command = one;
+        t = 0.0f;   // now, not lined up
+    }
+    if (command && strncmp(command, "countdown_", 10) == 0 && command[10] >= '4' && command[10] <= '9' && !command[11]) {
+        char* digit = g_funnelClient + kCountdown3Icon + 15;
+        const unsigned char n = static_cast<unsigned char>(command[10]), three = '3';
+        if (*digit == '3' && HudWrite(digit, &n, 1)) {
+            __try { ping(target, pos, normal, pinger, "countdown_3", t); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: countdown ping fault"); }
+            HudWrite(digit, &three, 1);
+            return;
+        }
+    }
+    ping(target, pos, normal, pinger, command, t);
 }
 
 static void __declspec(naked) SkipBeamLoopWhileSampling() {
@@ -857,6 +899,7 @@ static const FunnelPatch kFunnelPatches[] = {
     { kFunnelLoopSite, g_funnelLoopOriginal, sizeof(g_funnelLoopOriginal), 0xE9, reinterpret_cast<unsigned>(&SkipBeamLoopWhileSampling) },
     { kRadialSetupSite, kRadialSetupOriginal, sizeof(kRadialSetupOriginal), 0xE8, reinterpret_cast<unsigned>(&SetupFunnelRadial) },
     { kRadialSignifySite, kRadialSignifyOriginal, sizeof(kRadialSignifyOriginal), 0xE8, reinterpret_cast<unsigned>(&SignifyFunnelRadial) },
+    { kPartnerPingSite, kPartnerPingOriginal, sizeof(kPartnerPingOriginal), 0xE8, reinterpret_cast<unsigned>(&PartnerPing) },
 };
 
 static void PatchFunnelMenu() {
@@ -1303,8 +1346,11 @@ static void WheelHint(bool on) {
     if (on == g_wheelHint) return;
     g_wheelHint = on;
     if (!g_stackPanel || !IPanelOk()) return;
-    SetByName(g_stackPanel, on ? "SkWheelBg=1" : "SkWheelBg=0");
-    SetByName(g_stackPanel, on ? "SkWheel=1" : "SkWheel=0");
+    // over the box that is up (the taller one reaches higher)
+    const char* bg = g_stackTall ? (on ? "SkUWheelBg=1" : "SkUWheelBg=0") : (on ? "SkWheelBg=1" : "SkWheelBg=0");
+    const char* tx = g_stackTall ? (on ? "SkUWheel=1" : "SkUWheel=0") : (on ? "SkWheel=1" : "SkWheel=0");
+    SetByName(g_stackPanel, bg);
+    SetByName(g_stackPanel, tx);
 }
 static void __fastcall RadialArmHook(char* menu, void*, int dir) {
     reinterpret_cast<void(__thiscall*)(void*, int)>(g_armTramp)(menu, dir);
@@ -1587,10 +1633,6 @@ static bool FillRes(const CCommand& args, int* slotOut) {
     return true;
 }
 
-class SoloRadialPlugin {
-public:
-    // 0
-    virtual bool Load(CreateInterfaceFn interfaceFactory, CreateInterfaceFn gameServerFactory) {
 // ---- native movement input for the bot ----
 // Key commands sent to split-screen slot 2 (cmd2 +forward) set its buttons but the client leaves the movement axes at 0
 // (the keyboard belongs to slot 1), so the bot never walks from them. Instead the server-side usercmd of the bot gets
@@ -1653,6 +1695,10 @@ static void UnhookBotInput() {
     g_setupMoveCall = nullptr;
 }
 
+class SoloRadialPlugin {
+public:
+    // 0
+    virtual bool Load(CreateInterfaceFn interfaceFactory, CreateInterfaceFn gameServerFactory) {
         if (m_loaded) return false;   // already loaded at startup (addons/solo_radial.vdf): a second plugin_load is refused
         HMODULE t0 = GetModuleHandleA("tier0.dll");
         if (t0) {
@@ -1773,10 +1819,6 @@ static void UnhookBotInput() {
             ServerCommand(line);
             return PLUGIN_STOP;
         }
-        if (_stricmp(args.argv[0], "solo_laser_probe") == 0 && args.argc >= 2) {
-            ProbeLasers(args);
-            return PLUGIN_STOP;
-        }
         if (_stricmp(args.argv[0], "solo_botinput") == 0 && args.argc >= 5) {
             int ent = atoi(args.argv[1]);
             float fwd = (float)atof(args.argv[2]), side = (float)atof(args.argv[3]), secs = (float)atof(args.argv[4]);
@@ -1788,6 +1830,10 @@ static void UnhookBotInput() {
             _snprintf_s(line, sizeof(line), _TRUNCATE, "bot input: ent %d forward %.0f side %.0f for %.1fs%s", ent, fwd, side, secs,
                 g_setupMoveCall ? "" : " (no hook!)");
             Log(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_laser_probe") == 0 && args.argc >= 2) {
+            ProbeLasers(args);
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_shottrace") == 0 && args.argc >= 8) {
@@ -1831,7 +1877,11 @@ static void UnhookBotInput() {
             if (!HudPatch() || args.argc < 2) return PLUGIN_STOP;
             g_stackOn = atoi(args.argv[1]) != 0;
             g_stackStacking = false;   // stacking: the box with its title (not while a stack runs)
-            for (int i = 2; i < args.argc; i++) if (_stricmp(args.argv[i], "SkTitle=1") == 0) g_stackStacking = g_stackOn;
+            g_stackTall = false;
+            for (int i = 2; i < args.argc; i++) {
+                if (_stricmp(args.argv[i], "SkTitle=1") == 0 || _stricmp(args.argv[i], "SkUTitle=1") == 0) g_stackStacking = g_stackOn;
+                if (_stricmp(args.argv[i], "SkUBg=1") == 0) g_stackTall = true;
+            }
             g_wheelHint = false;       // the script's "Sk*=0" hid it
             // the element only draws while g_hudShow is on: with the box up it stays on, the counter by its own flag
             g_hudShow = (g_stackOn || g_counterOn) ? 1 : 0;
@@ -1869,6 +1919,26 @@ static void UnhookBotInput() {
             ServerCommand(line);
             return PLUGIN_CONTINUE;
         }
+        // a stacked ping, now done: "solo_pingshow signify <...>" (the human's own words from when it was stacked), sent as
+        // the bot's (cmd2), is turned into that signify and handed on to the game - not to the script. The game shows it
+        // as the partner's ping: the marker and sound, and for the human the partner's icon over the spot (the server's
+        // AddLocator message, which the human's client draws for pings that are not its own).
+        if (_stricmp(args.argv[0], "solo_pingshow") == 0) {
+            if (args.argc < 3 || _stricmp(args.argv[1], "signify") != 0) return PLUGIN_STOP;
+            CCommand& a = const_cast<CCommand&>(args);
+            for (int i = 0; i + 1 < a.argc; i++) a.argv[i] = a.argv[i + 1];
+            a.argc--;
+            // the full text without "solo_pingshow ", and ArgS() past "signify "
+            const int cut = a.argv0size;
+            if (cut > 0 && cut < (int)sizeof(a.argSBuffer)) {
+                memmove(a.argSBuffer, a.argSBuffer + cut, sizeof(a.argSBuffer) - cut);
+                const char* s = a.argSBuffer;
+                while (*s && *s != ' ' && *s != '\t') s++;
+                while (*s == ' ' || *s == '\t') s++;
+                a.argv0size = (int)(s - a.argSBuffer);
+            }
+            return PLUGIN_CONTINUE;
+        }
         // CoopPingTool(<?>,<surface: 2 portalable / 1 not>) is sent for every ping;
         // "signify <command> <int> <x y z> <...>" carries the radial menu choice (move_here, portal_place_floor, ...).
         if (_strnicmp(args.argv[0], "CoopPingTool", 12) != 0 && _stricmp(args.argv[0], "signify") != 0)
@@ -1894,6 +1964,8 @@ static void UnhookBotInput() {
         }
         _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloOnRadial\" in getroottable()) SoloOnRadial(%d, \"%s\")\n", g_cmdClient, raw);
         ServerCommand(line);
+        // (stacking: the game shows the ping as always - a wait only its seconds, PartnerPing; the bot's ping comes when
+        // the bot does it: solo_pingshow)
         return PLUGIN_CONTINUE;
     }
     virtual PLUGIN_RESULT NetworkIDValidated(const char*, const char*) { return PLUGIN_CONTINUE; } // 17
