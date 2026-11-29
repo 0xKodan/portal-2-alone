@@ -331,13 +331,59 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	return null
 }
 
+// A light bridge ending at two overlapping portals continues from the actual linked exit
+// (mp_coop_wall_2). The placement records can still say both pairs are open.
+::SoloBridgeBlockedPortals <- function(pairs) {
+	local blocked = {}, bridges = null
+	foreach (p, q in pairs) {
+		foreach (other, otherExit in pairs) {
+			if (p == other || q == other || SoloPortal.info[p].group == SoloPortal.info[other].group) continue
+			local po = p.GetOrigin(), pn = p.GetForwardVector()
+			if ((other.GetOrigin() - po).Length() > 8 || pn.Dot(other.GetForwardVector()) < 0.99) continue
+			if (bridges == null) {
+				bridges = []
+				local e = null
+				while ((e = Entities.FindByClassname(e, "projected_wall_entity")) != null) {
+					local face = SoloBridgeFace(e)
+					if (face != null) bridges.append(face)
+				}
+			}
+			foreach (incoming in bridges) {
+				local end = incoming.c + incoming.ax * incoming.ex, offset = end - po
+				if (incoming.ax.Dot(pn) > -0.99 || fabs(offset.Dot(pn)) > 4 || offset.Length() > 48) continue
+				local winner = null
+				foreach (exit in [q, otherExit]) {
+					local en = exit.GetForwardVector()
+					local start = exit.GetOrigin() - exit.GetLeftVector() * offset.Dot(p.GetLeftVector()) +
+						exit.GetUpVector() * offset.Dot(p.GetUpVector())
+					foreach (outgoing in bridges) {
+						if (outgoing == incoming || outgoing.ax.Dot(en) < 0.99) continue
+						if ((outgoing.c - outgoing.ax * outgoing.ex - start).Length() > 8) continue
+						if (winner == null) winner = exit
+						else if (winner != exit) winner = false
+					}
+				}
+				if (winner == q) { blocked[other] <- true; blocked[otherExit] <- true }
+			}
+		}
+	}
+	return blocked
+}
+
 // Open portal pairs usable as shortcuts: [ { from, entry, exit } ]
 ::SoloPortalEdges <- function() {
-	local out = []
+	local out = [], pairs = {}
 	foreach (p, k in SoloPortal.info) {
 		if (!k.open || !p.IsValid()) continue
 		local q = SoloPortalOfGroup(k.group, 1 - k.idx)
-		if (q == null || !SoloPortal.info[q].open) continue
+		if (q != null && q.IsValid() && SoloPortal.info[q].open) pairs[p] <- q
+	}
+	local blocked = SoloBridgeBlockedPortals(pairs)
+	foreach (p, q in pairs) {
+		if (p in blocked) {
+			SoloLog("portal pair " + p + " -> " + q + " left out: light bridge uses an overlapping pair")
+			continue
+		}
 		local np = p.GetForwardVector(), nq = q.GetForwardVector()
 		local entry = null, exit = null, entryOnBridge = false
 		local po = p.GetOrigin(), qo = q.GetOrigin()
@@ -554,7 +600,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	if ("sm" in s) {
 		if (!SoloPathSmoothStep(s)) return
 		local path = s.sm.out, reached = s.sm.reached
-		foreach (i, w in path) SoloLog(format("  wp %d %s %s", i, w.type, SoloVecStr(w.pos)))
+		foreach (i, w in path) SoloLog(format("  wp %d %s %s", i, w.type, SoloVecStr(w.pos)) +
+			((w.type == "portal" || w.type == "portal_flight") ? " via " + w.portal : ""))
 		SoloLog(format("path %s: %d nodes expanded, %d waypoints, %.2fs", reached ? "found" : "PARTIAL", s.expanded, path.len(), Time() - s.t0))
 		SoloPath.search = null
 		s.done(reached ? path : null, path)
