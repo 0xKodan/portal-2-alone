@@ -116,12 +116,17 @@
 // the plugin's answer to solo_shottrace: where a portal shot from the bot's eye would stop, and that surface
 ::SoloShotEngine <- null   // null untried, true answering, false not available
 ::SoloShotReq <- null
+::SoloShotEngineClear <- function(frac, hit, aimAt, contents, flags) {
+	// A nearby backing panel or pane of glass can still block the shot before it reaches the ping.
+	if ((flags & 0x20) != 0 || (contents & 0x2) != 0) return false   // SURF_NOPORTAL, CONTENTS_WINDOW
+	return frac >= 0.999 || (hit - aimAt).Length() <= 24
+}
 ::SoloShotTraceDone <- function(ok, frac, x, y, z, nx, ny, nz, contents, flags, surface) {
 	local r = ::SoloShotReq
 	if (r == null) return
 	::SoloShotReq = null
 	if ("kind" in r && r.kind == "spot") {   // a candidate spot to shoot from (SoloFireSpotEngine)
-		r.cb(ok && (frac >= 0.999 || (Vector(x, y, z) - r.aimAt).Length() <= 24))
+		r.cb(ok && SoloShotEngineClear(frac, Vector(x, y, z), r.aimAt, contents, flags))
 		return
 	}
 	if ("kind" in r && r.kind == "grate") {   // a move ping's grating check (radial.nut)
@@ -141,7 +146,7 @@
 	}
 	if (::SoloShotEngine != true) SoloLog("shot line: using the engine's portal-shot trace")
 	::SoloShotEngine = true
-	local hit = Vector(x, y, z), clear = frac >= 0.999 || (hit - r.aimAt).Length() <= 24
+	local hit = Vector(x, y, z), clear = SoloShotEngineClear(frac, hit, r.aimAt, contents, flags)
 	// no-portal surface: SURF_NOPORTAL (0x20); glass: CONTENTS_WINDOW (0x2)
 	SoloLog(format("shot line: %s - hit %s (%.0fu short) surface %s flags 0x%X contents 0x%X%s%s", clear ? "clear" : "BLOCKED",
 		SoloVecStr(hit), (hit - r.aimAt).Length(), surface, flags, contents, (flags & 0x20) ? " no-portal" : "", (contents & 0x2) ? " glass" : ""))
