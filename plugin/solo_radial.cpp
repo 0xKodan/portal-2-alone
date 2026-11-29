@@ -693,6 +693,33 @@ static void UnpatchViewReset() {
     g_viewClient = nullptr;
 }
 
+// Entrance sign (vgui_screen mp_progress_sign) on the Art Therapy maps: the map's SetMapBranchAndLevel()
+// (debug_scripts/mp_coop_transition_list.nut) sends "lobby_select_day 6" and "coop_lobby_select_level 6 N 1". The game
+// rules take branch 1..6 for the level command, but lobby_select_day only stores days 0..5 (cmp esi, 5; ja) - in
+// server.dll (RVA 0x35122A, CPortalMPGameRules +0x25C, networked) and in client.dll's copy (RVA 0x2A3312,
+// C_PortalMPGameRules +0x50). So the current branch stays 0, and the sign (CVGUI_MP_ProgressSignScreen) skips its update
+// while it is 0 and keeps the .res defaults "Branch 1", "00", "None". A Valve bug (the DLC course came later): raise
+// both limits to 6. The rest is there for day 6: the level command, its 9 levels, the track name, the save's Track6.
+static void PatchDayLimit(const char* dll, size_t rva, const unsigned char* want, size_t n, size_t at6) {
+    char* base = reinterpret_cast<char*>(GetModuleHandleA(dll));
+    if (!base) { Log("progress sign: module missing"); return; }
+    char* at = base + rva;
+    if (!HudBytes(at, want, n)) { char m[96]; _snprintf(m, sizeof(m), "progress sign: %s bytes differ, day 6 not patched", dll); Log(m); return; }
+    const unsigned char six = 0x06;
+    if (HudWrite(at + at6, &six, 1)) { char m[96]; _snprintf(m, sizeof(m), "progress sign: %s lobby_select_day takes day 6", dll); Log(m); }
+}
+static void PatchProgressSignDay() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    // mov esi, eax; add esp, 4; cmp esi, 5; ja +13h; cmp [ebx+25Ch], esi
+    static const unsigned char sv[] = { 0x8B, 0xF0, 0x83, 0xC4, 0x04, 0x83, 0xFE, 0x05, 0x77, 0x13, 0x39, 0xB3, 0x5C, 0x02, 0x00, 0x00 };
+    // mov esi, eax; add esp, 4; cmp esi, 5; ja +0Dh; cmp [edi+50h], esi
+    static const unsigned char cl[] = { 0x8B, 0xF0, 0x83, 0xC4, 0x04, 0x83, 0xFE, 0x05, 0x77, 0x0D, 0x39, 0x77, 0x50 };
+    PatchDayLimit("server.dll", 0x351225, sv, sizeof(sv), 7);
+    PatchDayLimit("client.dll", 0x2A330D, cl, sizeof(cl), 7);
+}
+
 // The native ping trace clips against tractor beams, then represents a beam hit as world geometry.
 // Tag that synthetic trace so the menu can offer both riding and walking. A second pass skips
 // only the beam loop and saves the game's ordinary ping target for the walking choice.
@@ -1867,7 +1894,7 @@ public:
     virtual void LevelInit(const char* map) {                                      // 5
         g_hudShow = 0; g_stackOn = false; g_counterOn = true;
         g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
-        if (g_coopView) { PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); }
+        if (g_coopView) { PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); }
         else HudUnpatch();
         // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
         // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
