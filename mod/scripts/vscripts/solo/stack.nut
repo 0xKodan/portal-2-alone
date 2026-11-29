@@ -70,6 +70,9 @@
 			SoloPingBodyFloor(sig.pos, function(f) : (copy) {
 				if (f == null) return
 				copy.pos = f; copy.normal = Vector(0, 0, 1)
+				// the icon there now, and the bot's ping there when it does it
+				if ("raw" in copy) copy.raw = SoloPingRawAt(copy.raw, f, copy.normal)
+				SoloPingShowOwn(copy.cmd, f)
 				SoloLog("stack: move ping put on the nearest floor on the ray at " + SoloVecStr(f))
 			})
 		}

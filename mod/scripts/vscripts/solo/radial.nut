@@ -85,6 +85,20 @@
 		req.cb(SoloPingBodyFloorScript(pos))
 	})
 }
+// The human's ping icon moved to where the move ping was put (the menu drew it at the spot behind the catwalk)
+::SoloPingShowOwn <- function(cmd, pos) {
+	SoloServerCmd(format("cmd1 solo_pingown %d %s %.2f %.2f %.2f 0 0 1", Solo.human.entindex(), cmd, pos.x, pos.y, pos.z))
+}
+// The signify text with another point and normal (a stacked ping is shown later from it: SoloStackPing)
+::SoloPingRawAt <- function(raw, pos, normal) {
+	local tok = split(raw, " ")
+	if (tok.len() < 10) return raw
+	tok[4] = format("%.2f", pos.x); tok[5] = format("%.2f", pos.y); tok[6] = format("%.2f", pos.z)
+	tok[7] = format("%.3f", normal.x); tok[8] = format("%.3f", normal.y); tok[9] = format("%.3f", normal.z)
+	local s = ""
+	foreach (i, x in tok) s += (i > 0 ? " " : "") + x
+	return s
+}
 // the engine's answer (SoloShotTraceDone)
 ::SoloPingBodyFloorDone <- function(r, ok, frac, hit, nz, contents, surface) {
 	if (r.done) return
@@ -361,6 +375,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 			SoloPingBodyFloor(sig.pos, function(f) : (sig) {
 				sig.bodyFloorChecked <- true
 				sig.bodyFloor <- f
+				if (f != null) SoloPingShowOwn(sig.cmd, f)
 				SoloRadialDo(sig)
 			})
 			break

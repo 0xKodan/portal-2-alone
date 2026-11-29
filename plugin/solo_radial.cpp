@@ -1911,6 +1911,18 @@ public:
             Log(line);
             return PLUGIN_STOP;
         }
+        // the human's own ping shown again somewhere else: "solo_pingown <pinger> <command> x y z nx ny nz". A move ping put on
+        // the nearest catwalk / light bridge on the ray (the ping ray passed it): the icon goes there too. One ping per player
+        // stays on screen, so this one replaces the icon the ping menu drew at the spot behind it.
+        if (_stricmp(args.argv[0], "solo_pingown") == 0 && args.argc >= 9) {
+            if (g_funnelClient) {
+                float p[3] = { (float)atof(args.argv[3]), (float)atof(args.argv[4]), (float)atof(args.argv[5]) };
+                float nrm[3] = { (float)atof(args.argv[6]), (float)atof(args.argv[7]), (float)atof(args.argv[8]) };
+                __try { ShowPing(nullptr, p, nrm, atoi(args.argv[1]), args.argv[2], 0.0f); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: own ping fault"); }
+            }
+            return PLUGIN_STOP;
+        }
         if (_stricmp(args.argv[0], "solo_laser_probe") == 0 && args.argc >= 2) {
             ProbeLasers(args);
             return PLUGIN_STOP;
