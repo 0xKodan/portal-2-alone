@@ -102,11 +102,13 @@
 		local tries = "fireFromTries" in ping ? ping.fireFromTries : 0
 		if (tries < 2) {
 			ping.fireFromTries <- tries + 1
+			SoloFireKeepMove(ping)
 			if (::SoloShotEngine == true) { SoloFireSpotEngine(idx, ping, aimAt, SoloFireSpots(aimAt, Solo.bot.GetOrigin()), 0); return }
 			local spot = SoloFireSpot(aimAt, null)
 			if (spot != null) { SoloFireGo(idx, ping, spot); return }
 		}
 		SoloHud("봇 위치에서 그 지점이 안 보임", 1.5)
+		SoloFireResume(ping)
 		return
 	}
 	SoloBotFace(ping.pos)
@@ -176,6 +178,27 @@
 	return { frac = 1.0, pos = to, hit = false }
 }
 
+// A shot fired on the way goes on with the move; one that has to walk to another spot first (the target hidden from
+// here) took the move over - remember the move it interrupted, and pick it up again once that shot is done (or given up)
+::SoloFireKeepMove <- function(ping) {
+	if ("resume" in ping) return   // (the first one only: later ones are the walk to the spot itself)
+	local m = SoloBot.move, p = SoloBot.pending, fn = null
+	if (m != null && "retry" in m) fn = m.retry
+	else if (m != null && "goal" in m && m.onDone == null) { local g = m.goal; fn = function() : (g) { SoloBotGoTo(g) } }
+	else if (p != null) fn = function() : (p) { SoloBotGoToThen(p.dest, p.tail, p.onDone) }
+	ping.resume <- fn
+	if (fn != null) SoloLog("fire: the walk to a spot to shoot from interrupts a move - it goes on after the shot")
+}
+::SoloFireResume <- function(ping) {
+	if (!("resume" in ping) || ping.resume == null) return
+	local fn = ping.resume
+	ping.resume = null
+	if (SoloBot.move != null || SoloBot.pending != null || SoloBot.act != null) return   // a newer command took over meanwhile
+	SoloLog("fire: shot done - going on with the interrupted move")
+	::SoloReplanBudget = 1
+	fn()
+}
+
 // A floor spot near the bot from which its eye sees `aimAt` (rings around the target, nearest to the bot wins)
 // walk to `spot`, then shoot again (checked anew from there)
 ::SoloFireGo <- function(idx, ping, spot, onUnreachable = null) {
@@ -187,7 +210,7 @@
 	SoloBotGoToThen(spot, [], function(ok) : (idx, ping, onUnreachable) {
 		if (ok) SoloBotFire(idx, ping)
 		else if (onUnreachable != null) onUnreachable()
-		else SoloHud("봇이 쏠 자리까지 못 감", 1.5)
+		else { SoloHud("봇이 쏠 자리까지 못 감", 1.5); SoloFireResume(ping) }
 	})
 }
 // floor spots around the target (rings out to 700u, own level +-200), nearest to the bot first - not checked for sight
@@ -213,7 +236,7 @@
 }
 // ask the engine about each spot in turn (one per answer); the first that sees the target wins
 ::SoloFireSpotEngine <- function(idx, ping, aimAt, list, i) {
-	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud("봇이 쏠 수 있는 자리를 못 찾음", 1.5); return }
+	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud("봇이 쏠 수 있는 자리를 못 찾음", 1.5); SoloFireResume(ping); return }
 	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
 	::SoloShotReq = { kind = "spot", aimAt = aimAt, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
 		local next = function() : (idx, ping, aimAt, list, i) { SoloFireSpotEngine(idx, ping, aimAt, list, i + 1) }
@@ -963,12 +986,13 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			ping.fireFromTries <- 1
 			SoloLog("fire: the shot missed the target - looking for another spot to shoot from")
 			SoloHud("봇: 다른 자리에서 다시 쏘기", 1.2)
+			SoloFireKeepMove(ping)
 			if (::SoloShotEngine == true) SoloFireSpotEngine(idx, ping, aimAt, SoloFireSpots(aimAt, Solo.bot.GetOrigin()), 0)
 			else {
 				local spot = SoloFireSpot(aimAt, Solo.bot.GetOrigin())
-				if (spot != null) SoloFireGo(idx, ping, spot)
+				if (spot != null) SoloFireGo(idx, ping, spot); else SoloFireResume(ping)
 			}
-		}
+		} else if ("ping" in a) SoloFireResume(a.ping)
 	}
 }
 
