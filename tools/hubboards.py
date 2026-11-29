@@ -18,7 +18,9 @@ import chamber_scan as cs   # noqa: E402
 GAME = r"C:\Program Files (x86)\Steam\steamapps\common\Portal 2"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(REPO, "mod", "scripts")
-LEVELS = [6, 8, 8, 9, 8]          # chambers per course 1..5
+LEVELS = [6, 8, 8, 9, 8, 9]       # chambers per course 1..6
+HUB_COURSES = range(1, 6)         # hub signs panel_1..5 (Art Therapy has none)
+SEL_COURSES = range(1, 7)         # level select screens track1..6
 MEDAL_SLOTS = 32                  # live medal screens per course and kind
 BLUE, ORANGE, EMPTY = "36 152 214 255", "222 137 40 255", "70 74 78 255"
 
@@ -204,13 +206,13 @@ def write_bg_cutouts():
 
 
 def sel_names():
-    for c in range(1, 6):
+    for c in SEL_COURSES:
         for d in range(LEVELS[c - 1] + 1):
             yield c, d, "solo_sel_b%d_d%d" % (c, d)
 
 
 def names():
-    for c in range(1, 6):
+    for c in HUB_COURSES:
         yield c, None, "solo_hub_b%d_L" % c
         for d in range(LEVELS[c - 1] + 1):
             yield c, d, "solo_hub_b%d_%d" % (c, d)
@@ -245,18 +247,22 @@ def main():
     for f in os.listdir(os.path.join(OUT, "screens")):
         if f.startswith(("solo_hubm_", "solo_selm_", "solo_hubt_", "solo_selt_")):
             os.remove(os.path.join(OUT, "screens", f))
-    for c in range(1, 6):
+    for c in SEL_COURSES:
         n = LEVELS[c - 1]
-        hub = vpk_file("scripts/screens/mp_hub_screen_branch_%d.res" % c).rstrip()[:-1].rstrip()
+        hub = vpk_file("scripts/screens/mp_hub_screen_branch_%d.res" % c).rstrip()[:-1].rstrip() if c in HUB_COURSES else None
         sel = vpk_file("scripts/screens/mp_select_screen_branch_%d.res" % c).rstrip()[:-1].rstrip()
         for d in range(1, n + 1):
-            for nm, base, body in (("solo_hubt_b%d_%d" % (c, d), hub, overlays(c, d, True)),
+            for nm, base, body in (("solo_hubt_b%d_%d" % (c, d), hub, overlays(c, d, True) if hub else ""),
                                    ("solo_selt_b%d_d%d" % (c, d), sel, sel_overlays(c, d, True))):
+                if base is None:
+                    continue
                 with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:
                     f.write(base + NL + NL + TB + "// ---- solo co-op mod overlays + medals (tools/hubboards.py) ----" + NL + body + "}" + NL)
         for k in range(MEDAL_SLOTS):
-            for nm, base, body, typ, w, h in (("solo_hubm_b%d_%d" % (c, k), hub, overlays(c, 0), "mp_hub_screen_branch_%d" % c, 480, 192),
+            for nm, base, body, typ, w, h in (("solo_hubm_b%d_%d" % (c, k), hub, overlays(c, 0) if hub else "", "mp_hub_screen_branch_%d" % c, 480, 192),
                                               ("solo_selm_b%d_%d" % (c, k), sel, sel_overlays(c, 0), "mp_select_screen_branch_%d" % c, 854, 534)):
+                if base is None:
+                    continue
                 with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:
                     f.write(base + NL + NL + TB + "// ---- live slot, written by the plugin (solo_fillres) ----" + NL + body + "}" + NL)
                 entries.append(entry(nm, typ, w, h))
