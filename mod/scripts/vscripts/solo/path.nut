@@ -119,6 +119,22 @@
 		boxes.append({ o = e.GetOrigin(), f = Vector(1, 0, 0), l = Vector(0, 1, 0), u = Vector(0, 0, 1),
 			mins = e.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 8), maxs = e.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 8) })
 	}
+	// The old chamber door prop (props_underground/test_chamber_door.mdl, eight paint maps) has its frame in the model,
+	// invisible to TraceLine: posts at 42..48u either side of the middle, 10u thick, 138u high (read from its .phy).
+	// The world hole around it is wider, so centring left the path in the middle but smoothing then cut diagonally
+	// through the doorway and the bot caught on a post (mp_coop_paint_longjump_intro, chamber_exit_a).
+	// Inflated by the body width plus a 10u margin: with the body only just clear (centre 26u off the middle) the bot
+	// still caught on the post's corner and stopped dead in front of it.
+	// (the prop's phys_bone_followers carry the same model name but their own rotated axes: only the prop itself)
+	while ((e = Entities.FindByModel(e, "models/props_underground/test_chamber_door.mdl")) != null) {
+		if (e.GetClassname() != "prop_dynamic") continue
+		local g = SOLO_HALF + 10.0
+		foreach (side in [1.0, -1.0]) {
+			local y0 = side > 0 ? 42.0 : -48.0, y1 = side > 0 ? 48.0 : -42.0
+			boxes.append({ o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector(),
+				mins = Vector(-5.0 - g, y0 - g, 0), maxs = Vector(5.0 + g, y1 + g, 138.0) })
+		}
+	}
 	if (GetMapName() == "mp_coop_tbeam_maze") {
 		// The exit hall's player clips are invisible to TraceLine. Include player width and extend the
 		// boxes to the door frame so the bot lines up with the opening while it is still on the stairs.
@@ -175,8 +191,15 @@
 				if (!(hx < o.lo.x || lx > o.hi.x || hy < o.lo.y || ly > o.hi.y || hz < o.lo.z || lz > o.hi.z)) { any = true; break }
 		}
 	if (!any) return false
-	local n = ((b - a).Length() / 8.0).tointeger() + 1
-	for (local i = 0; i <= n; i++) if (SoloInObstacle(a + (b - a) * (i.tofloat() / n))) return true
+	local n = ((b - a).Length() / 8.0).tointeger() + 1, len = (b - a).Length(), leaving = true
+	for (local i = 0; i <= n; i++) {
+		local p = a + (b - a) * (i.tofloat() / n)
+		if (!SoloInObstacle(p)) { leaving = false; continue }
+		// starting in a box's margin (stopped against a door frame): stepping out of it within 12u is allowed, or
+		// every way out looks blocked; going deeper in is not (a closed door stays shut)
+		if (leaving && len * i / n <= 12.0) continue
+		return true
+	}
 	return false
 }
 
