@@ -841,6 +841,8 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
 }
 
 // The human's own ping (the ping menu's signify, client 0x3C48CD -> 0x3C3840)
+// 0x3C3840's ping spam guard: float last ping time[4] then int recent pings[4], by (team + split screen slot * 2)
+static constexpr size_t kPingSpamState = 0xA22D9C;
 static constexpr size_t kOwnPingSite = 0x3C48CD;
 static const unsigned char kOwnPingOriginal[] = { 0xE8, 0x6E, 0xEF, 0xFF, 0xFF };
 static void __cdecl OwnPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
@@ -1915,10 +1917,20 @@ public:
         // the nearest catwalk / light bridge on the ray (the ping ray passed it): the icon goes there too. One ping per player
         // stays on screen, so this one replaces the icon the ping menu drew at the spot behind it.
         if (_stricmp(args.argv[0], "solo_pingown") == 0 && args.argc >= 9) {
+            // 0x3C3840 drops a ping that comes within 0.05 s x (recent pings + 1) of the last one of that screen and team
+            // (last time 0xA22D9C, recent count 0xA22DAC: 2 slots x 2 teams each) - and this one comes a few frames after the
+            // ping menu's own. Both cleared for the call, then put back, so the redraw does not count as a ping.
             if (g_funnelClient) {
                 float p[3] = { (float)atof(args.argv[3]), (float)atof(args.argv[4]), (float)atof(args.argv[5]) };
                 float nrm[3] = { (float)atof(args.argv[6]), (float)atof(args.argv[7]), (float)atof(args.argv[8]) };
-                __try { ShowPing(nullptr, p, nrm, atoi(args.argv[1]), args.argv[2], 0.0f); }
+                unsigned* spam = reinterpret_cast<unsigned*>(g_funnelClient + kPingSpamState);
+                unsigned saved[8];
+                __try {
+                    memcpy(saved, spam, sizeof(saved));
+                    memset(spam, 0, sizeof(saved));
+                    ShowPing(nullptr, p, nrm, atoi(args.argv[1]), args.argv[2], 0.0f);
+                    memcpy(spam, saved, sizeof(saved));
+                }
                 __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: own ping fault"); }
             }
             return PLUGIN_STOP;
