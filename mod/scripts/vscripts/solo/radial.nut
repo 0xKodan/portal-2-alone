@@ -422,7 +422,9 @@ Solo.tickFns.append(SoloPanelWaitTick)
 			local look = clone sig
 			look.pos = target
 			SoloUse.laser = { cube = held, index = SoloEntIndex(held), sig = look, target = target,
-				point = null, beams = [], request = 0, attempt = 0, move = null }
+				point = null, beams = [], request = 0, attempt = 0, move = null,
+				// a turret stops the beam at its shell, short of its centre
+				slack = (e != null && SoloIsClass(e, ["npc_portal_turret_floor"])) ? 28.0 : 20.0 }
 			SoloLaserProbe(SoloUse.laser)
 			break
 		}

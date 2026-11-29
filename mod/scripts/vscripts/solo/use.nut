@@ -414,18 +414,89 @@ Solo.tickFns.append(SoloLeverHintTick)
 	SoloHud(message, 1.2)
 }
 
+// The laser entity only knows its beam up to the first portal (mp_coop_separation_1: the emitter fires into a floor
+// portal and the beam comes out across the glass to the bot's side - the probe saw only the part above the floor,
+// far from the cube, and the look ping just turned the bot). A beam ending on an open portal goes on out of its
+// partner: carried over by the portal pair, then traced (engine: solid + moveable, so it goes through glass and
+// gratings like a laser and stops at cubes and doors).
+::SOLO_LASER_MASK <- 0x1 | 0x4000
+::SoloLaserPortalAt <- function(beam) {
+	local end = beam.start + beam.delta
+	foreach (p, k in SoloPortal.info) {
+		if (!k.open || !p.IsValid()) continue
+		local f = p.GetForwardVector(), v = end - p.GetOrigin()
+		if (fabs(SoloDot(v, f)) > 8.0 || SoloDot(beam.delta, f) >= 0) continue
+		if (fabs(SoloDot(v, p.GetLeftVector())) > 40.0 || fabs(SoloDot(v, p.GetUpVector())) > 64.0) continue
+		local q = SoloPortalOfGroup(k.group, 1 - k.idx)
+		if (q == null || !q.IsValid() || !SoloPortal.info[q].open) continue
+		return [p, q]
+	}
+	return null
+}
+// a vector from portal p's frame into q's (in through the front of p = out of the front of q, turned around its up)
+::SoloLaserThrough <- function(p, q, v) {
+	return q.GetForwardVector() * -SoloDot(v, p.GetForwardVector()) + q.GetLeftVector() * -SoloDot(v, p.GetLeftVector())
+		+ q.GetUpVector() * SoloDot(v, p.GetUpVector())
+}
+::SoloLaserExtend <- function(job, i, done) {
+	local request = job.request
+	for (; i < job.beams.len() && i < 8; i++) {
+		local beam = job.beams[i], pq = SoloLaserPortalAt(beam)
+		if (pq == null) continue
+		local p = pq[0], q = pq[1], end = beam.start + beam.delta
+		local dir = SoloNorm(SoloLaserThrough(p, q, SoloNorm(beam.delta)))
+		local from = q.GetOrigin() + SoloLaserThrough(p, q, end - p.GetOrigin()) + dir * 2.0, to = from + dir * 4096.0
+		local next = i + 1
+		local add = function(hit) : (job, beam, from, done, next, request, p, q) {
+			if (SoloUse.laser != job || job.request != request) return
+			if ((hit - from).Length() > 1.0) {
+				job.beams.append({ start = from, delta = hit - from, reflector = beam.reflector })
+				SoloLog("laser aim: beam goes through " + p + " -> out of " + q + " at " + SoloVecStr(from) + " to " + SoloVecStr(hit))
+			}
+			SoloLaserExtend(job, next, done)
+		}
+		if (::SoloShotEngine == false) { add(SoloTrace(from, to, Solo.bot).pos); return }
+		local req = { kind = "laser", cb = null, done = false }
+		req.cb = function(ok, hit) : (req, from, to, add) {
+			if (req.done) return
+			req.done = true
+			add(ok ? hit : SoloTrace(from, to, Solo.bot).pos)
+		}
+		::SoloShotReq = req
+		SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.bot.entindex(), from.x, from.y, from.z,
+			to.x, to.y, to.z, SOLO_LASER_MASK))
+		SoloLater(0.6, function() : (req) {
+			if (req.done) return
+			if (::SoloShotReq == req) ::SoloShotReq = null
+			req.cb(false, null)
+		})
+		return
+	}
+	done()
+}
+
 ::SoloLaserSampleDone <- function(request) {
 	local job = SoloUse.laser
 	if (job == null || job.request != request) return
+	if ("extending" in job && job.extending) return   // (the probe's fallback timer, while the beam is still followed)
+	if (!("extended" in job) || job.extended != request) {
+		job.extended <- request
+		job.extending <- true
+		SoloLaserExtend(job, 0, function() : (job, request) {
+			job.extending = false
+			if (SoloUse.laser == job && job.request == request) SoloLaserSampleDone(request)
+		})
+		return
+	}
 	job.request = 0
 	local cube = job.cube
-	if (SoloUse.held != cube || !SoloHolding(cube)) { SoloUse.laser = null; return }
+	if (SoloUse.held != cube || !SoloHolding(cube)) { SoloLog("laser aim: the bot no longer holds " + cube); SoloUse.laser = null; return }
 	local c = cube.GetCenter(), best = null, nearest = 128.0
 	local reflected = false
 	foreach (beam in job.beams) {
 		if (beam.reflector == job.index) {
 			reflected = true
-			if ((SoloLaserClosest(beam, job.target) - job.target).Length() < 20.0) {
+			if ((SoloLaserClosest(beam, job.target) - job.target).Length() < job.slack) {
 				::SoloLaserBends++   // (map hints: mapfix/mp_coop_fan.nut)
 				SoloLaserFinish("봇: 레이저를 그쪽으로 굴절")
 				return
@@ -438,7 +509,12 @@ Solo.tickFns.append(SoloLeverHintTick)
 		nearest = d
 	}
 	if (job.point == null) {
-		if (best == null) { SoloUse.laser = null; SoloLookAt(job.sig, job.target); return }
+		if (best == null) {
+			local parts = ""
+			foreach (b in job.beams) parts += " [" + SoloVecStr(b.start) + " -> " + SoloVecStr(b.start + b.delta) + " r" + b.reflector + "]"
+			SoloLog("laser aim: no beam within 128u of the cube " + SoloVecStr(c) + " - just look; beams:" + parts)
+			SoloUse.laser = null; SoloLookAt(job.sig, job.target); return
+		}
 		if (!SoloSettled() || !SoloOnGround(Solo.bot)) { SoloLaserFinish("봇: 착지한 뒤에 레이저 조준 가능"); return }
 		SoloBotStop()
 		SoloUse.laser = job

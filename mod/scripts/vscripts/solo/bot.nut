@@ -131,6 +131,10 @@
 		r.cb(ok && SoloShotEngineClear(frac, Vector(x, y, z), r.aimAt, contents, flags))
 		return
 	}
+	if ("kind" in r && r.kind == "laser") {   // a laser beam's part out of a portal (use.nut SoloLaserExtend)
+		r.cb(ok != 0, Vector(x, y, z))
+		return
+	}
 	if ("kind" in r && r.kind == "floor") {   // a move ping's nearest floor on the ray (radial.nut)
 		SoloPingBodyFloorDone(r, ok, frac, Vector(x, y, z), nz, contents, surface)
 		return
