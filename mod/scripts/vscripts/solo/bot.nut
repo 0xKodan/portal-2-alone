@@ -391,7 +391,8 @@
 	local best = null, bestD = 160.0
 	foreach (door, open in SoloDoors) {
 		if (open || !door.IsValid() || door.GetName() in SoloProximityDoors) continue
-		local c = door.GetCenter()
+		// (test_chamber_door.mdl's GetCenter is 41u off to one side: the middle of its doorway is origin + 69u up)
+		local c = door.GetClassname() == "prop_dynamic" ? door.GetOrigin() + door.GetUpVector() * 69.0 : door.GetCenter()
 		local d = SoloFlat(c - from).Length()
 		if (d > bestD || fabs(c.z - from.z) > 200) continue
 		if ((goal - c).Length() >= (goal - from).Length()) continue   // not on the way to the goal
@@ -1021,9 +1022,78 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	SoloBotMoveDone(true, ""); return true
 }
 
+// Repulsion gel keeps bouncing a body forever. Holding duck when it lands stops it (like a player holding Ctrl):
+//  - an idle bot thrown up again right after falling (an engine bounce: no jump of ours, no catapult)
+//  - a move coming down a ledge (drop / leap) onto gel: crouched on the way down when the landing is painted (asked
+//    when the waypoint starts, SoloBotGelLandCheck), or at once if it bounces anyway - otherwise the gel kept throwing
+//    it back up, it never "landed" and the move gave up ("봇이 뛰어내리지 못함")
+//  - a gel jump whose landing shelf is painted too: the same, "파란 젤 점프 실패"
+// Crouched until it has been standing still for a moment, then up again. (Not before a gel jump's take-off, nor on wall
+// jumps and gel descents - those ride the bounces on purpose.)
+::SoloBotGelDuck <- { on = false, prevVz = 0.0, restT = 0.0, t0 = 0.0, inMove = false }
+::SOLO_GEL_DUCK_FALLS <- { drop = true, leap = true, leapjump = true }
+::SoloBotGelDuckStart <- function(t, why) {
+	local s = SoloBotGelDuck
+	if (s.on) return
+	s.on = true; s.restT = 0.0; s.t0 = t; s.inMove = SoloBot.move != null
+	SoloBotCmd("+duck")
+	SoloLog("gel: " + why + " at " + SoloVecStr(Solo.bot.GetOrigin()) + ", duck to stop the bounce")
+}
+::SoloBotGelDuckWp <- function() {
+	local m = SoloBot.move
+	if (m == null || !("path" in m) || m.k >= m.path.len()) return null
+	return m.path[m.k]
+}
+// may the bot crouch (or stay crouched) on this waypoint? a gel jump only once it is in the air
+::SoloBotGelDuckOk <- function(wp) {
+	if (wp.type in SOLO_GEL_DUCK_FALLS || wp.type == "walk") return true
+	local m = SoloBot.move
+	return wp.type == "gel" && ("gelMove" in m) && m.gelMove.k == m.k && m.gelMove.launched != null
+}
+::SoloBotGelDuckTick <- function(t) {
+	local s = SoloBotGelDuck, bot = Solo.bot, vz = bot.GetVelocity().z, prev = s.prevVz
+	s.prevVz = vz
+	SoloBotGelLandCheck(t, vz)
+	if (s.on) {
+		if (t - s.t0 > 4.0) { s.on = false; SoloBotCmd("-duck"); SoloLog("gel: still not at rest after 4 s, stop waiting"); return }
+		// a new move given while crouched idle, or the move it ducked for moved on to a gel move: stand up for it
+		local wp = SoloBotGelDuckWp()
+		if ((!s.inMove && SoloBot.move != null) || bot.GetMoveParent() != null ||
+			(wp != null && !SoloBotGelDuckOk(wp))) {
+			s.on = false
+			SoloBotCmd("-duck")
+			return
+		}
+		if (fabs(vz) < 2.0 && SoloOnGround(bot)) {
+			if (s.restT == 0.0) s.restT = t
+			else if (t - s.restT > (s.inMove ? 0.3 : 0.5)) { s.on = false; SoloBotCmd("-duck"); SoloLog("gel: bot came to rest, stand up") }
+		} else s.restT = 0.0
+		return
+	}
+	if (::SoloBotFlung != 0.0 || bot.GetMoveParent() != null) return
+	if (!(prev < -100.0 && vz > 300.0) || SoloFunnelInside(bot) != null) return
+	if (SoloBot.move == null) SoloBotGelDuckStart(t, format("idle bot bounced (vz %.0f -> %.0f)", prev, vz))
+	else {
+		local wp = SoloBotGelDuckWp()
+		if (wp != null && SoloBotGelDuckOk(wp))
+			SoloBotGelDuckStart(t, format("bounced coming down to a %s waypoint (vz %.0f -> %.0f)", wp.type, prev, vz))
+	}
+}
+// drop / leap, or a gel jump once in the air: ask once whether the landing is painted with repulsion gel
+// (SoloGelLandingProbe); crouch coming down onto it
+::SoloBotGelLandCheck <- function(t, vz) {
+	if (SoloBotGelDuck.on) return
+	local m = SoloBot.move, wp = SoloBotGelDuckWp()
+	if (wp == null || !(wp.type in SOLO_GEL_DUCK_FALLS || wp.type == "gel") || !SoloBotGelDuckOk(wp)) return
+	local check = SoloGelLandingProbe(m, t, wp.pos)
+	if (vz < -50 && check.paint != null && (check.paint & 1) != 0)
+		SoloBotGelDuckStart(t, "the " + wp.type + " landing " + SoloVecStr(wp.pos) + " has repulsion gel")
+}
+
 ::SoloBotTick <- function(t) {
 	if (!Solo.ready) return
 	if (!::SoloCatapultsHooked) SoloHookCatapults()
+	SoloBotGelDuckTick(t)
 	if (SoloBot.move == null) SoloBotRideFling(t, null)
 	if (SoloBot.pending != null && ::SoloBotFlung == 0.0 && SoloSettled()) {
 		local p = SoloBot.pending

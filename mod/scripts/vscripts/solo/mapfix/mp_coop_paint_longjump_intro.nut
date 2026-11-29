@@ -148,3 +148,43 @@
 	}
 }
 Solo.tickFns.append(SoloLjGuardTick)
+
+// The pit before the second room: a corridor along x between two walls (y -1760 and -1376, 384 apart, both down to
+// the pit floor) from the end of the floor (x -1528, z 384) to a grating (x -2488..-2312, z 352), 776u away. Painted
+// with repulsion gel the walls carry a body across: run at one of them at an angle near the edge and jump, and the
+// bounces zigzag it over to the grating with no input at all.
+::SOLO_LJ_WJ_ANGLE <- 45.0     // between the run and the corridor (degrees)
+::SOLO_LJ_WJ_EDGE <- -1512.0   // the launch, at the floor's end (x -1528)
+::SOLO_LJ_WJ_OFF <- 56.0       // the launch's distance from the wall it runs at: the first bounce comes at once
+::SOLO_LJ_WJ_XS <- [-1580.0, -1900.0, -2220.0]
+::SOLO_LJ_WJ_ZS <- [410.0, 480.0]
+::SoloMapWallJump = function(goal) {
+	if (goal.x > -2300 || goal.x < -2900 || goal.y < -1900 || goal.y > -1370 || goal.z < 330 || goal.z > 420) return null
+	local land = SoloFindFloor(-2400, -1568, 368, 336)
+	if (land == null) return null
+	// wall gel probes, four bits per x and height: bounce paint on the south wall, then on the north wall
+	local samples = []
+	foreach (x in SOLO_LJ_WJ_XS) foreach (z in SOLO_LJ_WJ_ZS) {
+		samples.append({ pos = Vector(x, -1760, z), direction = 2 })
+		samples.append({ pos = Vector(x, -1376, z), direction = -2 })
+	}
+	return { land = land, samples = samples, fallZ = 300.0,
+		pick = function(paint) {
+			// both walls painted somewhere along, and the one jumped at right by the edge
+			local south = 0, north = 0
+			for (local i = 0; i < 6; i++) { south = south | ((paint >> (i * 4)) & 1); north = north | ((paint >> (i * 4 + 2)) & 1) }
+			if (south == 0 || north == 0) return null
+			local a = SOLO_LJ_WJ_ANGLE * PI / 180.0
+			foreach (w in [[0, -1760.0, -1.0], [2, -1376.0, 1.0]]) {
+				if ((paint & (0x11 << w[0])) == 0) continue
+				local launch = SoloFindFloor(SOLO_LJ_WJ_EDGE, w[1] - w[2] * SOLO_LJ_WJ_OFF, 400, 368)
+				if (launch != null) return { launch = launch, run = Vector(-cos(a), w[2] * sin(a), 0) }
+			}
+			return null
+		},
+		broken = function() { return null },
+		landed = function(o, v) {
+			return o.x > -2496 && o.x < -2304 && fabs(o.z - this.land.z) < 8 && fabs(v.z) < 8 && SoloOnGround(Solo.bot)
+		}
+	}
+}

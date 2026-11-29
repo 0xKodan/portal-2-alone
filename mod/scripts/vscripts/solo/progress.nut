@@ -28,15 +28,20 @@
 	nextTry = 0.0
 	waiters = []       // functions to run once loaded (or failed)
 	wrapped = false
+	hubSeen = 0        // hub reveals already watched: GLaDOS spoken flags word 2 (bit c-1 = course c), plus SOLO_HUB_SEEN_TUBES
 }
 
-// keep the engine's own functions (only once: the root table can outlive a map load)
-if (!("SoloNative" in getroottable())) {
-	::SoloNative <- {}
-	foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "IsPlayerBranchComplete",
-		"GetHighestActiveBranch", "MarkMapComplete"]) {
-		if (n in getroottable()) SoloNative[n] <- getroottable()[n]
-	}
+// Splitscreen does not keep the hub's "already seen" flags between visits, so every hub load replayed the long
+// reveal of the newest course. The mod stores them in its own progress file instead.
+::SOLO_HUB_FLAGS_WORD <- 2
+::SOLO_HUB_SEEN_TUBES <- 1 << 16
+
+// keep the engine's own functions (only once each: the root table can outlive a map load)
+if (!("SoloNative" in getroottable())) ::SoloNative <- {}
+foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "IsPlayerBranchComplete",
+	"GetHighestActiveBranch", "MarkMapComplete", "GetGladosSpokenFlags", "AddGladosSpokenFlags",
+	"GetHaveSeenDLCTubesReveal", "SetHaveSeenDLCTubesReveal"]) {
+	if (!(n in SoloNative) && (n in getroottable())) SoloNative[n] <- getroottable()[n]
 }
 
 ::SoloProgressUsable <- function() { return SoloProgress.active && SoloProgress.loaded }
@@ -68,11 +73,13 @@ if (!("SoloNative" in getroottable())) {
 	return -1
 }
 
-// file: the six course masks, then the six medal words (older files have only the masks: no medals)
+// file: the six course masks, the six medal words, then the hub's seen flags
+// (older files have only the masks: no medals; or no seen flags: see SoloProgressLoaded)
 ::SoloProgressString <- function() {
 	local s = ""
 	foreach (i, m in SoloProgress.masks) s += (i ? " " : "") + m
 	foreach (m in SoloProgress.medals) s += " " + m
+	s += " " + SoloProgress.hubSeen
 	return s
 }
 ::SoloProgressSave <- function() {
@@ -101,6 +108,7 @@ if (!("SoloNative" in getroottable())) {
 		// finishing calibration starts a fresh run, like a new single-player game: every course (and with it every
 		// gesture but the wave, solo/gesture.nut) is locked again
 		for (local i = 0; i < SoloProgress.masks.len(); i++) { SoloProgress.masks[i] = 0; SoloProgress.medals[i] = 0 }
+		SoloProgress.hubSeen = 0   // a new run shows each course reveal once again
 		SoloProgressSave()
 		SoloLog("calibration finished: course progress reset")
 	} else if (SoloProgressUsable()) {
@@ -114,12 +122,45 @@ if (!("SoloNative" in getroottable())) {
 	return SoloNative.MarkMapComplete(map)
 }
 
+// hub reveal flags (debug_scripts/mp_coop_lobby.nut OpenHUBAreas): word 2 picks the slow course reveal or the quick one
+::GetGladosSpokenFlags <- function(word) {
+	if (SoloProgressUsable() && word == SOLO_HUB_FLAGS_WORD) return SoloProgress.hubSeen & (SOLO_HUB_SEEN_TUBES - 1)
+	return SoloNative.GetGladosSpokenFlags(word)
+}
+::AddGladosSpokenFlags <- function(word, flags) {
+	if (SoloProgressUsable() && word == SOLO_HUB_FLAGS_WORD) {
+		local seen = SoloProgress.hubSeen | (flags & (SOLO_HUB_SEEN_TUBES - 1))
+		if (seen != SoloProgress.hubSeen) { SoloProgress.hubSeen = seen; SoloProgressSave() }
+	}
+	return SoloNative.AddGladosSpokenFlags(word, flags)
+}
+::GetHaveSeenDLCTubesReveal <- function() {
+	if (SoloProgressUsable()) return (SoloProgress.hubSeen & SOLO_HUB_SEEN_TUBES) != 0
+	return SoloNative.GetHaveSeenDLCTubesReveal()
+}
+::SetHaveSeenDLCTubesReveal <- function() {
+	if (SoloProgressUsable() && (SoloProgress.hubSeen & SOLO_HUB_SEEN_TUBES) == 0) {
+		SoloProgress.hubSeen = SoloProgress.hubSeen | SOLO_HUB_SEEN_TUBES
+		SoloProgressSave()
+	}
+	return SoloNative.SetHaveSeenDLCTubesReveal()
+}
+
 // plugin answer: "m0 m1 m2 m3 m4 m5" (missing file -> "")
 ::SoloProgressLoaded <- function(s) {
 	local tok = split(s, " ")
 	for (local i = 0; i < SoloProgress.masks.len(); i++) SoloProgress.masks[i] = i < tok.len() ? tok[i].tointeger() : 0
 	local n = SoloProgress.masks.len()
 	for (local i = 0; i < SoloProgress.medals.len(); i++) SoloProgress.medals[i] = n + i < tok.len() ? tok[n + i].tointeger() : 0
+	local seenAt = n + SoloProgress.medals.len()
+	if (seenAt < tok.len()) SoloProgress.hubSeen = tok[seenAt].tointeger()
+	else if (strip(s) != "") {
+		// a file from before the seen flags: that run has already been through the reveals up to its newest course
+		local h = SoloHighestBranch()
+		SoloProgress.hubSeen = ((1 << (h < 5 ? h : 5)) - 1) | SOLO_HUB_SEEN_TUBES
+		SoloLog("progress: no hub seen flags in the file - assuming reveals up to course " + (h < 5 ? h : 5) + " were seen")
+		SoloProgressSave()
+	} else SoloProgress.hubSeen = 0
 	local first = !SoloProgress.loaded
 	SoloProgress.loaded = true
 	SoloLog("progress loaded: [" + SoloProgressString() + "] highest branch " + SoloHighestBranch())
