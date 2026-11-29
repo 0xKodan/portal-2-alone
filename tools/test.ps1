@@ -3,8 +3,15 @@ param(
     [Parameter(Mandatory)][string]$Name,         # tests/<Name>.nut
     [string]$Map = 'mp_coop_doors',
     [int]$TimeoutSec = 240,
-    [string[]]$Extra = @()     # extra launch arguments (e.g. '+ss_pipsplit','1')
+    [string[]]$Extra = @(),    # extra launch arguments (e.g. '+ss_pipsplit','1')
+    # host_timescale for the run. Ticks keep their 1/60 s length (same physics per tick), only more of them run per
+    # real second. Use 1 for tests that measure wall-clock time (solo_perf_*) or drive real input.
+    [double]$TimeScale = 2
 )
+if ($TimeScale -le 0) { throw 'TimeScale must be > 0' }
+$ts = $TimeScale.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+# TimeoutSec is written in game seconds; map loading is not sped up, so keep a fixed margin for it
+$realTimeout = if ($TimeScale -gt 1) { [int][Math]::Ceiling($TimeoutSec / $TimeScale) + 20 } else { $TimeoutSec }
 . "$PSScriptRoot\common.ps1"
 
 if (Get-Process portal2 -ErrorAction SilentlyContinue) { throw 'Portal 2 is already running - close it first.' }
@@ -24,7 +31,7 @@ $shotDir = Join-Path $GameDir 'portal2\screenshots'
 $t0 = Get-Date
 
 # Scripted tests drive the game through console commands, so skip gameplay mouse capture.
-& "$PSScriptRoot\launch.ps1" -Map $Map -Windowed -Minimized -Wait -TimeoutSec $TimeoutSec -Extra (@('-nomouse', '+ss_force_primary_fullscreen', '0') + $Extra)
+& "$PSScriptRoot\launch.ps1" -Map $Map -Windowed -Minimized -Wait -TimeoutSec $realTimeout -Extra (@('-nomouse', '+ss_force_primary_fullscreen', '0', '+host_timescale', $ts) + $Extra)
 
 if ($null -ne $progressBak) { Set-Content -NoNewline -Encoding ascii $progress $progressBak }
 elseif (Test-Path $progress) { Remove-Item $progress }
@@ -54,4 +61,4 @@ $lines = if ($all.Count -gt 0) { $all | Where-Object { $_ -match '\[SOLO' -or $_
 $lines
 $pass = ($lines | Where-Object { $_ -match '\[SOLO-TEST\] PASS' }).Count
 $fail = ($lines | Where-Object { $_ -match '\[SOLO-TEST\] FAIL' }).Count
-"==== $Name : PASS=$pass FAIL=$fail  (artifacts: $outDir)"
+"==== $Name : PASS=$pass FAIL=$fail  x$ts in $([int]((Get-Date) - $t0).TotalSeconds)s  (artifacts: $outDir)"

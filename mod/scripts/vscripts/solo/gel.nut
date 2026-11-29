@@ -4,6 +4,7 @@
 ::SoloGelBatchId <- 0
 ::SoloMapGelDescent <- null
 ::SoloMapWallJump <- null
+::SoloMapLongjumps <- null   // map fix: long jump runway lanes searched first (longjump.nut)
 
 ::SoloGelAvailable <- function() {
 	return GetMapName().find("mp_coop_paint_") == 0 ||
@@ -23,6 +24,7 @@
 			if (s.funnels.len() > 0) s.gel.descent <- route
 		}
 	}
+	SoloLongjumpSeedInit(s)
 }
 
 ::SoloGelSearchReady <- function(s, t) {
@@ -34,6 +36,7 @@
 		delete s.gel
 		return true
 	}
+	if (!SoloLongjumpSeedReady(s, g, t)) return false
 	if ("wallJump" in g && g.wallJump != null && !("paint" in g.wallJump)) {
 		SoloGelSend(g, t, g.wallJump.samples)
 		return false
@@ -119,7 +122,9 @@
 	local s = SoloPath.search
 	if (s == null || !("gel" in s) || id != s.gel.id || s.gel.pending.len() == 0) return
 	local g = s.gel
-	if ("direction" in g.pending[0]) g.wallJump.paint <- mask
+	if (SoloLongjumpSeedProbeDone(g, mask)) {}
+	else if (SoloPropFlingSearchProbeDone(g, mask)) {}
+	else if ("direction" in g.pending[0]) g.wallJump.paint <- mask
 	else if ("descent" in g && g.descent != null) g.descentPaint <- mask
 	else if (g.runway != null) g.runway.paint <- mask
 	else foreach (i, n in g.pending) {
@@ -365,14 +370,18 @@
 ::SoloGelExpandNext <- function(s, t) {
 	if (!("gel" in s)) return false
 	local g = s.gel
+	if (SoloLongjumpSeedStep(s)) return true
 	if (g.runway != null) {
 		local runway = g.runway
 		g.runway = null
 		SoloPropulsionLandings(s, runway)
 		return true
 	}
+	if (SoloPropFlingSearchStep(s)) return true
 	if (g.nodes.len() == 0) return false
 	local entry = g.nodes[0], dir = SOLO_DIRS[g.direction]
+	// a runway into a portal far ahead (fling.nut), once per node before its eight directions
+	if ((entry.paint & 2) != 0 && SoloPropFlingSearchNode(s, t, entry.node)) return true
 	if (++g.direction >= SOLO_DIRS.len()) { g.direction = 0; g.nodes.remove(0) }
 	if ((entry.paint & 1) != 0) {
 		SoloBounceLandings(s, entry.node, dir)
