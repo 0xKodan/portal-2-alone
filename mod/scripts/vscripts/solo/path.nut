@@ -126,10 +126,24 @@
 ::SoloProximityDoors <- {}     // map-specific door names that open as the bot approaches
 ::SOLO_DOOR_CLASSES <- ["prop_testchamber_door", "func_door", "func_door_rotating", "prop_door_rotating"]
 
+// door-class entities that are not doors, per map. mp_coop_paint_conversion: "stair_ramp_door" is the func_door
+// collision ramp under the exit stairs (the counterpart of mp_coop_tbeam_laser_1's move_stairs func_movelinear). It
+// "closes" when the stairs rise, so its whole box became a shut-door obstacle over the stairs and the bot could not
+// climb them.
+::SOLO_DOOR_SKIP <- {
+	mp_coop_paint_conversion = ["stair_ramp_door"]
+}
 ::SoloDoorsScan <- function() {
+	local map = GetMapName(), skip = map in SOLO_DOOR_SKIP ? SOLO_DOOR_SKIP[map] : []
 	foreach (cls in SOLO_DOOR_CLASSES) {
 		local e = null
 		while ((e = Entities.FindByClassname(e, cls)) != null) {
+			local n = e.GetName(), left = false
+			foreach (s in skip) if (n == s) left = true
+			if (left) {
+				if (e in SoloDoors) delete SoloDoors[e]   // (scanned before the skip existed: a script reload)
+				continue
+			}
 			if (e in SoloDoors) continue
 			SoloDoors[e] <- false     // doors start closed in test chambers
 			foreach (o in ["OnOpen", "OnFullyOpen"])
