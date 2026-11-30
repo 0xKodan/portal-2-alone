@@ -871,6 +871,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (("plate" in wp) && v.z > 150 && !m.jumped) {
 		if (::SoloBotFlung == 0.0) {
 			::SoloBotFlung = t; ::SoloBotThrowT = t; ::SoloBotGroundT = 0.0
+			SoloBotThrowStart(o)
 			SoloLog("bot thrown by a faith plate at " + SoloVecStr(o) + " v " + SoloVecStr(v) + " (before the catapult output)")
 		}
 		m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t
@@ -1028,7 +1029,55 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 ::SoloOnCatapulted <- function(who) {
 	if (who != Solo.bot) return
 	::SoloBotFlung = Time(); ::SoloBotThrowT = Time(); ::SoloBotGroundT = 0.0
+	SoloBotThrowStart(Solo.bot.GetOrigin())
 	SoloLog("bot thrown by a catapult at " + SoloVecStr(Solo.bot.GetOrigin()))
+}
+// The current throw: where it started, and whether it goes straight up (decided once a moment after the throw)
+::SoloBotThrow <- { org = null, vertical = null, steerTo = null }
+::SoloBotThrowStart <- function(o) {
+	// thrown again from the same spot while already steering off it: keep the spot to steer to
+	local same = SoloBotThrow.org != null && SoloFlat(o - SoloBotThrow.org).Length() < 24
+	SoloBotThrow.org = o; SoloBotThrow.vertical = null
+	if (!same) SoloBotThrow.steerTo = null
+}
+// Thrown straight up by a faith plate (mp_coop_bridge_catch): the arc comes back down onto the same plate, which
+// throws it up again - it never "lands", so a move given meanwhile ("착지하면 이동") waited forever and the bot bounced
+// on and on. With a move waiting, steer sideways in the air like a player would, onto the floor just off the plate on
+// the goal's side (or the goal itself when that is that close); the waiting move starts from there once it lands.
+// Only for a vertical throw: an arc aimed somewhere is ridden untouched (steering bent it off its landing).
+::SOLO_PLATE_STEP_OFF <- 112.0
+::SoloBotSteerOffThrow <- function(t, dest) {
+	local s = SoloBotThrow, o0 = s.org
+	if (o0 == null || SoloFunnelInside(Solo.bot) != null) return
+	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity()
+	if (s.vertical == null) {
+		if (t - ::SoloBotThrowT < 0.1) return
+		s.vertical = SoloFlat(v).Length() < 60.0 && SoloFlat(o - o0).Length() < 32.0
+		if (!s.vertical) return
+	}
+	if (!s.vertical) return
+	if (s.steerTo == null) {
+		local d = SoloFlat(dest - o0), dist = d.Length()
+		if (dist < 48.0) { s.vertical = false; return }   // the goal is the plate itself: ride on
+		local dir = SoloNorm(d)
+		foreach (r in [SOLO_PLATE_STEP_OFF, 96.0, 136.0, 80.0]) {
+			if (dist <= r) { s.steerTo = Vector(dest.x, dest.y, dest.z); break }
+			local p = o0 + dir * r, f = SoloFindFloor(p.x, p.y, o0.z + 32, o0.z - 48)
+			if (f != null) { s.steerTo = f; break }
+		}
+		if (s.steerTo == null) {
+			s.vertical = false
+			SoloLog("vertical throw: no floor beside the plate at " + SoloVecStr(o0) + " toward " + SoloVecStr(dest) + " - riding on")
+			return
+		}
+		SoloLog("vertical throw at " + SoloVecStr(o0) + " with a move waiting: steering off the plate to " + SoloVecStr(s.steerTo))
+		SoloHud("봇: 발사대에서 비켜 내려옴", 1.2)
+	}
+	local d = SoloFlat(s.steerTo - o), dist = d.Length()
+	local want = dist < 4.0 ? Vector(0, 0, 0) : SoloNorm(d) * (dist * 2.0 < SOLO_WALK_SPEED ? dist * 2.0 : SOLO_WALK_SPEED)
+	local h = SoloFlat(v), dv = want - h, maxStep = 8.0
+	if (dv.Length() > maxStep) dv = SoloNorm(dv) * maxStep
+	bot.SetVelocity(Vector(v.x + dv.x, v.y + dv.y, v.z))
 }
 ::SoloHookCatapults <- function() {
 	::SoloCatapultsHooked = true
@@ -1051,7 +1100,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local bot = Solo.bot, o = bot.GetOrigin()
 	// landed = on the ground AND slow, for a moment: a fling passing just over a ledge (fling_crushers' plates are
 	// re-aimed in mid-air by a second catapult right above a platform) looked "on the ground" for a tick
-	local down = SoloOnGround(bot) && SoloFlat(bot.GetVelocity()).Length() < SOLO_WALK_SPEED * 1.5 && bot.GetVelocity().z > -100
+	// (not rising or falling either: at the top of a high vertical throw the body hangs slow for a moment, and passing
+	// a surface there made SoloOnGround say "standing" - mp_coop_bridge_catch planned a move from 680u up in the air)
+	local down = SoloOnGround(bot) && SoloFlat(bot.GetVelocity()).Length() < SOLO_WALK_SPEED * 1.5 && fabs(bot.GetVelocity().z) < 60.0
 	if (!down) ::SoloBotGroundT = 0.0
 	else if (::SoloBotGroundT == 0.0) ::SoloBotGroundT = t
 	if (t - throwT < 0.5 || !down || t - ::SoloBotGroundT < 0.2) {
@@ -1060,6 +1111,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 	// landed
 	::SoloBotFlung = 0.0
+	SoloBotThrow.steerTo = null
 	if (m == null) return false
 	local wp = m.path[m.k < m.path.len() ? m.k : m.path.len() - 1]
 	if (wp.type == "portal_flight") {
@@ -1157,6 +1209,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (!::SoloCatapultsHooked) SoloHookCatapults()
 	SoloBotGelDuckTick(t)
 	if (SoloBot.move == null) SoloBotRideFling(t, null)
+	if (SoloBot.pending != null && ::SoloBotFlung != 0.0) SoloBotSteerOffThrow(t, SoloBot.pending.dest)
 	if (SoloBot.pending != null && ::SoloBotFlung == 0.0 && SoloSettled()) {
 		local p = SoloBot.pending
 		SoloBot.pending = null
