@@ -235,6 +235,7 @@ Solo.tickFns.append(SoloExitLiftTick)
 
 ::SoloMapPingFloor <- null
 ::SoloBotCommandMovePing <- function(ping, raw) {
+	::SoloFireWalkPing <- null   // (a move order: no shot's walk to drop later)
 	local dest = SoloPingFloorPoint(ping)
 	local floor = SoloMapPingFloor != null ? SoloMapPingFloor(ping, dest) : null
 	if (floor != null) {
