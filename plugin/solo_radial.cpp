@@ -1833,6 +1833,13 @@ static const float kTicksPerSec = 60.0f;   // Portal 2 tick interval 1/60 s
 static unsigned g_serverTicks = 0;
 static unsigned g_botInputUntil = 0;
 static int g_botInputHits = 0;
+// solo_botdrive extras: buttons OR-ed into the usercmd (IN_JUMP 2, IN_DUCK 4 - the movement code reads them from the
+// move data, so a jump goes through the engine's own CheckJumpButton), and the move's view angles (ucmd+0x0C pitch,
+// +0x10 yaw): the direction forward/side are taken in - inside a funnel only "look that way + forward" moves the body.
+static int g_botInputButtons = 0;
+static bool g_botInputAngOn = false;
+static bool g_botInputWorld = false;   // forward/side are a world-frame (x, y) wish (pitch arg 998)
+static float g_botInputPitch = 0.0f, g_botInputYaw = 0.0f;
 
 typedef void(__thiscall* SetupMoveFn)(void*, void*, char*, void*, char*);
 static void __fastcall HookSetupMove(void* self, void* /*edx*/, void* player, char* ucmd, void* helper, char* move) {
@@ -1840,12 +1847,24 @@ static void __fastcall HookSetupMove(void* self, void* /*edx*/, void* player, ch
         if ((int)(g_serverTicks - g_botInputUntil) > 0) g_botInputEnt = 0;
         else __try {
             const int IN_FORWARD = 1 << 3, IN_BACK = 1 << 4, IN_MOVELEFT = 1 << 9, IN_MOVERIGHT = 1 << 10;
-            *reinterpret_cast<float*>(ucmd + 0x18) = g_botInputFwd;
-            *reinterpret_cast<float*>(ucmd + 0x1C) = g_botInputSide;
+            float fwd = g_botInputFwd, side = g_botInputSide;
+            if (g_botInputWorld) {
+                // world-frame wish (x, y): split along this usercmd's own view yaw, so the head is left where it looks
+                float yaw = *reinterpret_cast<float*>(ucmd + 0x10) * 3.14159265f / 180.0f, c = cosf(yaw), s = sinf(yaw);
+                fwd = g_botInputFwd * c + g_botInputSide * s;
+                side = g_botInputFwd * s - g_botInputSide * c;
+            }
+            *reinterpret_cast<float*>(ucmd + 0x18) = fwd;
+            *reinterpret_cast<float*>(ucmd + 0x1C) = side;
             int& buttons = *reinterpret_cast<int*>(ucmd + 0x24);
             buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
-            if (g_botInputFwd > 0) buttons |= IN_FORWARD; else if (g_botInputFwd < 0) buttons |= IN_BACK;
-            if (g_botInputSide > 0) buttons |= IN_MOVERIGHT; else if (g_botInputSide < 0) buttons |= IN_MOVELEFT;
+            if (fwd > 0.5f) buttons |= IN_FORWARD; else if (fwd < -0.5f) buttons |= IN_BACK;
+            if (side > 0.5f) buttons |= IN_MOVERIGHT; else if (side < -0.5f) buttons |= IN_MOVELEFT;
+            buttons |= g_botInputButtons;
+            if (g_botInputAngOn) {
+                *reinterpret_cast<float*>(ucmd + 0x0C) = g_botInputPitch;
+                *reinterpret_cast<float*>(ucmd + 0x10) = g_botInputYaw;
+            }
             if (++g_botInputHits == 1) Log("bot input: first usercmd overridden");
         } __except (EXCEPTION_EXECUTE_HANDLER) { g_botInputEnt = 0; }
     }
@@ -2025,7 +2044,7 @@ public:
         if (_stricmp(args.argv[0], "solo_botinput") == 0 && args.argc >= 5) {
             int ent = atoi(args.argv[1]);
             float fwd = (float)atof(args.argv[2]), side = (float)atof(args.argv[3]), secs = (float)atof(args.argv[4]);
-            g_botInputFwd = fwd; g_botInputSide = side;
+            g_botInputFwd = fwd; g_botInputSide = side; g_botInputButtons = 0; g_botInputAngOn = false; g_botInputWorld = false;
             g_botInputUntil = g_serverTicks + (unsigned)(secs * kTicksPerSec + 0.5f);
             g_botInputEnt = (fwd != 0 || side != 0) && secs > 0 && g_setupMoveCall ? ent : 0;
             if (g_botInputEnt) g_botInputHits = 0;
@@ -2033,6 +2052,28 @@ public:
             _snprintf_s(line, sizeof(line), _TRUNCATE, "bot input: ent %d forward %.0f side %.0f for %.1fs%s", ent, fwd, side, secs,
                 g_setupMoveCall ? "" : " (no hook!)");
             Log(line);
+            return PLUGIN_STOP;
+        }
+        // solo_botdrive <ent> <forward> <side> <buttons> <pitch> <yaw> <ticks>   - sent every script tick while driving:
+        // quiet (logs only when driving starts or stops). pitch 999 = leave the view angles alone; pitch 998 = forward/side
+        // are a world-frame (x, y) wish, split along the usercmd's own view yaw. 0 ticks / all 0 = off.
+        if (_stricmp(args.argv[0], "solo_botdrive") == 0 && args.argc >= 8) {
+            int ent = atoi(args.argv[1]);
+            float fwd = (float)atof(args.argv[2]), side = (float)atof(args.argv[3]);
+            int buttons = atoi(args.argv[4]) & (2 | 4);
+            float pitch = (float)atof(args.argv[5]), yaw = (float)atof(args.argv[6]);
+            int ticks = atoi(args.argv[7]);
+            bool on = ticks > 0 && (fwd != 0 || side != 0 || buttons != 0 || pitch < 900.0f) && g_setupMoveCall;
+            bool was = g_botInputEnt != 0;
+            g_botInputFwd = fwd; g_botInputSide = side; g_botInputButtons = buttons;
+            g_botInputAngOn = pitch < 900.0f; g_botInputPitch = pitch; g_botInputYaw = yaw;
+            g_botInputWorld = pitch > 997.5f && pitch < 998.5f;
+            g_botInputUntil = g_serverTicks + (unsigned)(ticks > 0 ? ticks : 0);
+            g_botInputEnt = on ? ent : 0;
+            if (on != was) {
+                if (on) g_botInputHits = 0;
+                Log(on ? (g_setupMoveCall ? "bot drive: on" : "bot drive: no hook!") : "bot drive: off");
+            }
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_laser_probe") == 0 && args.argc >= 2) {
