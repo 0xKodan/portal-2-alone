@@ -367,6 +367,9 @@ Solo.tickFns.append(SoloPropDoorPoll)
 // Wide version for path smoothing / direct moves: the merged straight segment must keep the body off corners
 ::SOLO_WIDE_HALF <- 21.0
 ::SoloWalkableWide <- function(a, b) { return SoloWalkableW(a, b, SOLO_WIDE_HALF) }
+// Path smoothing keeps a wider margin still: a merged segment ran 19-21u off a railing / wall and the turns at its
+// ends clipped the corner (body half-width 16; mp_coop_bridge_catch)
+::SOLO_SMOOTH_HALF <- 26.0
 ::SoloWalkableW <- function(a, b, half) {
 	local d = SoloFlat(b - a), len = d.Length()
 	if (!SoloClearBetweenW(a, b, 0, half)) return false
@@ -655,7 +658,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			for (local q = m.i + 1; q <= m.k; q++) if (path[q].type != "walk") { ok = false; break }
 			if (ok) {
 				if (checks-- <= 0) return false
-				ok = SoloWalkableWide(path[m.i].pos, path[m.k].pos)
+				ok = SoloWalkableW(path[m.i].pos, path[m.k].pos, SOLO_SMOOTH_HALF)
 			}
 			if (ok) { m.j = m.k; m.k++; continue }
 		}
@@ -778,7 +781,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 
 // Extra cost for a cell hugging a wall or corner (body half-width 16 + margin): the search then keeps to the
 // middle of corridors and rounds corners wide instead of following the wall line the bot scrapes along.
-::SOLO_WALL_CLEAR <- 24.0
+::SOLO_WALL_CLEAR <- 32.0
 ::SoloWallCost <- function(s, key, pos) {
 	if (!("wc" in s)) s.wc <- {}
 	if (key in s.wc) return s.wc[key]
@@ -913,7 +916,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		for (local k = i + 2; k < path.len() && k <= i + 12; k++) {
 			local ok = true
 			for (local m = i + 1; m <= k; m++) if (path[m].type != "walk") { ok = false; break }
-			if (!ok || !SoloWalkableWide(path[i].pos, path[k].pos)) break
+			if (!ok || !SoloWalkableW(path[i].pos, path[k].pos, SOLO_SMOOTH_HALF)) break
 			j = k
 		}
 		out.append(path[j])

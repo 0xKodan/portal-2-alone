@@ -846,7 +846,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (!last && dist < arrive && dist > 5.0 && m.path[m.k + 1].type == "walk") {
 		if (!("nearK" in m) || m.nearK != m.k) { m.nearK <- m.k; m.nearT <- t }
 		local nx = m.path[m.k + 1].pos
-		if (t - m.nearT < 0.6 && !SoloClearBetweenW(Vector(o.x, o.y, wp.pos.z), nx, 0, SOLO_HALF + 4)) arrive = 5.0
+		if (t - m.nearT < 0.6 && !SoloClearBetweenW(Vector(o.x, o.y, wp.pos.z), nx, 0, SOLO_HALF + 8)) arrive = 5.0
 	}
 	if (dist < arrive && fabs(wp.pos.z - o.z) < (precise ? 20 : 56)) {
 		m.k++; m.wpT0 = t; m.jumped = false
