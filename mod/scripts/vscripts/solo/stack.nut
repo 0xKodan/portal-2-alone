@@ -190,7 +190,7 @@
 
 // nothing of the bot's is in progress (a walk, a path search, a door wait, an armed press, a timed job)
 ::SoloStackBotIdle <- function() {
-	return SoloBot.move == null && SoloPath.search == null && SoloUse.wait == null && SoloUse.reach == null &&
+	return SoloBot.move == null && SoloPath.search == null && SoloUse.wait == null && SoloUse.reach == null && SoloUse.chase == null &&
 		SoloUse.later.len() == 0 && (!("panelWait" in SoloBot) || SoloBot.panelWait == null)
 }
 
