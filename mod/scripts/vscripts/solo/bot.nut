@@ -864,6 +864,56 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	bot.SetVelocity(Vector(want.x, want.y, v.z))
 }
 
+// The linked exit of `portal` when it faces straight up (a floor portal), else null
+::SoloBotUpExit <- function(portal) {
+	if (portal == null || !portal.IsValid() || !(portal in SoloPortal.info)) return null
+	local k = SoloPortal.info[portal], q = SoloPortalOfGroup(k.group, 1 - k.idx)
+	if (q == null || !q.IsValid() || q.GetForwardVector().z < 0.9) return null
+	return q
+}
+// Where to come down after popping out of up-facing exit q: the planned landing (the portal waypoint's point,
+// SoloUpPortalLandings) - or, for a waypoint aimed at the entry itself (SoloBotEnterPortal), the side nearest the goal
+::SoloBotHopTarget <- function(m, wp, q) {
+	local qo = q.GetOrigin()
+	if (SoloFlat(wp.pos - qo).Length() < 160 && fabs(wp.pos.z - qo.z) < SOLO_MAX_DROP) return wp.pos
+	local next = m.k + 1 < m.path.len() ? m.path[m.k + 1].pos : m.goal
+	local best = null, bestD = 0.0
+	foreach (f in SoloUpPortalLandings(q)) {
+		local d = (next - f).Length()
+		if (best == null || d < bestD) { best = f; bestD = d }
+	}
+	return best != null ? best : qo + q.GetLeftVector() * 56.0
+}
+// In the air over an up-facing exit: make sure the pop is high enough to clear the rim, set the sideways speed that
+// comes down on the landing, and go on along the path once standing there.
+::SoloBotHopTick <- function(t, m, o, v) {
+	local bot = Solo.bot, h = m.hop, to = h.to
+	m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t
+	local onGround = SoloOnGround(bot)
+	if (onGround && t - h.t0 > 0.15) {
+		delete m.hop
+		local off = SoloFlat(to - o).Length()
+		SoloLog(format("hop: landed at %s, %.0fu from the planned spot", SoloVecStr(o), off))
+		m.k++; m.jumped = false
+		if (m.k >= m.path.len()) { m.viaPortal <- true; SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
+		return
+	}
+	if (t - h.t0 > 3.0) { delete m.hop; SoloBotMoveDone(false, "봇: 바닥 포탈에서 빠져나오지 못함"); return }
+	local vz = v.z
+	// a slow walk-in comes out slow: give it a pop that clears the opening's rim
+	if (t - h.t0 < 0.1 && vz < 220.0) vz = 220.0
+	// time left until back down at the landing's height
+	local g = SOLO_GRAVITY, disc = vz * vz + 2.0 * g * (o.z - to.z)
+	local tl = disc > 0 ? (vz + sqrt(disc)) / g : 0.1
+	if (tl < 0.1) tl = 0.1
+	local d = SoloFlat(to - o), dist = d.Length()
+	local want = dist < 4.0 ? Vector(0, 0, 0) : SoloNorm(d) * (dist / tl)
+	// still coming up through the opening: sideways the rim around it is in the way
+	if (o.z < h.qz + 4.0) want = Vector(0, 0, 0)
+	if (want.Length() > 260.0) want = SoloNorm(want) * 260.0
+	bot.SetVelocity(Vector(want.x, want.y, vz))
+}
+
 // Coming down at sideways speed v with tl seconds left, aimed at landing point wp: is there floor at wp's height all
 // the way to where the body would really come down (and a bit beyond), with nothing in between? Then overshooting
 // wp is harmless.
@@ -909,6 +959,22 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			::SoloBotGroundT = 0.0
 			return
 		}
+		// popped up out of a floor portal: steer onto the floor beside it (SoloBotHopTick)
+		if ("hop" in m) {
+			// fell back in (and came out of the other one): the pop did not carry it clear
+			delete m.hop
+			SoloBotMoveDone(false, "봇: 바닥 포탈에서 빠져나오지 못함"); return
+		}
+		local hopExit = j < m.path.len() && m.path[j].type == "portal" ? SoloBotUpExit(m.path[j].portal) : null
+		if (hopExit != null) {
+			if ("portalInVel" in m) delete m.portalInVel
+			if ("speedRun" in m) delete m.speedRun
+			m.k = j
+			m.hop <- { t0 = t, qz = hopExit.GetOrigin().z, to = SoloBotHopTarget(m, m.path[j], hopExit) }
+			SoloLog("hop: out of up-facing " + hopExit + " v " + SoloVecStr(v) + " -> landing " + SoloVecStr(m.hop.to))
+			SoloBotHopTick(t, m, o, v)
+			return
+		}
 		// came out falling (a floor portal under a ceiling portal = an infinite fall): drop straight down - the
 		// walking speed it went in with would carry it a bit sideways on every pass until it fell out of the loop
 		local nv = v
@@ -928,6 +994,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		return
 	}
 
+	if ("hop" in m) { SoloBotHopTick(t, m, o, v); return }
 	// portal waypoint: aim through the portal (the teleport check above advances past it)
 	if (wp.type == "portal" || wp.type == "portal_flight") {
 		m.lastOrg = o
@@ -1015,6 +1082,15 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if (dir.Length() < 0.5) dir = SoloNorm(SoloFlat(wp.pos - o))
 		local aim = wp.pos + dir * 32
 		local want = SoloNorm(SoloFlat(aim - o)) * SOLO_WALK_SPEED
+		// at (or past) the aim point and still standing: the ledge reaches further than the floor trace saw - a static
+		// prop walkway the world trace does not hit (mp_coop_paint_crazy_box: the broken bts catwalk ran ~40u past the
+		// planned drop). Heading for the point itself then flipped the direction every tick around it (a twitch on the
+		// spot) until the stuck check gave up. Keep walking on along the drop direction, steering back onto its line.
+		local along = SoloDot(SoloFlat(aim - o), dir)
+		if (along < 16.0) {
+			local side = SoloFlat(aim - o) - dir * along
+			want = SoloNorm(dir * 64.0 + side) * SOLO_WALK_SPEED
+		}
 		// over the drop point but still standing (the box hangs on the ledge, e.g. after walking along its edge):
 		// step out toward the open side - the way with no floor and nothing in the way, closest to the planned one
 		if (wp.type == "drop" && SoloFlat(wp.pos - o).Length() < 14.0) {
@@ -1082,15 +1158,6 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local d = SoloFlat(wp.pos - o), dist = d.Length()
 	local precise = "arrive" in wp
 	local arrive = precise ? wp.arrive : (last ? SOLO_ARRIVE_DIST : 18.0)
-		// at (or past) the aim point and still standing: the ledge reaches further than the floor trace saw - a static
-		// prop walkway the world trace does not hit (mp_coop_paint_crazy_box: the broken bts catwalk ran ~40u past the
-		// planned drop). Heading for the point itself then flipped the direction every tick around it (a twitch on the
-		// spot) until the stuck check gave up. Keep walking on along the drop direction, steering back onto its line.
-		local along = SoloDot(SoloFlat(aim - o), dir)
-		if (along < 16.0) {
-			local side = SoloFlat(aim - o) - dir * along
-			want = SoloNorm(dir * 64.0 + side) * SOLO_WALK_SPEED
-		}
 	// turning at a corner waypoint: only cut it short when the line from here to the next waypoint is clear for the
 	// whole body; otherwise walk on to the waypoint itself (cutting early is what scraped the corner)
 	if (!last && dist < arrive && dist > 5.0 && m.path[m.k + 1].type == "walk") {
