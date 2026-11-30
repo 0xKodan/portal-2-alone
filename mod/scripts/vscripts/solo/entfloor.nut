@@ -25,6 +25,7 @@
 }
 
 ::SoloBrushFloorData <- {}
+::SoloWorldClips <- []   // world player-clip walls (tools/brushfloors.py): convex brushes in world space
 try { IncludeScript("solo/maps/" + GetMapName()) } catch (e) { printl("[SOLO] no brush floor data for " + GetMapName()) }
 printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 
@@ -200,6 +201,48 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 		minx = minx, maxx = maxx, miny = miny, maxy = maxy, minz = minz, maxz = maxz }
 }
 
+::SoloEntSolidIndex <- function(slist, sgrid, r) {
+	slist.append(r)
+	local x0 = floor((r.minx - 16) / SOLO_EF_CELL).tointeger(), x1 = floor((r.maxx + 16) / SOLO_EF_CELL).tointeger()
+	local y0 = floor((r.miny - 16) / SOLO_EF_CELL).tointeger(), y1 = floor((r.maxy + 16) / SOLO_EF_CELL).tointeger()
+	for (local ix = x0; ix <= x1; ix++) for (local iy = y0; iy <= y1; iy++) {
+		local key = ix + " " + iy
+		if (!(key in sgrid)) sgrid[key] <- []
+		sgrid[key].append(r)
+	}
+}
+
+// World player-clip walls as entity-solid records (one per brush, world space; built once). TraceLine passes through
+// them, so without these the bot plans along a railing's invisible clip and scrapes it (mp_coop_bridge_catch).
+::SoloWorldClipCache <- null
+::SoloWorldClipRecs <- function() {
+	if (SoloWorldClipCache != null) return SoloWorldClipCache
+	local out = [], o = Vector(0, 0, 0), f = Vector(1, 0, 0), l = Vector(0, 1, 0), u = Vector(0, 0, 1)
+	foreach (b in SoloWorldClips) {
+		local lo = [-99999.0, -99999.0, -99999.0], hi = [99999.0, 99999.0, 99999.0]
+		for (local i = 0; i + 3 < b.len(); i += 4) {
+			for (local axis = 0; axis < 3; axis++) {
+				if (b[i + (axis + 1) % 3] != 0 || b[i + (axis + 2) % 3] != 0) continue
+				if (b[i + axis] == 1) hi[axis] = b[i + 3]
+				if (b[i + axis] == -1) lo[axis] = -b[i + 3]
+			}
+		}
+		out.append({ ent = null, o = o, f = f, l = l, u = u, solids = [b], brushGrid = null,
+			minx = lo[0], maxx = hi[0], miny = lo[1], maxy = hi[1], minz = lo[2], maxz = hi[2] })
+	}
+	::SoloWorldClipCache = out
+	return out
+}
+
+// Any entity solid indexed within r of p (cheap pre-check before probing points around p)
+::SoloEntSolidNear <- function(p, r) {
+	if (SoloEntSolids.list.len() == 0) return false
+	local x0 = floor((p.x - r) / SOLO_EF_CELL).tointeger(), x1 = floor((p.x + r) / SOLO_EF_CELL).tointeger()
+	local y0 = floor((p.y - r) / SOLO_EF_CELL).tointeger(), y1 = floor((p.y + r) / SOLO_EF_CELL).tointeger()
+	for (local ix = x0; ix <= x1; ix++) for (local iy = y0; iy <= y1; iy++) if ((ix + " " + iy) in SoloEntSolids.grid) return true
+	return false
+}
+
 ::SoloInEntSolid <- function(p, inflate) {
 	local key = floor(p.x / SOLO_EF_CELL).tointeger() + " " + floor(p.y / SOLO_EF_CELL).tointeger()
 	if (!(key in SoloEntSolids.grid)) return false
@@ -267,22 +310,13 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 		local poly = SoloBrushFaces(e)
 		if (poly != null) {
 			foreach (fc in poly) SoloEntFloorAdd(faces, grid, fc)
-			if (SoloBrushFloorData[e.GetModelName()].wall) {
-				local r = SoloEntSolidRec(e)
-				slist.append(r)
-				local x0 = floor((r.minx - 16) / SOLO_EF_CELL).tointeger(), x1 = floor((r.maxx + 16) / SOLO_EF_CELL).tointeger()
-				local y0 = floor((r.miny - 16) / SOLO_EF_CELL).tointeger(), y1 = floor((r.maxy + 16) / SOLO_EF_CELL).tointeger()
-				for (local ix = x0; ix <= x1; ix++) for (local iy = y0; iy <= y1; iy++) {
-					local key = ix + " " + iy
-					if (!(key in sgrid)) sgrid[key] <- []
-					sgrid[key].append(r)
-				}
-			}
+			if (SoloBrushFloorData[e.GetModelName()].wall) SoloEntSolidIndex(slist, sgrid, SoloEntSolidRec(e))
 			continue
 		}
 		local fc = SoloEntTopFace(e)
 		if (fc != null) SoloEntFloorAdd(faces, grid, fc)
 	}
+	foreach (r in SoloWorldClipRecs()) SoloEntSolidIndex(slist, sgrid, r)
 	SoloEntFloor.faces = faces
 	SoloEntFloor.grid = grid
 	SoloEntSolids.list = slist

@@ -35,6 +35,7 @@ CLASSES = {"func_brush", "func_door", "func_door_rotating", "func_movelinear", "
 MIN_UP = 0.7     # |normal.z| for a walkable surface
 ROTATING = {"func_door_rotating", "func_rotating", "func_platrot", "func_rot_button"}   # keep all faces (see extract)
 EPS = 0.01
+WALL_CLIP_H = 40.0   # a world player clip this tall (flat top) is a wall, not something walked on
 
 
 def read_lump(src, idx):
@@ -182,6 +183,26 @@ def extract(src):
             if e.get("StartDisabled") != "1" and e.get("targetname").lower() not in toggled:
                 cleansers.append(e.get("model"))
     result["__cleansers"] = sorted(set(cleansers), key=lambda m: int(m[1:]))
+    # world player-clip walls: brushes of the world model that block only players (railings' invisible collision,
+    # mp_coop_bridge_catch). VScript's TraceLine does not hit them, so the bot planned along railings it could not
+    # pass. Only upright blocks count: flat-topped, at least WALL_CLIP_H tall - low or sloped clips are ramps and step
+    # fillers that are walked on.
+    clips = []
+    for bi in model_brushes(0):
+        firstside, numsides, contents = brushes[bi]
+        if not (contents & CONTENTS_PLAYERCLIP) or contents & (CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_GRATE):
+            continue
+        bplanes = [planes[sides[s][0]] for s in range(firstside, firstside + numsides)]
+        top = bot = None
+        sloped = False
+        for (nx, ny, nz, d) in bplanes:
+            if nz > 0.999: top = d if top is None else min(top, d)
+            elif nz < -0.999: bot = -d if bot is None else max(bot, -d)
+            elif nz > 0.05: sloped = True
+        if top is None or bot is None or sloped or top - bot < WALL_CLIP_H:
+            continue
+        clips.append(bplanes)
+    result["__clips"] = clips
     return result
 
 
@@ -197,6 +218,7 @@ def write_nut(mapname, data):
              "// wall: false when the map switches the brush on/off (state unknown) -> floor only",
              "::SoloBrushFloorData <- {"]
     cleansers = data.pop("__cleansers", [])
+    clips = data.pop("__clips", [])
     for model in sorted(data, key=lambda m: int(m[1:])):
         d = data[model]
         fl = []
@@ -212,6 +234,9 @@ def write_nut(mapname, data):
     lines.append("}")
     lines.append("// always-on fizzlers (trigger_portal_cleanser models)")
     lines.append("::SoloStaticCleansers <- [%s]" % ", ".join('"%s"' % m for m in cleansers))
+    lines.append("// world player-clip walls (convex brushes, world space): TraceLine does not see them")
+    lines.append("::SoloWorldClips <- [%s]" % ", ".join(
+        "[" + ", ".join("%.4f, %.4f, %.4f, %.2f" % pl for pl in bp) + "]" for bp in clips))
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     return path
@@ -226,9 +251,10 @@ def main(argv):
             continue
         data = extract(found[m][0])
         ncl = len(data.get("__cleansers", []))
+        nclip = len(data.get("__clips", []))
         path = write_nut(m, data)
         print("%-32s %3d models %4d floors %4d solids %3d walls" % (m, len(data), sum(len(v["floors"]) for v in data.values()),
-              sum(len(v["solids"]) for v in data.values()), sum(1 for v in data.values() if v["wall"])) + "  %d static fizzlers" % ncl)
+              sum(len(v["solids"]) for v in data.values()), sum(1 for v in data.values() if v["wall"])) + "  %d static fizzlers  %d clip walls" % (ncl, nclip))
 
 
 if __name__ == "__main__":

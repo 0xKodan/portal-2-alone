@@ -52,6 +52,9 @@
 			local a = i * 3.14159265 / 8.0, c = p + Vector(cos(a), sin(a), 0) * dist
 			local f = SoloFindFloor(c.x, c.y, p.z + 48, p.z - 120)
 			if (f == null || SoloInHazard(f)) continue
+			// no room for the body: inside or against an entity wall / a railing's player clip (mp_coop_bridge_catch:
+			// the spot by the pedestal button landed in the railing's clip and the bot scraped along it)
+			if (SoloInEntSolid(f + Vector(0, 0, SOLO_KNEE), SOLO_HALF)) continue
 			if (SoloTrace(f + Vector(0, 0, 30), Vector(p.x, p.y, f.z + 30), SoloIgnore()).hit) continue
 			local d = (f - from).Length()
 			if (d < bestD) { bestD = d; best = f }

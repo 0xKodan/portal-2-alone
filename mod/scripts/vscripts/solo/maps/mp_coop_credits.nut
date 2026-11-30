@@ -39,3 +39,5 @@
 }
 // always-on fizzlers (trigger_portal_cleanser models)
 ::SoloStaticCleansers <- []
+// world player-clip walls (convex brushes, world space): TraceLine does not see them
+::SoloWorldClips <- []

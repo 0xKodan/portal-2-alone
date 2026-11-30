@@ -554,14 +554,19 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (spd < 1.0) return want
 	local f = want * (1.0 / spd), s = Vector(-f.y, f.x, 0)
 	local base = Vector(o.x, o.y, o.z + SOLO_KNEE)
-	local push = Vector(0, 0, 0)
+	local push = Vector(0, 0, 0), ents = SoloEntSolidNear(base, 28.0)
 	foreach (sg in [1.0, -1.0]) {
 		local sd = s * sg
 		local rays = [[sd, 21.0], [SoloNorm(sd + f), 28.0]]
 		foreach (r in rays) {
 			local tr = SoloTrace(base, base + r[0] * r[1], SoloIgnore())
-			if (!tr.hit) continue
-			local gap = r[1] * tr.frac
+			local frac = tr.hit ? tr.frac : 1.0
+			// entity walls and world player clips (railings): the trace goes through them
+			if (ents)
+				for (local k = 1; k <= 4 && k * 0.25 < frac; k++)
+					if (SoloInEntSolid(base + r[0] * (r[1] * k * 0.25), 0.0)) { frac = k * 0.25 - 0.125; break }
+			if (frac >= 1.0) continue
+			local gap = r[1] * frac
 			push = push - sd * ((r[1] - gap) * 9.0)
 		}
 	}
