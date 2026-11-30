@@ -4,6 +4,11 @@
 // corridor in mp_coop_paint_longjump_intro: run at one of them at an angle by the edge and jump, and the bounces
 // zigzag it over to the other floor with no input at all. The gap is near the most a wall jump can bridge, and the
 // lit band of the bridge only reaches z 160..224, so the route asks the live paint at those heights.
+// The two floors are one func_brush (*34) asymmetric in y: read with the engine's left vector (-y at yaw 0) its
+// pieces swapped sides - the far floor seemed to end at y -785 (the bot stopped there and no launch spot was found)
+// and the exit-side floor to reach over the pit to y -271.
+if ("*34" in SoloBrushFloorData) SoloBrushFloorData["*34"].bspYAxis <- true
+
 ::SOLO_2P1B_WJ_ANGLE <- 45.0   // between the run and the pit (degrees)
 ::SOLO_2P1B_WJ_OFF <- 56.0     // the launch's distance from the wall it runs at: the first bounce comes at once
 ::SOLO_2P1B_WJ_WEST <- 1280.0  // the west wall's face
@@ -27,6 +32,27 @@
 		}
 		local y0 = f.y > 0 ? o.y : o.y - len, y1 = f.y > 0 ? o.y + len : o.y
 		if (y0 <= SOLO_2P1B_WJ_FAR - 16 && y1 >= SOLO_2P1B_WJ_NEAR + 16) return e
+	}
+	return null
+}
+
+// The launch spot by the edge: the first floor going back from it (dir: the way across), with why each try failed.
+::Solo2p1bLaunch <- function(x, edge, dir, tell) {
+	foreach (back in [0.0, 8.0, 16.0, 32.0, 48.0]) {
+		local y = edge - dir * back
+		local f = SoloFindFloor(x, y, 150, 100)
+		if (f != null) return f
+		if (!tell) continue
+		local tr = SoloTrace(Vector(x, y, 150), Vector(x, y, 100), SoloIgnore())
+		local ez = SoloEntFloorZ(x, y, 150, 100)
+		local why = format("world hit=%s frac=%.3f z=%.1f, entity floor %s", tr.hit ? "yes" : "no", tr.frac, tr.pos.z, ez == null ? "none" : format("%.1f", ez))
+		local fz = ez != null ? ez : (tr.hit ? tr.pos.z : null)
+		if (fz != null) {
+			local p = Vector(x, y, fz)
+			why += ", head " + (SoloTrace(p + Vector(0, 0, 2), p + Vector(0, 0, SOLO_HEAD + 8), SoloIgnore()).hit ? "blocked" : "clear")
+			foreach (dz in [8.0, 36.0, 64.0]) if (SoloInEntSolid(p + Vector(0, 0, dz), 0.0)) why += ", in entity solid at +" + dz
+		}
+		SoloLog(format("2paints_1bridge: no launch floor at (%.0f %.0f): ", x, y) + why)
 	}
 	return null
 }
@@ -63,13 +89,16 @@
 			local near = this.dir > 0 ? 0 : 16   // the bits of the y sample next to the launch edge
 			local edge = this.dir > 0 ? SOLO_2P1B_WJ_FAR - 16 : SOLO_2P1B_WJ_NEAR + 16
 			local a = SOLO_2P1B_WJ_ANGLE * PI / 180.0
+			local painted = false
 			foreach (w in [[0, SOLO_2P1B_WJ_WEST, -1.0], [2, this.bx, 1.0]]) {
 				if ((paint & (0x11 << (near + w[0]))) == 0) continue
-				local launch = SoloFindFloor(w[1] - w[2] * SOLO_2P1B_WJ_OFF, edge, 150, 100)
+				painted = true
+				local launch = Solo2p1bLaunch(w[1] - w[2] * SOLO_2P1B_WJ_OFF, edge, this.dir, !("told" in this))
 				if (launch != null) return { launch = launch, run = Vector(w[2] * sin(a), this.dir * cos(a), 0) }
 			}
 			if (!("told" in this)) this.told <- true; else return null
-			SoloLog(format("2paints_1bridge: wall jump has no gel by the launch edge (paint 0x%x)", paint))
+			SoloLog(format("2paints_1bridge: wall jump " + (painted ? "has no floor to launch from" : "has no gel by the launch edge") +
+				" (paint 0x%x)", paint))
 			return null
 		},
 		broken = function() {
