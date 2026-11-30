@@ -855,7 +855,17 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 
 	// stepping onto a faith plate: once it throws the bot, let go (fallback if the catapult output did not arrive)
-	if (("plate" in wp) && !SoloOnGround(bot) && v.z > 150) { SoloBotMoveDone(true, "봇: 발사대로 날아감"); return }
+	// Not "off the ground" too: on the launch tick the body is still at floor height (SoloOnGround's trace hits), and
+	// writing the walking velocity then threw away the plate's sideways speed - the bot flew off along its walking
+	// direction instead of the arc (catapult_catch: into the goo). Ride it from here; landing ends the move.
+	if (("plate" in wp) && v.z > 150 && !m.jumped) {
+		if (::SoloBotFlung == 0.0) {
+			::SoloBotFlung = t; ::SoloBotThrowT = t; ::SoloBotGroundT = 0.0
+			SoloLog("bot thrown by a faith plate at " + SoloVecStr(o) + " v " + SoloVecStr(v) + " (before the catapult output)")
+		}
+		m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t
+		return
+	}
 	if ("plate" in wp) dist = dist > 60 ? dist : 60.0   // no slowing down on the plate: walk on over it
 	local speed = (last && dist < 48) ? SOLO_WALK_SPEED * (0.35 + 0.65 * dist / 48) : SOLO_WALK_SPEED
 	local dir = SoloNorm(d)
@@ -870,7 +880,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		speed = SoloPropulsionMoveSpeed(t, m, o, v, dir, dist, speed, brake)
 	}
 	local want = dir * speed
-	if (SoloOnGround(bot)) {
+	// thrown up by something else (a fling trigger) this very tick: still "on the ground" by the trace, but the
+	// walking velocity must not replace the throw's sideways speed
+	if (SoloOnGround(bot) && !(v.z > 150 && !m.jumped)) {
 		if (dist > 24) want = SoloWallNudge(o, want)
 		bot.SetVelocity(Vector(want.x, want.y, v.z))
 	}
