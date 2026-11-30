@@ -131,8 +131,14 @@
 // "closes" when the stairs rise, so its whole box became a shut-door obstacle over the stairs and the bot could not
 // climb them. mp_coop_paint_rat_maze has the same stairs under the same name, so names in SOLO_DOOR_SKIP_ANY are left
 // out on every map (no real door is called that).
+// mp_coop_paint_crazy_box: exit_ramp_box_push_door (spawnflags 12: non-solid to players + passable) and
+// fling_lift_box_push_door (4) are box pushers - when no player stands on the exit ramp / fling lift they open for 3s to
+// shove a cube off it, then "close". Players walk through them, but their boxes became shut-door obstacles across the
+// exit corridor and the bot waited in front of an open exit door. (VScript cannot read spawnflags, so by name.)
 ::SOLO_DOOR_SKIP_ANY <- ["stair_ramp_door"]
-::SOLO_DOOR_SKIP <- {}
+::SOLO_DOOR_SKIP <- {
+	mp_coop_paint_crazy_box = ["exit_ramp_box_push_door", "fling_lift_box_push_door"]
+}
 ::SoloDoorsScan <- function() {
 	local map = GetMapName(), skip = clone SOLO_DOOR_SKIP_ANY
 	if (map in SOLO_DOOR_SKIP) foreach (s in SOLO_DOOR_SKIP[map]) skip.append(s)
