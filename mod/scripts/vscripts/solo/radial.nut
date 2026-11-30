@@ -421,8 +421,13 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		if (SoloIsReflectCube(held) && SoloHolding(held)) {
 			local look = clone sig
 			look.pos = target
-			SoloUse.laser = { cube = held, index = SoloEntIndex(held), sig = look, target = target,
-				point = null, beams = [], request = 0, attempt = 0, move = null,
+			// A ping on a portal means the receiver beyond its partner: aim at that receiver's image behind this portal
+			// and count the beam as bent once it (followed through the pair) reaches the receiver itself.
+			local goal = target
+			local behind = (e != null && e.GetClassname() == "prop_portal") ? SoloLaserGoalBehind(e) : null
+			if (behind != null) { target = behind[0]; goal = behind[1] }
+			SoloUse.laser = { cube = held, index = SoloEntIndex(held), sig = look, target = target, goal = goal,
+				point = null, beams = [], request = 0, attempt = 0, move = null, turned = false, steep = false,
 				// a turret stops the beam at its shell, short of its centre
 				slack = (e != null && SoloIsClass(e, ["npc_portal_turret_floor"])) ? 28.0 : 20.0 }
 			SoloLaserProbe(SoloUse.laser)
