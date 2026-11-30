@@ -27,6 +27,7 @@
 		SoloBotCmd(format("setang %.3f %.3f 0", a.back.ang.x, a.back.ang.y))
 	}
 	SoloPathCancel()
+	::SoloFireWalkPing <- null
 	try { SoloUseCancel() } catch (e) {}
 	SoloBot.pending = null
 	SoloBot.doorWait = null
@@ -54,6 +55,18 @@
 ::SoloBotFire <- function(idx, ping) {
 	local bot = Solo.bot, gun = SoloGunOf(bot)
 	if (gun == null) { SoloHud("봇이 포탈건을 가지고 있지 않음", 1.5); return }
+	// a newer shot order drops the walk an older one is still on (mp_coop_paint_crazy_box: the second ping landed from
+	// where the bot stood, then the first one's walk went on, wandered off over the gel and gave up "hidden")
+	if (::SoloFireWalkPing != null && ::SoloFireWalkPing != ping) {
+		local old = ::SoloFireWalkPing
+		::SoloFireWalkPing = null
+		SoloLog("fire: a new shot order - dropping the walk to shoot the previous one from")
+		SoloPathCancel()
+		SoloBot.move = null
+		SoloBot.pending = null
+		if ("resumeMove" in old && old.resumeMove != null && !("resumeMove" in ping)) ping.resumeMove <- old.resumeMove
+		old.resumeMove <- null
+	}
 	if (Solo.assist && !SoloSettled()) { SoloHud("보조 발사는 봇이 착지한 뒤에 가능", 1.2); return }
 	if (Solo.assist) {
 		// Assist: the bot's real gun fires from the human's eye along the human's view, so the game's
@@ -222,12 +235,16 @@
 	SoloLog("fire: walking to " + SoloVecStr(spot) + " to shoot from there")
 	SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
 	::SoloReplanBudget = 1
+	::SoloFireWalkPing = ping
 	SoloBotGoToThen(spot, [], function(ok) : (idx, ping, onUnreachable) {
+		if (::SoloFireWalkPing != ping) return   // (a newer shot order took over)
+		::SoloFireWalkPing = null
 		if (ok) SoloBotFire(idx, ping)
 		else if (onUnreachable != null) onUnreachable()
 		else { SoloHud("봇이 쏠 자리까지 못 감", 1.5); SoloFireResume(ping) }
 	})
 }
+::SoloFireWalkPing <- null   // the ping whose walk to a spot to shoot from is under way
 // floor spots around the target (rings out to 700u, own level +-200), nearest to the bot first - not checked for sight
 ::SoloFireSpots <- function(aimAt, awayFrom) {
 	local from = SoloBotFloor(), out = [], cs = []
@@ -281,18 +298,24 @@
 	if (dist < 96) return false
 	local d = v * (1.0 / dist), C = null, N = null
 	// where the human's line meets the wall: the glass it went through (script traces stop there) ...
-	local tr = SoloTrace(e, ping.pos, Solo.human)
+	local tr = SoloTrace(e, ping.pos, Solo.human), dn = SoloDot(n, d)
 	if (tr.hit && (tr.pos - e).Length() > 24 && (tr.pos - e).Length() < dist - 32) {
 		C = tr.pos
-		N = SoloSurfaceNormal(e, d, C, Solo.human)
+		// the wall's normal: the engine's, from the bot's blocked shot, when that hit the same wall (a normal estimated
+		// from neighbour rays came out tilted - over 160u the grid left the wall and every cell looked open)
+		if (n.Length() > 0.5 && fabs(dn) > 0.3 && fabs(SoloDot(n, hit - C)) < 16) N = n
+		else N = SoloSurfaceNormal(e, d, C, Solo.human)
 	} else {
 		// ... or, when it really went through the hole, its crossing of the plane the bot was blocked on
-		local dn = SoloDot(n, d)
 		if (n.Length() > 0.5 && fabs(dn) > 0.3) { C = e + d * (SoloDot(n, hit - e) / dn); N = n }
 		else { C = e + d * SoloDot(d, hit - e); N = SoloNorm(SoloFlat(d)) }
 	}
 	if (N == null || N.Length() < 0.5) return false
 	if (SoloDot(N, e - C) < 0) N = N * -1   // (toward the human's side)
+	// walls are mostly axis-aligned: snap a nearly axial normal onto the axis
+	if (fabs(N.x) > 0.97) N = Vector(N.x > 0 ? 1 : -1, 0, 0)
+	else if (fabs(N.y) > 0.97) N = Vector(0, N.y > 0 ? 1 : -1, 0)
+	else if (fabs(N.z) > 0.97) N = Vector(0, 0, N.z > 0 ? 1 : -1)
 	local a = SoloNorm(SoloCross(N, Vector(0, 0, 1)))
 	if (a.Length() < 0.5) a = Vector(1, 0, 0)
 	local b = SoloNorm(SoloCross(a, N)), K = SOLO_HOLE_CELLS, W = 2 * K + 1, st = SOLO_HOLE_STEP
@@ -338,7 +361,16 @@
 			bestCells = cells.len()
 		}
 	}
-	if (best == null) { SoloLog("fire: no hole found in the wall at " + SoloVecStr(C) + " between the human and the target"); return false }
+	if (best == null) {
+		// the grid as seen (every 2nd cell; '.' open, '#' blocked, top row = up) to tell why from a dump
+		SoloLog("fire: no hole found in the wall at " + SoloVecStr(C) + " normal " + SoloVecStr(N) + " between the human and the target - grid:")
+		for (local j = W - 1; j >= 0; j -= 2) {
+			local s = ""
+			for (local i = 0; i < W; i += 2) s += open[i][j] ? "." : "#"
+			SoloLog("  " + s)
+		}
+		return false
+	}
 	SoloLog(format("fire: hole in the wall at %s (%d cells, %.0fu from where the human's line meets the wall) - aiming through it",
 		SoloVecStr(best), bestCells, (best - C).Length()))
 	ping.through.append(best)
@@ -466,7 +498,7 @@
 ::SoloReplanBudget <- 1
 ::SoloBotGoTo <- function(dest) { SoloBotGoToThen(dest, null, null) }
 // user-issued move: fresh re-plan budget
-::SoloBotCommandGoTo <- function(dest) { ::SoloReplanBudget = 1; SoloBot.ledgeTries <- 0; SoloBotGoTo(dest) }
+::SoloBotCommandGoTo <- function(dest) { ::SoloReplanBudget = 1; SoloBot.ledgeTries <- 0; ::SoloFireWalkPing <- null; SoloBotGoTo(dest) }
 
 // `tail` = extra waypoints appended after reaching dest (e.g. a portal entry); onDone(ok) when finished
 ::SoloBotGoToThen <- function(dest, tail, onDone) {
