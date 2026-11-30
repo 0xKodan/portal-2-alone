@@ -5,6 +5,14 @@
 ::SOLO_PROPULSION_RAMP_ACCEL <- 1000.0
 ::SOLO_PROPULSION_BRAKE <- 1000.0
 
+// A velocity set on a body standing on the ground loses one tick of ground friction (sv_friction 4 at 60 ticks:
+// x(1 - 4/60)) before it moves - an 800 gel run went into a floor-level wall portal at ~747 (mp_coop_paint_rat_maze:
+// the fling out came up short of the ledge). Set this much more so the speed that is really carried is the one meant.
+::SOLO_GROUND_FRICTION_KEEP <- 1.0 - 4.0 / 60.0
+::SoloGroundSpeedSet <- function(speed) {
+	return speed > SOLO_WALK_SPEED ? speed / SOLO_GROUND_FRICTION_KEEP : speed
+}
+
 ::SoloPropulsionFloor <- function(pos, z) {
 	local tr = SoloTrace(Vector(pos.x, pos.y, z + 26), Vector(pos.x, pos.y, z - 26), SoloIgnore())
 	local f = tr.hit && tr.frac > 0.001 ? tr.pos : null
