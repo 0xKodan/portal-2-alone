@@ -5,6 +5,7 @@
 ::SoloMapGelDescent <- null
 ::SoloMapWallJump <- null
 ::SoloMapLongjumps <- null   // map fix: long jump runway lanes searched first (longjump.nut)
+::SoloMapLongjumpRebound <- null   // map fix: a wall across a long jump that throws the body back (longjump.nut)
 
 ::SoloGelAvailable <- function() {
 	return GetMapName().find("mp_coop_paint_") == 0 ||
@@ -16,6 +17,8 @@
 	s.gel <- { queue = [], pending = [], nodes = [], id = 0, sent = 0.0, direction = 0, runway = null, paintAt = {} }
 	if (::SoloMapWallJump != null && s.goalWaypoint == null)
 		s.gel.wallJump <- ::SoloMapWallJump(s.goal)
+	if (::SoloMapLongjumpRebound != null && s.goalWaypoint == null)
+		s.gel.rebound <- ::SoloMapLongjumpRebound(s.goal)
 	if (::SoloMapGelDescent != null && s.goalWaypoint == null) {
 		local route = ::SoloMapGelDescent(s.open[0].pos, s.goal)
 		if (route != null) {
@@ -38,7 +41,13 @@
 	}
 	if (!SoloLongjumpSeedReady(s, g, t)) return false
 	if ("wallJump" in g && g.wallJump != null && !("paint" in g.wallJump)) {
+		g.wallOwner <- g.wallJump
 		SoloGelSend(g, t, g.wallJump.samples)
+		return false
+	}
+	if ("rebound" in g && g.rebound != null && !("paint" in g.rebound)) {
+		g.wallOwner <- g.rebound
+		SoloGelSend(g, t, g.rebound.samples)
 		return false
 	}
 	if ("descent" in g && g.descent != null) {
@@ -124,7 +133,7 @@
 	local g = s.gel
 	if (SoloLongjumpSeedProbeDone(g, mask)) {}
 	else if (SoloPropFlingSearchProbeDone(g, mask)) {}
-	else if ("direction" in g.pending[0]) g.wallJump.paint <- mask
+	else if ("direction" in g.pending[0]) g.wallOwner.paint <- mask
 	else if ("descent" in g && g.descent != null) g.descentPaint <- mask
 	else if (g.runway != null) g.runway.paint <- mask
 	else foreach (i, n in g.pending) {

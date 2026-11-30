@@ -111,3 +111,97 @@ if ("*34" in SoloBrushFloorData) SoloBrushFloorData["*34"].bspYAxis <- true
 		}
 	}
 }
+
+// ---- Up to the exit platform: a long jump that rebounds off the upright light bridge --------------------------------
+// The exit platform (four func_brush panels *89..*92: x 2304..2560, y 2400..2656, top z 416) hangs over the light
+// bridge laid out of the east wall's portal, running west along y 2528 at z 144. Propulsion gel on that bridge and then
+// repulsion gel toward its west end throw a runner up and on at the other bridge, standing upright across it out of
+// the ceiling projector at x 1744 (bridge_2); with repulsion gel on that one too the body comes back off it, east and
+// up over the platform's edge. The runway is named below so the long jump finds it at once; the rebound gives it the
+// landing up on the platform instead of one beyond the run (longjump.nut).
+::SOLO_2P1B_LJ_Y <- 2520.0   // the run's line: on the cell grid, inside the bridge's 2496..2560
+::SOLO_2P1B_PLATFORM <- { x0 = 2304.0, x1 = 2560.0, y0 = 2400.0, y1 = 2656.0, z = 416.0 }
+
+::Solo2p1bOnPlatform <- function(p) {
+	local pf = SOLO_2P1B_PLATFORM
+	return p.x > pf.x0 - 8 && p.x < pf.x1 + 8 && p.y > pf.y0 - 8 && p.y < pf.y1 + 8 && fabs(p.z - pf.z) < 24
+}
+
+// Length of a projected bridge along its forward vector (from its bounds).
+::Solo2p1bBridgeLen <- function(e) {
+	local f = e.GetForwardVector(), mins = e.GetBoundingMins(), maxs = e.GetBoundingMaxs(), len = 0.0
+	foreach (cx in [mins.x, maxs.x]) foreach (cy in [mins.y, maxs.y]) foreach (cz in [mins.z, maxs.z]) {
+		local d = cx * f.x + cy * f.y + cz * f.z
+		if (d > len) len = d
+	}
+	return len
+}
+
+// The upright bridge across the run line: { e, x, z0, z1 } or null.
+::Solo2p1bUprightBridge <- function() {
+	local e = null
+	while ((e = Entities.FindByClassname(e, "projected_wall_entity")) != null) {
+		local o = e.GetOrigin(), f = e.GetForwardVector()
+		if (fabs(f.z) < 0.98 || fabs(e.GetUpVector().x) < 0.98 || fabs(o.y - 2528) > 40 || o.x < 1600 || o.x > 2200) continue
+		local len = Solo2p1bBridgeLen(e)
+		local z0 = f.z > 0 ? o.z : o.z - len, z1 = f.z > 0 ? o.z + len : o.z
+		if (z0 <= 160 && z1 >= 400) return { e = e, x = o.x, z0 = z0, z1 = z1 }
+	}
+	return null
+}
+
+// The lying bridge the run goes along, westward under the platform up to the upright one: { e, x0, x1, z } or null.
+::Solo2p1bRunwayBridge <- function(wallX) {
+	local e = null
+	while ((e = Entities.FindByClassname(e, "projected_wall_entity")) != null) {
+		local o = e.GetOrigin(), f = e.GetForwardVector()
+		if (fabs(f.x) < 0.98 || fabs(e.GetUpVector().z) < 0.98 || fabs(o.y - 2528) > 24 || o.z < 64 || o.z > 300) continue
+		local len = Solo2p1bBridgeLen(e)
+		local x0 = f.x > 0 ? o.x : o.x - len, x1 = f.x > 0 ? o.x + len : o.x
+		if (x0 <= wallX && x1 >= SOLO_2P1B_PLATFORM.x0 + 96) return { e = e, x0 = x0, x1 = x1, z = o.z }
+	}
+	return null
+}
+
+::SoloMapLongjumps = function(from, goal) {
+	if (!Solo2p1bOnPlatform(goal)) return null
+	local wall = Solo2p1bUprightBridge()
+	if (wall == null) return null
+	local run = Solo2p1bRunwayBridge(wall.x)
+	if (run == null) return null
+	local a = floor((run.x1 - 24) / SOLO_CELL) * SOLO_CELL, b = ceil((wall.x + 24) / SOLO_CELL) * SOLO_CELL
+	return [{ a = Vector(a, SOLO_2P1B_LJ_Y, run.z), b = Vector(b, SOLO_2P1B_LJ_Y, run.z) }]
+}
+
+::SoloMapLongjumpRebound = function(goal) {
+	if (!Solo2p1bOnPlatform(goal)) return null
+	local wall = Solo2p1bUprightBridge()
+	if (wall == null) return null
+	// repulsion gel on the upright bridge's face where the arc meets it (either side's axis: a bridge carries one paint)
+	local samples = []
+	foreach (z in [192.0, 256.0, 320.0]) foreach (d in [1, -1]) samples.append({ pos = Vector(wall.x, 2528, z), direction = d })
+	SoloLog(format("2paints_1bridge: exit platform rebound route (upright bridge x %.1f, z %.0f..%.0f)", wall.x, wall.z0, wall.z1))
+	return { samples = samples, wall = wall, goal = goal,
+		plan = function(paint, blue, dir, h) {
+			if (dir.x > -0.98 || fabs(blue.y - 2528) > 32) return null   // the run goes west down the bridge, at the upright one
+			local bounce = 0
+			for (local i = 0; i < 6; i++) bounce = bounce | ((paint >> (i * 2)) & 1)
+			if (bounce == 0) {
+				if (!("told" in this)) { this.told <- true; SoloLog(format("2paints_1bridge: the rebound needs repulsion gel on the upright bridge (paint 0x%x)", paint)) }
+				return null
+			}
+			if (blue.x - this.wall.x > 480) {   // the arc must still be up when it reaches the wall
+				SoloLog(format("2paints_1bridge: bounce paint at x %.0f is too far from the upright bridge (x %.0f) for the rebound", blue.x, this.wall.x))
+				return null
+			}
+			local pf = SOLO_2P1B_PLATFORM
+			local x = this.goal.x < pf.x0 + 56 ? pf.x0 + 56 : (this.goal.x > pf.x1 - 32 ? pf.x1 - 32 : this.goal.x)
+			local land = SoloFindFloor(x, 2528, pf.z + 8, pf.z - 8)
+			if (land == null) {
+				SoloLog(format("2paints_1bridge: no exit platform floor at (%.0f 2528) - its panels are not out", x))
+				return null
+			}
+			return { land = land, wallX = this.wall.x, flight = 3.0 }
+		}
+	}
+}
