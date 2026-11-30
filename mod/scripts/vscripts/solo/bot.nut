@@ -1033,6 +1033,15 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local d = SoloFlat(wp.pos - o), dist = d.Length()
 	local precise = "arrive" in wp
 	local arrive = precise ? wp.arrive : (last ? SOLO_ARRIVE_DIST : 18.0)
+		// at (or past) the aim point and still standing: the ledge reaches further than the floor trace saw - a static
+		// prop walkway the world trace does not hit (mp_coop_paint_crazy_box: the broken bts catwalk ran ~40u past the
+		// planned drop). Heading for the point itself then flipped the direction every tick around it (a twitch on the
+		// spot) until the stuck check gave up. Keep walking on along the drop direction, steering back onto its line.
+		local along = SoloDot(SoloFlat(aim - o), dir)
+		if (along < 16.0) {
+			local side = SoloFlat(aim - o) - dir * along
+			want = SoloNorm(dir * 64.0 + side) * SOLO_WALK_SPEED
+		}
 	// turning at a corner waypoint: only cut it short when the line from here to the next waypoint is clear for the
 	// whole body; otherwise walk on to the waypoint itself (cutting early is what scraped the corner)
 	if (!last && dist < arrive && dist > 5.0 && m.path[m.k + 1].type == "walk") {
