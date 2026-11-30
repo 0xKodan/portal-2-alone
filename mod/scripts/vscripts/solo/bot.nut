@@ -229,14 +229,16 @@
 
 // A floor spot near the bot from which its eye sees `aimAt` (rings around the target, nearest to the bot wins)
 // walk to `spot`, then shoot again (checked anew from there)
-::SoloFireGo <- function(idx, ping, spot, onUnreachable = null) {
+::SoloFireGo <- function(idx, ping, spot, onUnreachable = null) { SoloFireGoVia(idx, ping, spot, [], onUnreachable) }
+// (tail: waypoints after `spot` - a last precise step over a ledge's edge, SoloFireLedgeSpots)
+::SoloFireGoVia <- function(idx, ping, spot, tail, onUnreachable) {
 	if ("engineChecked" in ping) delete ping.engineChecked
 	if ("engineClear" in ping) delete ping.engineClear
-	SoloLog("fire: walking to " + SoloVecStr(spot) + " to shoot from there")
+	SoloLog("fire: walking to " + SoloVecStr(tail.len() > 0 ? tail[tail.len() - 1].pos : spot) + " to shoot from there")
 	SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
 	::SoloReplanBudget = 1
 	::SoloFireWalkPing = ping
-	SoloBotGoToThen(spot, [], function(ok) : (idx, ping, onUnreachable) {
+	SoloBotGoToThen(spot, tail, function(ok) : (idx, ping, onUnreachable) {
 		if (::SoloFireWalkPing != ping) return   // (a newer shot order took over)
 		::SoloFireWalkPing = null
 		if (ok) SoloBotFire(idx, ping)
@@ -256,14 +258,59 @@
 		for (local i = 0; i < 16; i++) { local a = i * PI / 8.0; cs.append(from + Vector(cos(a) * r, sin(a) * r, 0)) }
 	local d = SoloFlat(aimAt - from), dl = d.Length()
 	if (dl > 1) { d = d * (1.0 / dl); for (local s = 32.0; s < dl && s <= 700; s += 32.0) cs.append(from + d * s) }
+	local hp = Solo.human.GetOrigin()
 	foreach (c in cs) {
 		local F = SoloFindFloor(c.x, c.y, from.z + 200, from.z - 200)
 		if (F == null || SoloInHazard(F)) continue
 		if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 64) continue
+		if (SoloFlat(F - hp).Length() < 36 && fabs(F.z - hp.z) < 64) continue   // (the human stands there)
 		out.append({ pos = F, cost = (F - from).Length() + fabs(F.z - from.z) })
+	}
+	foreach (L in SoloFireLedgeSpots(aimAt, from)) {
+		if (awayFrom != null && SoloFlat(L.pos - awayFrom).Length() < 64) continue
+		out.append(L)
 	}
 	out.sort(function(x, y) { return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0) })   // (no <=> in this Squirrel)
 	if (out.len() > 24) out.resize(24)
+	return out
+}
+// A target far down below a ledge with no railing (mp_coop_paint_crazy_box: the floor 640u under the broken upper
+// walkway, a few dozen units out from its edge): the line from the eye down to it clears the floor only from right at
+// the edge - from 13u back it hit the walkway at the bot's own feet. The spots above came from a 32-48u grid whose
+// points just short of the edge were never tried, and those just past it have no floor under the body's centre, so the
+// bot gave up on a shot the human made from the edge. Find the edge itself: walk out from the target along 16
+// directions at the bot's level to the first floor (well above the target), close in on where it starts, and stand
+// with the body's centre SOLO_LEDGE_OVERHANG past it - the hull (16u to each side) still stands on the floor, as a
+// player at an edge does. Walked to via the floor point at the edge, then one precise step out.
+::SOLO_LEDGE_OVERHANG <- 8.0
+::SoloFireLedgeSpots <- function(aimAt, from) {
+	local out = []
+	if (from.z < aimAt.z + 64) return out   // (not below us)
+	local hp = Solo.human.GetOrigin()
+	local floorAt = function(p) : (aimAt, from) {
+		local F = SoloFindFloor(p.x, p.y, from.z + 200, from.z - 200)
+		return (F != null && F.z > aimAt.z + 64) ? F : null
+	}
+	for (local i = 0; i < 16; i++) {
+		local a = i * PI / 8.0, dir = Vector(cos(a), sin(a), 0)
+		local miss = 0.0, hit = null, hs = 0.0
+		for (local s = 16.0; s <= 320.0; s += 16.0) {
+			local F = floorAt(aimAt + dir * s)
+			if (F != null) { hit = F; hs = s; break }
+			miss = s
+		}
+		if (hit == null || miss == 0.0) continue   // (no floor that way, or floor right over the target)
+		for (local k = 0; k < 3; k++) {   // to 2u
+			local mid = (miss + hs) * 0.5, F = floorAt(aimAt + dir * mid)
+			if (F != null && fabs(F.z - hit.z) < 8) { hit = F; hs = mid } else miss = mid
+		}
+		if (SoloInHazard(hit)) continue
+		local over = hit - dir * SOLO_LEDGE_OVERHANG
+		if (SoloFlat(over - hp).Length() < 36 && fabs(over.z - hp.z) < 64) continue   // (the human stands there)
+		if (SoloTrace(hit + Vector(0, 0, 36), over + Vector(0, 0, 36), SoloIgnore()).hit) continue
+		out.append({ pos = over, walk = hit, cost = (hit - from).Length() + fabs(hit.z - from.z) })
+	}
+	SoloLog("fire: " + out.len() + " ledge edges over the target to shoot down from")
 	return out
 }
 // ask the engine about each spot in turn (one per answer); the first that sees the target wins
@@ -273,7 +320,9 @@
 	local aim = "aim" in list[i] ? list[i].aim : aimAt   // (spots from SoloFireSpotsThrough carry their own aim)
 	::SoloShotReq = { kind = "spot", aimAt = aim, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
 		local next = function() : (idx, ping, aimAt, list, i) { SoloFireSpotEngine(idx, ping, aimAt, list, i + 1) }
-		if (clear) SoloFireGo(idx, ping, list[i].pos, next); else next()
+		if (!clear) { next(); return }
+		if ("walk" in list[i]) SoloFireGoVia(idx, ping, list[i].walk, [{ pos = list[i].pos, type = "walk", portal = null, arrive = 3.0 }], next)
+		else SoloFireGo(idx, ping, list[i].pos, next)
 	} }
 	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", Solo.bot.entindex(), e.x, e.y, e.z, aim.x, aim.y, aim.z))
 }
