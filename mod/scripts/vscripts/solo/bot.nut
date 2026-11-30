@@ -499,11 +499,12 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local toBot = SoloNorm(SoloFlat(Solo.bot.GetOrigin() - o))
 	if (toBot.Length() < 0.5) toBot = Vector(1, 0, 0)
 	local side = Vector(-toBot.y, toBot.x, 0), entry = null
-	foreach (dist in [72.0, 88.0, 104.0]) {
+	SoloRefreshPlateZones()   // the walk to the side spot keeps out of every plate's trigger (path.nut)
+	foreach (dist in [72.0, 88.0, 104.0, 120.0]) {
 		foreach (d in [toBot, SoloNorm(toBot + side), SoloNorm(toBot - side), side, side * -1, toBot * -1]) {
 			local c = o + d * dist
 			local f = SoloFindFloor(c.x, c.y, o.z + 24, o.z - 24)
-			if (f != null && SoloClearBetween(f, Vector(o.x, o.y, f.z), 0)) { entry = f; break }
+			if (f != null && !SoloInPlateZone(f) && SoloClearBetween(f, Vector(o.x, o.y, f.z), 0)) { entry = f; break }
 		}
 		if (entry != null) break
 	}

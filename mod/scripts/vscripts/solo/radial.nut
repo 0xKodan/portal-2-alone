@@ -360,10 +360,9 @@ Solo.tickFns.append(SoloPanelWaitTick)
 			SoloHud("봇: 버튼 위에 서기", 1.0)
 			break
 		}
-		// "move here" next to an aerial faith plate = step onto it (its top is a prop: the floor search sees a hole there
-		// and the path jumped over it or stopped beside it)
-		local plate = SoloFaithPlateNear(sig.pos)
-		if (plate != null) { SoloBotOntoFaithPlate(plate); break }
+		// "move here" next to an aerial faith plate is a plain move: the path keeps out of the plate's trigger
+		// (path.nut SoloPath.plates). Riding the plate is the catapult_ride ping - turning a move ping beside a plate
+		// into a ride threw the bot away (mp_coop_catapult_catch: a ping 107u from sky_catapult)
 		local mapFloor = ("mapFloor" in sig) ? sig.mapFloor : (("funnelEnt" in sig) ? null : SoloPingMapRay(sig))
 		if (mapFloor != null) { SoloBotCommandMove(mapFloor, null); break }
 		// the nearest catwalk / light bridge on the ping ray wins over whatever is behind it (stacked: already judged
