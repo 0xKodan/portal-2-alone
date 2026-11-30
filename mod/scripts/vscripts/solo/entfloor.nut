@@ -35,6 +35,8 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	mp_coop_tbeam_maze = ["collision_stairs", "robo_rampa_01_panel"]
 	// Use the continuous move_stairs collision ramp instead of the separate animated panels.
 	mp_coop_tbeam_laser_1 = ["robo_rampa_01_panel"]
+	// The same stairs: the stair_ramp_door collision ramp instead of the panels (path.nut SOLO_DOOR_SKIP).
+	mp_coop_paint_conversion = ["robo_rampa_01_panel", "robo_rampa_02_panel", "robo_rampa_03_panel", "robo_rampa_04_panel"]
 }
 ::SoloEntFloorScan <- function() {
 	local out = [], map = GetMapName(), skip = map in SOLO_ENTFLOOR_SKIP ? SOLO_ENTFLOOR_SKIP[map] : []
