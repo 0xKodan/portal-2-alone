@@ -392,6 +392,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		local p = a + (b - a) * (i.tofloat() / (n + 1))
 		local f = SoloFindFloor(p.x, p.y, prevZ + SOLO_STEP_UP + 2, prevZ - SOLO_STEP_UP - 2)
 		if (f == null || SoloInHazard(f)) return false
+		if (SoloPath.search != null && "holes" in SoloPath.search && SoloPath.search.holes.len() > 0 &&
+			SoloInFloorHole(SoloPath.search.holes, f)) return false
 		prevZ = f.z
 	}
 	return fabs(b.z - prevZ) <= SOLO_STEP_UP + 2
@@ -457,6 +459,41 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	return blocked
 }
 
+// Open, linked floor portals (facing up): holes a walking body drops into. [ { o, l, u } ]
+::SoloFloorPortalHoles <- function() {
+	local out = []
+	foreach (p, k in SoloPortal.info) {
+		if (!k.open || !p.IsValid() || p.GetForwardVector().z < 0.9) continue
+		local q = SoloPortalOfGroup(k.group, 1 - k.idx)
+		if (q == null || !q.IsValid() || !(q in SoloPortal.info) || !SoloPortal.info[q].open) continue
+		out.append({ o = p.GetOrigin(), l = p.GetLeftVector(), u = p.GetUpVector() })
+	}
+	return out
+}
+// Is floor point f over one of those holes (the body's centre inside the opening, a little in from its rim)?
+::SoloInFloorHole <- function(holes, f) {
+	foreach (h in holes) {
+		local d = f - h.o
+		if (fabs(d.z) > 12) continue
+		if (fabs(d.Dot(h.l)) < 28.0 && fabs(d.Dot(h.u)) < SOLO_PORTAL_HALF_H - 4.0) return true
+	}
+	return false
+}
+// Floor spots beside an up-facing exit portal that a body popping up out of it can be steered onto: just past each
+// side and corner of the opening, at about its height (the pop is only ~30-40u high) or lower, with nothing in between.
+::SoloUpPortalLandings <- function(q) {
+	local qo = q.GetOrigin(), l = q.GetLeftVector(), u = q.GetUpVector(), out = []
+	local holes = SoloFloorPortalHoles()
+	foreach (o in [[56.0, 0.0], [-56.0, 0.0], [0.0, 80.0], [0.0, -80.0], [56.0, 80.0], [-56.0, 80.0], [56.0, -80.0], [-56.0, -80.0]]) {
+		local c = qo + l * o[0] + u * o[1]
+		local f = SoloFindFloor(c.x, c.y, qo.z + SOLO_STEP_UP, qo.z - SOLO_MAX_DROP)
+		if (f == null || SoloInHazard(f) || SoloInFloorHole(holes, f)) continue
+		if (!SoloClearBetween(Vector(qo.x, qo.y, qo.z), Vector(f.x, f.y, qo.z), 0)) continue
+		out.append(f)
+	}
+	return out
+}
+
 // Open portal pairs usable as shortcuts: [ { from, entry, exit } ]
 ::SoloPortalEdges <- function() {
 	local out = [], pairs = {}
@@ -505,11 +542,19 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			local h = SoloNorm(SoloFlat(nq))
 			exit = SoloFindFloor(qo.x + h.x * 64, qo.y + h.y * 64, qo.z + 48, qo.z - SOLO_MAX_DROP)
 		}
-		// exit facing straight up (floor portal) would fling us back up into it: not a walking edge
+		// exit facing straight up (floor portal): we pop up out of it and are steered sideways onto the floor beside it
+		// (SoloBotHopTick). One edge per landing side, so the search picks the side the way goes on from
+		// (mp_coop_paint_conversion: two floor portals across the pit by the disassembler - the pair was left out and
+		// the bot walked down into the pit)
 		local type = "portal"
 		if (exit == null && entry != null && np.z > 0.9 && SoloMapPortalLanding != null) {
 			exit = SoloMapPortalLanding(q)
 			if (exit != null) type = "portal_flight"
+		}
+		if (exit == null && entry != null && nq.z > 0.9) {
+			local lands = SoloUpPortalLandings(q)
+			foreach (f in lands) out.append({ from = p, entry = entry, exit = f, type = "portal", entryOnBridge = entryOnBridge })
+			if (lands.len() > 0) { SoloLog("portal pair " + p + " -> " + q + ": up-facing exit, " + lands.len() + " landing sides"); continue }
 		}
 		if (entry != null && exit != null) out.append({ from = p, entry = entry, exit = exit, type = type, entryOnBridge = entryOnBridge })
 		else SoloLog("portal pair " + p + " -> " + q + " left out: " + (entry == null ? "no floor to walk in from (normal " + SoloVecStr(np) + ")" : "") +
@@ -597,6 +642,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		guide = goalWaypoint == null && ::SoloMapPathGuide != null ? ::SoloMapPathGuide(from, goal) : null
 	}
 	SoloPathPortalCosts(SoloPath.search.portals, goal)
+	SoloPath.search.holes <- SoloFloorPortalHoles()
 	SoloPath.search.fsegs <- SoloFunnelSegs()
 	SoloGelSearchInit(SoloPath.search)
 	start.f = SoloPathEstimate(SoloPath.search, from)
@@ -798,6 +844,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	if (!("wc" in s)) s.wc <- {}
 	if (key in s.wc) return s.wc[key]
 	local base = Vector(pos.x, pos.y, pos.z + SOLO_KNEE), c = 0.0
+	local ents = SoloEntSolidNear(base, SOLO_WALL_CLEAR)
 	foreach (d in SOLO_DIRS) {
 		local tr = SoloTrace(base, base + d * SOLO_WALL_CLEAR, SoloIgnore())
 		local frac = tr.hit ? tr.frac : 1.0
@@ -807,6 +854,12 @@ Solo.tickFns.append(SoloPropDoorPoll)
 				if (SoloInEntSolid(base + d * (SOLO_WALL_CLEAR * k * 0.25), 0.0)) { frac = k * 0.25 - 0.125; break }
 		}
 		if (frac < 1.0) c += (1.0 - frac) * SOLO_WALL_CLEAR * 1.5
+	}
+	// an entity / player-clip corner sitting between the 8 probe rays (a railing's end) still counts when it is close
+	// (body half-width 16: within 22 leaves under 6u, so the bot clips it while turning past)
+	if (ents) {
+		if (SoloInEntSolid(base, 22.0)) c += 40.0
+		else if (SoloInEntSolid(base, 28.0)) c += 12.0
 	}
 	s.wc[key] <- c
 	return c
@@ -850,17 +903,10 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	local hh = h < -SOLO_JUMP_UP ? -SOLO_JUMP_UP : h
 	local tj = (vz + sqrt(vz * vz + 2.0 * SOLO_GRAVITY * hh)) / SOLO_GRAVITY
 	local jump = SOLO_WALK_SPEED * tj
-	local ents = SoloEntSolidNear(base, SOLO_WALL_CLEAR)
 	return { walk = walk, jump = jump }
 }
 // (up to 6 cells: the jump range check below is what limits it - mp_coop_catapult_2: from the side of a light bridge
 // to a floor ~100u across, a jump of about 150u, but the landing was searched only 4 cells (96u) out: "no path")
-	// an entity / player-clip corner sitting between the 8 probe rays (a railing's end) still counts when it is close
-	// (body half-width 16: within 22 leaves under 6u, so the bot clips it while turning past)
-	if (ents) {
-		if (SoloInEntSolid(base, 22.0)) c += 40.0
-		else if (SoloInEntSolid(base, 28.0)) c += 12.0
-	}
 ::SoloPathLeaps <- function(s, cur, d, len, gapZ) {
 	local p = cur.pos
 	for (local n = 2; n <= 6; n++) {
@@ -902,6 +948,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if (f == null) { SoloPathLeaps(s, cur, d, len, -100000.0); continue }
 		local dz = f.z - p.z
 		if (dz > SOLO_JUMP_UP) continue
+		// an open floor portal is a hole, not floor: walking over it drops the body in (its portal edge goes in on purpose)
+		if (s.holes.len() > 0 && SoloInFloorHole(s.holes, f)) continue
 		if (!SoloClearBetween(p, f, dz > 0 ? dz + 4 : 0)) continue
 		local type = dz > SOLO_STEP_UP ? "jump" : (dz < -SOLO_STEP_UP ? "drop" : "walk")
 		if (type == "drop" && !SoloDropRoom(p, f)) continue
@@ -911,7 +959,10 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if (dz < -SOLO_JUMP_UP) SoloPathLeaps(s, cur, d, len, f.z)
 	}
 	foreach (e in s.portals) {
-		if (SoloFlat(e.entry - p).Length() >= SOLO_CELL * 1.6) continue
+		// (a floor portal's centre: nodes stop at the rim of its opening, up to ~54u out along its long side)
+		if (!e.from.IsValid()) continue
+		local reach = e.from.GetForwardVector().z > 0.5 ? SOLO_PORTAL_HALF_H + SOLO_CELL : SOLO_CELL * 1.6
+		if (SoloFlat(e.entry - p).Length() >= reach) continue
 		// A node underneath a light bridge cannot walk through the part of the portal above it.
 		if ("entryOnBridge" in e && e.entryOnBridge) {
 			if (fabs(e.entry.z - p.z) > 8 || !SoloWalkable(p, e.entry)) continue
