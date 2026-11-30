@@ -16,8 +16,8 @@
 		Solo.human.SetOrigin(Vector(2910, -980, 0)); Solo.human.SetVelocity(Vector(0, 0, 0))
 		Solo.bot.SetOrigin(Vector(2900, -940, 0)); Solo.bot.SetVelocity(Vector(0, 0, 0))
 		EW(t, 0.6); break
-	case 1: SoloBotFire(0, { pos = Vector(3040, -935, EZ[E.tries]), normal = Vector(-1, 0, 0) }); EW(t, 1.0); break
-	case 2: SoloBotFire(1, { pos = Vector(3040, -1030, EZ[E.tries]), normal = Vector(-1, 0, 0) }); EW(t, 1.0); break
+	case 1: SoloTestPortal(Solo.bot, 0, Vector(3040, -935, EZ[E.tries]), Vector(-1, 0, 0)); EW(t, 1.0); break
+	case 2: SoloTestPortal(Solo.bot, 1, Vector(3040, -1030, EZ[E.tries]), Vector(-1, 0, 0)); EW(t, 1.0); break
 	case 3:
 		E.p0 = SoloPortalOf(Solo.bot, 0); E.p1 = SoloPortalOf(Solo.bot, 1)
 		local ok = SoloPortalOpen(E.p0) && SoloPortalOpen(E.p1)
