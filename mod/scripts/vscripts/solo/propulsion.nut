@@ -7,7 +7,11 @@
 
 ::SoloPropulsionFloor <- function(pos, z) {
 	local tr = SoloTrace(Vector(pos.x, pos.y, z + 26), Vector(pos.x, pos.y, z - 26), SoloIgnore())
-	return tr.hit && tr.frac > 0.001 ? tr.pos : null
+	local f = tr.hit && tr.frac > 0.001 ? tr.pos : null
+	// a light bridge is an entity the world trace goes through, and painted it makes a runway too
+	// (mp_coop_2paints_1bridge: the long jump up to the exit platform runs along one)
+	local ez = SoloEntFloorZ(pos.x, pos.y, z + 26, f != null ? f.z + 0.5 : z - 26, "projected_wall_entity")
+	return ez != null ? Vector(pos.x, pos.y, ez) : f
 }
 
 // Use the same live paint samples for straight walking segments and wall-portal approaches.

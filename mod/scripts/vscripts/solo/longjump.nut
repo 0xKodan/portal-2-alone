@@ -76,6 +76,23 @@
 	local from = s.best[startKey]
 	local h = SoloLongjumpSpeed(orange), vz = SOLO_LONGJUMP_VZ
 	local takeoff = p - dir * (step * 0.5)
+	// live check at run time: the strip (evenly thinned) and the bounce cell
+	local samples = [], n = cells.len() < 10 ? cells.len() : 10
+	for (local i = 0; i < n; i++) samples.append({ pos = cells[(i * cells.len() / n).tointeger()] })
+	samples.append({ pos = p })
+	// A wall across the run that the map fix says throws the arc back (repulsion gel on it): the landing is behind
+	// the runway, up where the rebound carries the body (mp_coop_2paints_1bridge's exit platform).
+	if ("rebound" in s.gel && s.gel.rebound != null && ("paint" in s.gel.rebound)) {
+		local rb = s.gel.rebound.plan(s.gel.rebound.paint, p, dir, h)
+		if (rb != null && !(SoloKey(rb.land) in s.closed)) {
+			local run = { start = start, dir = dir, takeoff = takeoff, blue = p, orange = orange, h = h, vz = vz,
+				flight = rb.flight, samples = samples, rebound = rb }
+			SoloLog(format("longjump: runway %s -> bounce %s (%.0fu of speed paint, ~%.0f u/s) -> rebound off the wall at x %.0f -> landing %s",
+				SoloVecStr(start), SoloVecStr(p), orange, h, rb.wallX, SoloVecStr(rb.land)))
+			SoloPathPush(s, from, rb.land, (p - start).Length() * 0.65 + (rb.land - p).Length() + 120.0, "longjump", null, run)
+			return true
+		}
+	}
 	local above = takeoff.z + vz * vz / (2.0 * SOLO_GRAVITY), below = takeoff.z - 400.0
 	local far = h * SOLO_LONGJUMP_TRIM_HI * SoloFallTime(vz, takeoff.z - below)
 	local best = null
@@ -110,10 +127,6 @@
 		return
 	}
 	if ((best.f - s.goal).Length() >= (p - s.goal).Length() - SOLO_CELL) return
-	// live check at run time: the strip (evenly thinned) and the bounce cell
-	local samples = [], n = cells.len() < 10 ? cells.len() : 10
-	for (local i = 0; i < n; i++) samples.append({ pos = cells[(i * cells.len() / n).tointeger()] })
-	samples.append({ pos = p })
 	local run = { start = start, dir = dir, takeoff = takeoff, blue = p, orange = orange, h = h, vz = vz,
 		flight = best.flight, samples = samples }
 	SoloLog(format("longjump: runway %s -> bounce %s (%.0fu of speed paint, ~%.0f u/s) -> landing %s (%.0fu, natural %.0fu)",
@@ -278,6 +291,7 @@
 		SoloLongjumpSteer(lj, o, line + r.dir * 300)
 		return
 	}
+	if ("rebound" in r) { SoloLongjumpReboundAir(t, m, wp, o, v, lj, r, fail); return }
 	// air: let go once down; until then trim the horizontal speed toward the landing
 	local d = SoloFlat(wp.pos - o)
 	if (t - lj.t0 > 0.3 && v.z <= 0 && SoloGelGroundContact(o)) {
@@ -318,5 +332,67 @@
 	local side = (d - r.dir * ahead) * (1.0 / remaining)
 	if (side.Length() > 60) side = SoloNorm(side) * 60.0
 	local nv = r.dir * want + side
+	bot.SetVelocity(Vector(nv.x, nv.y, v.z))
+}
+
+// ---- Rebound off a wall across the run ------------------------------------------------------------------------------
+// The first bounce throws the body at a wall painted with repulsion gel; the engine bounces it back off that wall,
+// up and the way it came, onto a landing behind the runway. On the way to the wall the held key keeps the speed and the
+// script stays out of it; once the body comes back the key goes and the script trims the speed toward the landing
+// like the long jump's air control (the engine's wall bounce decides the height - the log shows what it gave).
+::SOLO_LONGJUMP_REBOUND_TRIM_LO <- 0.6
+::SOLO_LONGJUMP_REBOUND_TRIM_HI <- 1.15
+
+::SoloLongjumpReboundAir <- function(t, m, wp, o, v, lj, r, fail) {
+	local bot = Solo.bot, rb = r.rebound
+	if (!("back" in lj)) lj.back <- null
+	if (lj.back == null) {
+		if (SoloDot(SoloFlat(v), r.dir) < -60) {
+			lj.back = t
+			lj.held = false
+			SoloBotHoldForward(false)
+			lj.speed = SoloFlat(v).Length()
+			SoloLog(format("longjump: rebounded off the wall at %s v %s (apex ~%.0f, landing at z %.0f)", SoloVecStr(o), SoloVecStr(v),
+				o.z + (v.z > 0 ? v.z * v.z / (2.0 * SOLO_GRAVITY) : 0.0), wp.pos.z))
+			return
+		}
+		if (t - lj.t0 > 0.3 && v.z <= 0 && SoloGelGroundContact(o)) {
+			SoloLog("longjump: came down before the wall at " + SoloVecStr(o) + " v " + SoloVecStr(v))
+			fail("봇: 벽의 파란 젤에 튕기지 못함"); return
+		}
+		if (t - lj.t0 > 2.0) {
+			SoloLog("longjump: no rebound off the wall by " + SoloVecStr(o) + " v " + SoloVecStr(v))
+			fail("봇: 벽의 파란 젤에 튕기지 못함"); return
+		}
+		return
+	}
+	local d = SoloFlat(wp.pos - o)
+	if (t - lj.back > 0.2 && v.z <= 0 && SoloGelGroundContact(o)) {
+		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloLog("longjump: landed after the rebound at " + SoloVecStr(o) + " (planned " + SoloVecStr(wp.pos) + ")")
+		if (fabs(o.z - wp.pos.z) > 16 || (d.Length() > 48 && !SoloWalkableWide(o, wp.pos))) {
+			fail("봇: 벽에 튕긴 뒤 착지 지점에 닿지 못함"); return
+		}
+		if (d.Length() > 48) {
+			m.path[m.k] = { pos = wp.pos, type = "walk", portal = null }
+			m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
+			return
+		}
+		m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
+		return
+	}
+	if (t - lj.back > r.flight || (v.z < 0 && o.z < wp.pos.z - 64)) {
+		SoloLog("longjump: fell short after the rebound at " + SoloVecStr(o) + " v " + SoloVecStr(v))
+		fail("봇: 벽에 튕긴 뒤 착지 지점에 닿지 못함"); return
+	}
+	local remaining = SoloFallTime(v.z, o.z - wp.pos.z)
+	if (remaining < 0.05) return   // (the arc no longer reaches the landing's height: nothing to trim toward)
+	local back = r.dir * -1, ahead = SoloDot(d, back), want = ahead / remaining
+	local lo = lj.speed * SOLO_LONGJUMP_REBOUND_TRIM_LO, hi = lj.speed * SOLO_LONGJUMP_REBOUND_TRIM_HI
+	if (want < lo) want = lo
+	if (want > hi) want = hi
+	local side = (d - back * ahead) * (1.0 / remaining)
+	if (side.Length() > 80) side = SoloNorm(side) * 80.0
+	local nv = back * want + side
 	bot.SetVelocity(Vector(nv.x, nv.y, v.z))
 }
