@@ -220,8 +220,7 @@
 	SoloExitLift.target = null
 	SoloPathCancel()
 	SoloBot.move = null
-	local v = Solo.bot.GetVelocity()
-	Solo.bot.SetVelocity(Vector(0, 0, v.z))
+	SoloBotBrake()
 	local other = null
 	local lifts = SoloExitLifts()
 	if ("entry" in lift) lifts = lift.prefix == "track5-" ? SoloHubPaintHatches() : SoloPaintExitLifts()

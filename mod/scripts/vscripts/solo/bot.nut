@@ -1,5 +1,5 @@
 // Bot = slot-2 player entity, driven server-side:
-//  - movement: SetVelocity every tick toward a target (keyboard input can't reach slot 2)
+//  - movement: native input every tick toward a target (drive.nut: the plugin writes the bot's usercmd)
 //  - aim:      "cmd2 setang"
 //  - portals:  weapon_portalgun FirePortal1/2 (legit: real surface checks), or portal_place in assist mode
 // Two independent channels: `move` (walking) and `act` (aim + fire), so the bot can shoot while walking.
@@ -14,7 +14,7 @@
 
 ::SOLO_WALK_SPEED <- 175.0
 ::SOLO_ARRIVE_DIST <- 14.0
-::SOLO_JUMP_SPEED <- 240.0
+::SOLO_JUMP_SPEED <- SOLO_NATIVE_MOVE ? SOLO_NATIVE_JUMP_SPEED : 240.0   // native: what the engine's jump gives (drive.nut)
 ::SOLO_GRAVITY <- 600.0
 ::SOLO_PORTAL_HALF_H <- 54.0
 
@@ -36,8 +36,7 @@
 	if ("SoloExitLift" in getroottable()) SoloExitLift.target = null
 	SoloBot.move = null
 	SoloBot.act = null
-	local v = Solo.bot.GetVelocity()
-	Solo.bot.SetVelocity(Vector(0, 0, v.z))
+	SoloBotBrake()
 }
 
 ::SoloBotMoveTo <- function(pos) {
@@ -508,15 +507,13 @@
 	if (!SoloOnGround(Solo.bot)) return
 	SoloLog("bot crouch-jump at " + SoloVecStr(Solo.bot.GetOrigin()))
 	SoloBotCmd("+duck")
-	local v = Solo.bot.GetVelocity()
-	Solo.bot.SetVelocity(Vector(v.x, v.y, SOLO_JUMP_SPEED))
+	SoloBotNativeJump(true)
 	SoloLater(0.9, function() { SoloBotCmd("-duck") })
 }
 
 ::SoloBotJump <- function() {
 	if (!SoloOnGround(Solo.bot)) return
-	local v = Solo.bot.GetVelocity()
-	Solo.bot.SetVelocity(Vector(v.x, v.y, SOLO_JUMP_SPEED))
+	SoloBotNativeJump(false)
 }
 
 // ---- path-based movement -------------------------------------------------------------------
@@ -762,7 +759,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// rest where it lands
 	local fast = SoloFlat(v).Length() > SOLO_WALK_SPEED * 1.5
 	local flying = (!SoloOnGround(Solo.bot) && (::SoloBotFlung != 0.0 || v.z > 150)) || (fast && Time() - ::SoloBotThrowT < 5.0)
-	if (!flying && (m == null || !("viaPortal" in m) || !m.viaPortal)) Solo.bot.SetVelocity(Vector(0, 0, v.z))
+	if (!flying && (m == null || !("viaPortal" in m) || !m.viaPortal)) SoloBotBrake()
 	if (msg != "") SoloHud(msg, 1.2)
 	if (m != null && m.onDone != null) m.onDone(ok)
 }
@@ -861,7 +858,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			}
 		}
 	}
-	bot.SetVelocity(Vector(want.x, want.y, v.z))
+	SoloBotVel(Vector(want.x, want.y, v.z))
 }
 
 // The linked exit of `portal` when it faces straight up (a floor portal), else null
@@ -985,7 +982,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			SoloPropulsionAfterPortal(m, t, nv)
 		} else {
 			if ("speedRun" in m) delete m.speedRun
-			if (nv.z < -50) bot.SetVelocity(Vector(0, 0, nv.z))
+			if (nv.z < -50) SoloBotVel(Vector(0, 0, nv.z))
 		}
 		m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t
 		if (j >= m.path.len()) { m.viaPortal <- true; SoloBotMoveDone(m.onDone == null, m.onDone == null ? "봇: 포탈로 다른 곳에 나옴" : ""); return }
@@ -1024,7 +1021,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			local floorZ = SoloEntFloorZ(wp.pos.x, wp.pos.y, o.z + SOLO_JUMP_UP + 4, wp.pos.z + 24)
 			if (floorZ != null) {
 				if (!("dropChangedAt" in m)) m.dropChangedAt <- t
-				bot.SetVelocity(Vector(0, 0, v.z))
+				SoloBotVel(Vector(0, 0, v.z))
 				if (t - m.dropChangedAt >= 0.5) {
 					::SoloReplanBudget--
 					SoloLog(format("drop floor rose from %.1f to %.1f - re-plan to %s", wp.pos.z, floorZ, SoloVecStr(m.goal)))
@@ -1071,8 +1068,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 					// ease into it: snapping there in one tick halved the speed at the top of a leap jump - a visible
 					// brake in the air
 					local cur = SoloFlat(v)
-					need = cur + (need - cur) * 0.25
-					bot.SetVelocity(Vector(need.x, need.y, v.z))
+					if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(need.x, need.y, v.z))   // the engine's air control eases by itself
+					else { need = cur + (need - cur) * 0.25; bot.SetVelocity(Vector(need.x, need.y, v.z)) }
 				}
 			}
 			return
@@ -1125,11 +1122,11 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			m.leapJumpT = null
 			if (SoloFindFloor(o.x + dir.x * 18, o.y + dir.y * 18, o.z + 4, o.z - SOLO_STEP_UP - 4) == null) {
 				SoloLog("leap: jump input missed - push off " + SoloVecStr(o))
-				bot.SetVelocity(Vector(v.x, v.y, SOLO_JUMP_SPEED))
+				SoloBotNativeJump(false)
 				return
 			}
 		}
-		bot.SetVelocity(Vector(want.x, want.y, v.z))
+		SoloBotVel(Vector(want.x, want.y, v.z))
 		// face the way we actually move (quicker on a leap: a jump taken looking off to the side reads as a shove)
 		if (SoloBot.act == null && t - SoloBot.lastFaceT > (leap ? 0.1 : 0.3)) {
 			SoloBot.lastFaceT = t
@@ -1177,7 +1174,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		m.jumped = true
 		// something low overhead (a light bridge: an entity floor 40-140u above us): jump crouched (36u hull)
 		local low = SoloEntFloorZ(o.x, o.y, o.z + 140, o.z + 40) != null || SoloEntFloorZ(wp.pos.x, wp.pos.y, wp.pos.z + 120, wp.pos.z + 30) != null
-		if (low) SoloBotDuckJump(); else SoloBotJump()
+		// a native jump lifts the feet ~43u: a step up near SOLO_JUMP_UP (44) needs the legs pulled up (crouch-jump)
+		if (low || (SOLO_NATIVE_MOVE && wp.pos.z - o.z > 30.0)) SoloBotDuckJump(); else SoloBotJump()
 		v = bot.GetVelocity()   // keep the jump: the steering below writes v.z back
 	}
 
@@ -1212,14 +1210,15 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// walking velocity must not replace the throw's sideways speed
 	if (SoloOnGround(bot) && !(v.z > 150 && !m.jumped)) {
 		if (dist > 24) want = SoloWallNudge(o, want)
-		bot.SetVelocity(Vector(want.x, want.y, v.z))
+		SoloBotVel(Vector(want.x, want.y, v.z))
 	}
 	else {
 		// limited air control: steer horizontal velocity toward target
 		local h = SoloFlat(v), dv = want - h
 		local maxStep = 12.0
 		if (dv.Length() > maxStep) dv = SoloNorm(dv) * maxStep
-		bot.SetVelocity(Vector(v.x + dv.x, v.y + dv.y, v.z))
+		if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(want.x, want.y, v.z))   // the engine's own air control
+		else bot.SetVelocity(Vector(v.x + dv.x, v.y + dv.y, v.z))
 	}
 
 	// look where we're going (cosmetic + so the bot's view isn't stale), unless aiming
@@ -1394,7 +1393,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local want = dist < 4.0 ? Vector(0, 0, 0) : SoloNorm(d) * (dist * 2.0 < SOLO_WALK_SPEED ? dist * 2.0 : SOLO_WALK_SPEED)
 	local h = SoloFlat(v), dv = want - h, maxStep = 8.0
 	if (dv.Length() > maxStep) dv = SoloNorm(dv) * maxStep
-	bot.SetVelocity(Vector(v.x + dv.x, v.y + dv.y, v.z))
+	if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(want.x, want.y, v.z))
+	else bot.SetVelocity(Vector(v.x + dv.x, v.y + dv.y, v.z))
 }
 ::SoloHookCatapults <- function() {
 	::SoloCatapultsHooked = true

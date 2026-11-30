@@ -140,8 +140,7 @@
 		SoloLog("panel at x " + c + " is down ahead of the bot at " + SoloVecStr(o) + " - wait in front of it, then on to " + SoloVecStr(goal))
 		SoloPathCancel()
 		SoloBot.move = null
-		local v = bot.GetVelocity()
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotBrake()
 		// (to the grating in front of it, if that is still ahead; then the same move again - a lever pull keeps its pull)
 		SoloBotMoveGate(goal, ("retry" in m) ? m.retry : null)
 		return

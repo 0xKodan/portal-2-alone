@@ -206,8 +206,7 @@
 	SoloLog("chase end: " + why)
 	if (c != null && c.goal != null && SoloBot.move != null && SoloBot.move.goal == c.goal) {
 		SoloBot.move = null
-		local v = Solo.bot.GetVelocity()
-		Solo.bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotBrake()
 	}
 }
 
@@ -268,7 +267,7 @@
 	local moving = cube.GetVelocity().Length() > 60.0
 	// right under it already: stand still and let it come
 	if (SoloFlat(land - o).Length() < 24.0) {
-		if (SoloBot.move != null && SoloBot.move.goal == c.goal) { SoloBot.move = null; local v = Solo.bot.GetVelocity(); Solo.bot.SetVelocity(Vector(0, 0, v.z)) }
+		if (SoloBot.move != null && SoloBot.move.goal == c.goal) { SoloBot.move = null; SoloBotBrake() }
 		c.planT = t + 0.1
 		if (!moving && d >= SOLO_CHASE_REACH) {   // resting out of reach right above the bot (on a ledge)
 			c.fails++
