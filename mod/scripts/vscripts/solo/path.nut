@@ -356,6 +356,9 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		foreach (z in zs)
 			if (SoloTrace(Vector(p0.x, p0.y, z), Vector(p1.x, p1.y, z), SoloIgnore()).hit) return false
 	}
+	// the wide check keeps the same margin off entity walls and player clips (railings), ends trimmed the same way
+	if (wide && trim.Length() > 0.1 && SoloSegmentInEntSolid(Vector(a.x + trim.x, a.y + trim.y, zk),
+		Vector(b.x - trim.x, b.y - trim.y, zk), half - 2.0)) return false
 	return true
 }
 
@@ -782,7 +785,13 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	local base = Vector(pos.x, pos.y, pos.z + SOLO_KNEE), c = 0.0
 	foreach (d in SOLO_DIRS) {
 		local tr = SoloTrace(base, base + d * SOLO_WALL_CLEAR, SoloIgnore())
-		if (tr.hit) c += (1.0 - tr.frac) * SOLO_WALL_CLEAR * 1.5
+		local frac = tr.hit ? tr.frac : 1.0
+		// entity walls and world player clips (railings) are not seen by the trace: probe them along the same ray
+		if (ents) {
+			for (local k = 1; k <= 4 && k * 0.25 < frac; k++)
+				if (SoloInEntSolid(base + d * (SOLO_WALL_CLEAR * k * 0.25), 0.0)) { frac = k * 0.25 - 0.125; break }
+		}
+		if (frac < 1.0) c += (1.0 - frac) * SOLO_WALL_CLEAR * 1.5
 	}
 	s.wc[key] <- c
 	return c
@@ -826,6 +835,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	local hh = h < -SOLO_JUMP_UP ? -SOLO_JUMP_UP : h
 	local tj = (vz + sqrt(vz * vz + 2.0 * SOLO_GRAVITY * hh)) / SOLO_GRAVITY
 	local jump = SOLO_WALK_SPEED * tj
+	local ents = SoloEntSolidNear(base, SOLO_WALL_CLEAR)
 	return { walk = walk, jump = jump }
 }
 // (up to 6 cells: the jump range check below is what limits it - mp_coop_catapult_2: from the side of a light bridge
