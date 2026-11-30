@@ -71,7 +71,49 @@
 		SoloPath.hazards.append({ mins = o + e.GetBoundingMins(), maxs = o + e.GetBoundingMaxs() })
 	}
 	if (::SoloPathMapHazards != null) ::SoloPathMapHazards(SoloPath.hazards)
+	SoloRefreshPlateZones()
 	SoloRefreshObstacles()
+}
+
+// Aerial faith plates' catapult triggers: a walking path keeps the body out of them (a move ping next to a plate
+// walked or jumped across it and the plate threw the bot away - mp_coop_catapult_catch). Riding a plate is its own
+// ping (catapult_ride: SoloBotOntoFaithPlate's last step is not path-searched). Kept apart from the trigger_hurt
+// hazards: fling landings and the like may still come down on a plate.
+::SoloPath.plates <- []   // [ {mins, maxs} ] catapult boxes with a faith plate in them, widened by the body
+::SOLO_PLATE_PAD <- 18.0
+::SoloRefreshPlateZones <- function() {
+	SoloPath.plates = []
+	local plates = [], e = null
+	while ((e = Entities.FindByModel(e, SOLO_FAITH_PLATE_MODEL)) != null) plates.append(e.GetOrigin())
+	if (plates.len() == 0) return
+	e = null
+	while ((e = Entities.FindByClassname(e, "trigger_catapult")) != null) {
+		local o = e.GetOrigin(), lo = o + e.GetBoundingMins(), hi = o + e.GetBoundingMaxs()
+		foreach (p in plates) {
+			if (p.x < lo.x - 8 || p.x > hi.x + 8 || p.y < lo.y - 8 || p.y > hi.y + 8 || p.z < lo.z - 32 || p.z > hi.z) continue
+			local pad = SOLO_PLATE_PAD
+			SoloPath.plates.append({ mins = Vector(lo.x - pad, lo.y - pad, lo.z - 24), maxs = Vector(hi.x + pad, hi.y + pad, hi.z) })
+			break
+		}
+	}
+}
+::SoloInPlateZone <- function(p) {
+	foreach (h in SoloPath.plates)
+		if (p.x > h.mins.x && p.x < h.maxs.x && p.y > h.mins.y && p.y < h.maxs.y && p.z > h.mins.z && p.z < h.maxs.z)
+			return true
+	return false
+}
+// a walk / leap from a to b passing through a plate's trigger (sampled every 8u)
+::SoloCrossesPlateZone <- function(a, b) {
+	if (SoloPath.plates.len() == 0) return false
+	// starting at a plate's edge (landed beside it, the pad reaches past the trigger): walking out is fine, back in is not
+	local n = (SoloFlat(b - a).Length() / 8.0).tointeger() + 1, leaving = SoloInPlateZone(a)
+	for (local i = 1; i <= n; i++) {
+		local inside = SoloInPlateZone(a + (b - a) * (i.tofloat() / n))
+		if (!inside) leaving = false
+		else if (!leaving) return true
+	}
+	return false
 }
 
 // ---------------------------------------------------------------- dynamic obstacles
@@ -311,6 +353,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 ::SoloWalkableW <- function(a, b, half) {
 	local d = SoloFlat(b - a), len = d.Length()
 	if (!SoloClearBetweenW(a, b, 0, half)) return false
+	if (SoloCrossesPlateZone(a, b)) return false
 	local n = (len / 16.0).tointeger()
 	local prevZ = a.z
 	for (local i = 1; i <= n; i++) {
@@ -749,6 +792,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 ::SoloPathPush <- function(s, cur, pos, cost, type, portal, gel = null) {
 	if (SoloInHazard(pos)) return
 	if (portal == null && gel == null && SoloPathCrossesFunnel(s, cur.pos, pos)) return
+	if (portal == null && SoloCrossesPlateZone(cur.pos, pos)) return
 	local key = SoloKey(pos)
 	if (key in s.closed) return
 	local g = cur.g + cost + SoloWallCost(s, key, pos)
