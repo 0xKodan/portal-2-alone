@@ -37,7 +37,7 @@
 ::SoloSigPing <- function(sig) {
 	local n = sig.normal.Length() > 0.5 ? SoloNorm(sig.normal) : Vector(0, 0, 1)
 	local dir = SoloNorm(sig.pos - Solo.human.EyePosition())
-	return { pos = sig.pos, normal = n, dir = dir, isFloor = n.z > 0.7, isWall = fabs(n.z) <= 0.7 }
+	return { pos = sig.pos, normal = n, dir = dir, isFloor = n.z > 0.7, isWall = fabs(n.z) <= 0.7, eye = Solo.human.EyePosition() }
 }
 
 // Grating floors (mp_coop_wall_5): they stop bodies but not ping rays - the ping lands on whatever is far below.

@@ -74,7 +74,10 @@
 	}
 	// line of sight from the bot's eye to the target point: the engine's own portal-shot trace when the plugin has it
 	// (asked once per spot; the answer comes back a frame later in SoloShotTraceDone), else the script's estimate
-	local eye = bot.EyePosition(), aimAt = ping.pos + ping.normal * 1.5
+	local eye = bot.EyePosition(), tpos = ping.pos
+	// the human saw the target through a small opening: aim through that opening (SoloThroughAim)
+	if ("through" in ping) { local ta = SoloThroughAim(ping, eye); if (ta != null) tpos = ta }
+	local aimAt = tpos + ping.normal * 1.5
 	if (::SoloShotEngine != false && !("engineChecked" in ping)) {
 		local req = { idx = idx, ping = ping, aimAt = aimAt, t = Time() }
 		::SoloShotReq = req
@@ -103,6 +106,10 @@
 		if (tries < 2) {
 			ping.fireFromTries <- tries + 1
 			SoloFireKeepMove(ping)
+			if (::SoloShotEngine == true && "through" in ping) {
+				local tl = SoloFireSpotsThrough(ping, Solo.bot.GetOrigin())
+				if (tl.len() > 0) { SoloFireSpotEngine(idx, ping, aimAt, tl, 0); return }
+			}
 			if (::SoloShotEngine == true) { SoloFireSpotEngine(idx, ping, aimAt, SoloFireSpots(aimAt, Solo.bot.GetOrigin()), 0); return }
 			local spot = SoloFireSpot(aimAt, null)
 			if (spot != null) { SoloFireGo(idx, ping, spot); return }
@@ -111,8 +118,9 @@
 		SoloFireResume(ping)
 		return
 	}
-	SoloBotFace(ping.pos)
-	SoloBot.act = { kind = "fire", idx = idx, pos = ping.pos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = null, firedAt = 0.0, ping = ping }
+	if (tpos != ping.pos) SoloLog("fire: aiming through the opening at " + SoloVecStr(tpos) + " (" + format("%.0f", (tpos - ping.pos).Length()) + "u off the ping)")
+	SoloBotFace(tpos)
+	SoloBot.act = { kind = "fire", idx = idx, pos = tpos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = null, firedAt = 0.0, ping = ping }
 }
 
 // the plugin's answer to solo_shottrace: where a portal shot from the bot's eye would stop, and that surface
@@ -152,6 +160,13 @@
 	// no-portal surface: SURF_NOPORTAL (0x20); glass: CONTENTS_WINDOW (0x2)
 	SoloLog(format("shot line: %s - hit %s (%.0fu short) surface %s flags 0x%X contents 0x%X%s%s", clear ? "clear" : "BLOCKED",
 		SoloVecStr(hit), (hit - r.aimAt).Length(), surface, flags, contents, (flags & 0x20) ? " no-portal" : "", (contents & 0x2) ? " glass" : ""))
+	// blocked on the way: if the human's own line passes an opening in what blocked us, try once more from here
+	// aimed through that opening
+	if (!clear && !("through" in r.ping) && SoloThroughFind(r.ping, hit, Vector(nx, ny, nz))
+		&& SoloThroughAim(r.ping, Solo.bot.EyePosition()) != null) {
+		SoloBotFire(r.idx, r.ping)
+		return
+	}
 	r.ping.engineChecked <- true
 	r.ping.engineClear <- clear
 	SoloBotFire(r.idx, r.ping)
@@ -238,11 +253,95 @@
 ::SoloFireSpotEngine <- function(idx, ping, aimAt, list, i) {
 	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud("봇이 쏠 수 있는 자리를 못 찾음", 1.5); SoloFireResume(ping); return }
 	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
-	::SoloShotReq = { kind = "spot", aimAt = aimAt, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
+	local aim = "aim" in list[i] ? list[i].aim : aimAt   // (spots from SoloFireSpotsThrough carry their own aim)
+	::SoloShotReq = { kind = "spot", aimAt = aim, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
 		local next = function() : (idx, ping, aimAt, list, i) { SoloFireSpotEngine(idx, ping, aimAt, list, i + 1) }
 		if (clear) SoloFireGo(idx, ping, list[i].pos, next); else next()
 	} }
-	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", Solo.bot.entindex(), e.x, e.y, e.z, aimAt.x, aimAt.y, aimAt.z))
+	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", Solo.bot.entindex(), e.x, e.y, e.z, aim.x, aim.y, aim.z))
+}
+
+// ---- shooting through a small opening -------------------------------------------------------------------
+// mp_coop_paint_crazy_box: the human sees the ceiling through a small octagonal hole in a glass wall and pings it. The
+// bot's straight line to that very point hits the glass or the hole's rim from anywhere but the human's own spot, so
+// only a ping placed exactly right ever worked. A real shot through a hole just needs to go through the hole: find
+// where the human's line crosses the wall that blocked the bot (the opening), and from each spot aim along the line
+// from the bot's eye through the opening - the portal lands a little off the ping on the same surface, which is what
+// the human meant anyway.
+::SOLO_THROUGH_SLACK <- 112.0   // how far off the ping such a shot may land
+// ping.through = the opening's candidate points on the human's line; true when there are any
+::SoloThroughFind <- function(ping, hit, n) {
+	ping.through <- []
+	if (!("eye" in ping)) return false
+	local e = ping.eye, v = ping.pos - e, dist = v.Length()
+	if (dist < 96) return false
+	local d = v * (1.0 / dist), pts = []
+	// the human's line crossing the blocking surface's plane (the glass around the hole) ...
+	local dn = SoloDot(n, d)
+	if (n.Length() > 0.5 && fabs(dn) > 0.2) pts.append(e + d * (SoloDot(n, hit - e) / dn))
+	// ... and its point nearest to where we were blocked (when that hit was the hole's rim, whose plane runs along the line)
+	pts.append(e + d * SoloDot(d, hit - e))
+	foreach (h in pts) {
+		local t = SoloDot(h - e, d)
+		if (t < 32 || t > dist - 32 || (h - hit).Length() > 200) continue
+		local dup = false
+		foreach (q in ping.through) if ((q - h).Length() < 8) dup = true
+		if (!dup) ping.through.append(h)
+	}
+	if (ping.through.len() > 0) {
+		local s = ""
+		foreach (h in ping.through) s += " " + SoloVecStr(h)
+		SoloLog("fire: the human's line passes an opening at" + s + " - aiming through it")
+	}
+	return ping.through.len() > 0
+}
+// From eye `eye`: the point on the ping's surface along the line through one of the opening points (nearest to the
+// ping), or null when none lands within SOLO_THROUGH_SLACK of it
+::SoloThroughAim <- function(ping, eye) {
+	if (!("through" in ping)) return null
+	local best = null, bd = SOLO_THROUGH_SLACK
+	foreach (h in ping.through) {
+		local a = SoloThroughAimVia(ping, eye, h)
+		if (a == null) continue
+		local dd = (a - ping.pos).Length()
+		if (dd <= bd) { bd = dd; best = a }
+	}
+	return best
+}
+::SoloThroughAimVia <- function(ping, eye, h) {
+	local w = h - eye, den = SoloDot(ping.normal, w)
+	if (fabs(den) < 0.0001) return null
+	local s = SoloDot(ping.normal, ping.pos - eye) / den
+	if (s < 1.05) return null   // the surface must lie beyond the opening
+	return eye + w * s
+}
+// Spots to shoot through the opening from: around the human (whose line goes through it) and the bot, nearest to the
+// bot and closest to the ping first; each with its own aim point
+::SoloFireSpotsThrough <- function(ping, awayFrom) {
+	local from = SoloBotFloor(), eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
+	local hf = SoloFindFloor(ping.eye.x, ping.eye.y, ping.eye.z, ping.eye.z - 200)
+	local cs = [], out = []
+	foreach (base in [hf, from]) {
+		if (base == null) continue
+		foreach (r in [24.0, 48.0, 72.0, 96.0, 128.0, 160.0])
+			for (local i = 0; i < 12; i++) { local a = i * PI / 6.0; cs.append(base + Vector(cos(a) * r, sin(a) * r, 0)) }
+	}
+	foreach (c in cs) {
+		local F = SoloFindFloor(c.x, c.y, from.z + 200, from.z - 200)
+		if (F == null || SoloInHazard(F)) continue
+		if (SoloFlat(F - Solo.human.GetOrigin()).Length() < 40) continue   // (the human stands there)
+		if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 12) continue
+		local dup = false
+		foreach (o in out) if (SoloFlat(o.pos - F).Length() < 16) { dup = true; break }
+		if (dup) continue
+		local a = SoloThroughAim(ping, F + Vector(0, 0, eyeH))
+		if (a == null) continue
+		out.append({ pos = F, aim = a + ping.normal * 1.5, cost = (F - from).Length() + fabs(F.z - from.z) + 2.0 * (a - ping.pos).Length() })
+	}
+	out.sort(function(x, y) { return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0) })
+	if (out.len() > 32) out.resize(32)
+	SoloLog("fire: " + out.len() + " spots to shoot through the opening from")
+	return out
 }
 
 ::SoloFireSpot <- function(aimAt, awayFrom) {   // (awayFrom: null, or skip spots near it)
