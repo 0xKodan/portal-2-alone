@@ -40,6 +40,9 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	mp_coop_paint_conversion = ["robo_rampa_01_panel", "robo_rampa_02_panel", "robo_rampa_03_panel", "robo_rampa_04_panel"]
 	// The same stairs again (stair_ramp_door + four panels).
 	mp_coop_paint_rat_maze = ["robo_rampa_05_panel", "robo_rampa_06_panel", "robo_rampa_07_panel", "robo_rampa_08_panel"]
+	// The box pusher func_doors (non-solid to players, path.nut SOLO_DOOR_SKIP) and the pusher's func_brush: their
+	// 72x192x128 box stood as a wall across the exit corridor and the path ended in front of it.
+	mp_coop_paint_crazy_box = ["exit_ramp_box_push_door", "exit_ramp_box_push_brush", "fling_lift_box_push_door"]
 }
 ::SoloEntFloorScan <- function() {
 	local out = [], map = GetMapName(), skip = map in SOLO_ENTFLOOR_SKIP ? SOLO_ENTFLOOR_SKIP[map] : []
