@@ -13,7 +13,7 @@
 ::SOLO_IN_JUMP <- 2
 ::SOLO_IN_DUCK <- 4
 
-::SoloDrive <- { fwd = 0.0, side = 0.0, buttons = 0, pitch = 999.0, yaw = 0.0, asked = false, sent = null, sentT = -100.0, jumpT = -100.0, brakeUntil = -100.0 }
+::SoloDrive <- { fwd = 0.0, side = 0.0, buttons = 0, pitch = 999.0, yaw = 0.0, asked = false, sent = null, sentT = -100.0, jumpT = -100.0, brakeUntil = -100.0, holdOver = null, holdUntil = -100.0 }
 
 // Raw input for this tick. pitch 999: leave the view angles alone (forward/side are then taken along the bot's own view).
 ::SoloBotDrive <- function(fwd, side, buttons, pitch, yaw) {
@@ -70,6 +70,8 @@
 	local v = bot.GetVelocity(), hv = Vector(v.x, v.y, 0), d = Vector(want.x, want.y, 0)
 	local buttons = 0
 	if (want.z > 100 && v.z < 100 && SoloOnGround(bot)) { buttons = SOLO_IN_JUMP; SoloDrive.jumpT = Time() }
+	// in the air: the key that moves the velocity toward `want` despite the air cap (SoloAirWish); no key keeps it
+	if (buttons == 0 && !SoloOnGround(bot)) { SoloBotDriveWish(SoloAirWish(hv, d), 0); return }
 	if (d.Length() < 1.0) { SoloBotDriveWish(SoloBrakeWish(hv), buttons); return }
 	// lead on the error so a turn or a slow-down happens in a tick or two (the engine clamps to the key's 175)
 	SoloBotDriveWish(d + (d - hv) * 0.5, buttons)
@@ -89,6 +91,55 @@
 	local v = bot.GetVelocity()
 	SoloBotDriveWish(SoloBrakeWish(Vector(v.x, v.y, 0)), 0)
 }
+// ---- air steering ----
+// The air cap is on the velocity ALONG the key's direction (dot(v, wishdir) < 60), not on the speed: a key held at an
+// angle to the motion keeps adding ~875 u/s^2 (tests/hop_measure: 150+ u/s sideways out of a standing pop). So the
+// key is turned just far enough off the motion that the engine still accelerates, toward where the velocity should go.
+::SOLO_AIR_DOT_MAX <- 55.0
+
+// Seconds until a body at height z rising at vz is back down at height zT (at least 0.05)
+::SoloFallTimeTo <- function(z, vz, zT) {
+	local disc = vz * vz + 2.0 * SOLO_GRAVITY * (z - zT)
+	if (disc < 0) return 0.05
+	local tt = (vz + sqrt(disc)) / SOLO_GRAVITY
+	return tt < 0.05 ? 0.05 : tt
+}
+// Key (world, length 175) that moves horizontal velocity hv toward vdes in the air; zero when close enough (no key =
+// no change in the air)
+::SoloAirWish <- function(hv, vdes) {
+	local d = vdes - hv
+	if (d.Length() < 6.0) return Vector(0, 0, 0)
+	local w = SoloNorm(d), s = hv.Length()
+	if (s > SOLO_AIR_DOT_MAX && SoloDot(hv, w) > SOLO_AIR_DOT_MAX) {
+		// turn the key off the motion until its component along the motion is just under the cap, on d's side
+		local vh = hv * (1.0 / s), perp = Vector(-vh.y, vh.x, 0)
+		if (SoloDot(perp, d) < 0) perp = perp * -1
+		local c = SOLO_AIR_DOT_MAX / s
+		w = vh * c + perp * sqrt(1.0 - c * c)
+	}
+	return w * SOLO_DRIVE_KEY
+}
+// In the air: steer so the body comes down at `to` (its z = the landing height)
+::SoloBotAirSteer <- function(to, buttons) {
+	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity()
+	local tl = SoloFallTimeTo(o.z, v.z, to.z)
+	local vdes = SoloFlat(to - o) * (1.0 / tl)
+	if (!SOLO_NATIVE_MOVE) {
+		local cap = 260.0
+		if (vdes.Length() > cap) vdes = SoloNorm(vdes) * cap
+		bot.SetVelocity(Vector(vdes.x, vdes.y, v.z)); return
+	}
+	SoloBotDriveWish(SoloAirWish(SoloFlat(v), vdes), buttons)
+}
+
+// Falling through a floor portal under a ceiling portal (an infinite fall): stay over `pos` (the portal's axis) for
+// `secs` when nobody else drives - the old code zeroed the sideways speed on every pass; natively the air control has
+// to hold the body there, or it drifts a little per pass until it falls out of the loop (tests/ift_jump)
+::SoloBotHoldOver <- function(pos, secs) {
+	if (!SOLO_NATIVE_MOVE) { local v = Solo.bot.GetVelocity(); Solo.bot.SetVelocity(Vector(0, 0, v.z)); return }
+	SoloDrive.holdOver = pos; SoloDrive.holdUntil = Time() + secs
+}
+
 // A jump from the ground keeping the current horizontal speed (the walking tick after it may steer on)
 ::SoloBotNativeJump <- function(duck) {
 	local bot = Solo.bot, v = bot.GetVelocity()
@@ -114,7 +165,13 @@
 // First in the tick list: a tick that did not drive lets go (the previous tick's request is cleared here).
 ::SoloDriveTick <- function(t) {
 	local d = SoloDrive
-	if (!d.asked && t < d.brakeUntil && Solo.bot != null && Solo.bot.IsValid()) {
+	if (!d.asked && t < d.holdUntil && d.holdOver != null && Solo.bot != null && Solo.bot.IsValid()) {
+		local o = Solo.bot.GetOrigin(), v = Solo.bot.GetVelocity(), vdes = SoloFlat(d.holdOver - o) * 5.0
+		if (vdes.Length() > SOLO_DRIVE_KEY) vdes = SoloNorm(vdes) * SOLO_DRIVE_KEY
+		local w = SoloAirWish(Vector(v.x, v.y, 0), vdes)
+		d.fwd = w.x; d.side = w.y; d.buttons = 0; d.pitch = 998.0; SoloDriveSend(false)
+	}
+	else if (!d.asked && t < d.brakeUntil && Solo.bot != null && Solo.bot.IsValid()) {
 		local v = Solo.bot.GetVelocity(), w = SoloBrakeWish(Vector(v.x, v.y, 0))
 		d.fwd = w.x; d.side = w.y; d.buttons = 0; d.pitch = 998.0; SoloDriveSend(false)
 	}

@@ -8,6 +8,10 @@
 ::SOLO_CELL <- 24.0
 ::SOLO_STEP_UP <- 18.0
 ::SOLO_JUMP_UP <- 44.0
+// How far a wall portal's centre may be above the floor in front of it to walk / jump in: a native crouch-jump lifts the
+// feet ~60u (tests/hop_measure: 42 standing, 60 crouched), so the opening's bottom edge (centre - 54) at most ~56u up.
+// (The old scripted jump threw the body up to 120u.)
+::SOLO_PORTAL_ENTRY_RISE <- SOLO_NATIVE_MOVE ? 110.0 : 130.0
 ::SOLO_MAX_DROP <- 1200.0   // no fall damage in Portal 2 (long fall boots); deadly pits are trigger_hurt hazards
 ::SOLO_KNEE <- 20.0
 ::SOLO_HEAD <- 60.0
@@ -388,12 +392,14 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	if (SoloCrossesPlateZone(a, b)) return false
 	local n = (len / 16.0).tointeger()
 	local prevZ = a.z
+	// open floor portals are holes here too - also for the straight-line checks made outside a search (a direct walk
+	// across one dropped the bot in: tests/hop_measure)
+	local holes = SoloPath.search != null && "holes" in SoloPath.search ? SoloPath.search.holes : SoloFloorPortalHoles()
 	for (local i = 1; i <= n; i++) {
 		local p = a + (b - a) * (i.tofloat() / (n + 1))
 		local f = SoloFindFloor(p.x, p.y, prevZ + SOLO_STEP_UP + 2, prevZ - SOLO_STEP_UP - 2)
 		if (f == null || SoloInHazard(f)) return false
-		if (SoloPath.search != null && "holes" in SoloPath.search && SoloPath.search.holes.len() > 0 &&
-			SoloInFloorHole(SoloPath.search.holes, f)) return false
+		if (holes.len() > 0 && SoloInFloorHole(holes, f)) return false
 		prevZ = f.z
 	}
 	return fabs(b.z - prevZ) <= SOLO_STEP_UP + 2
@@ -515,13 +521,13 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			// A bridge can stop short of the wall. Also try the approach used by SoloBotEnterPortal.
 			foreach (dist in [24.0, 40.0]) {
 				local f = SoloFindFloor(po.x + np.x * dist, po.y + np.y * dist, po.z + 8, po.z - 160)
-				if (f == null || po.z - f.z >= 130) continue
+				if (f == null || po.z - f.z >= SOLO_PORTAL_ENTRY_RISE) continue
 				local onBridge = SoloEntFloorZ(f.x, f.y, f.z + 2, f.z - 2, "projected_wall_entity") != null
 				if (entry == null || onBridge) { entry = f; entryOnBridge = onBridge }
 				if (onBridge) break
 			}
 			if (entry == null) {
-				entry = SoloWallPortalSideEntry(po, np, 130.0)
+				entry = SoloWallPortalSideEntry(po, np, SOLO_PORTAL_ENTRY_RISE)
 				if (entry != null) SoloLog("portal " + p + ": no floor straight in front - walk in from the side at " + SoloVecStr(entry))
 			}
 		} else if (np.z > 0.5) entry = po   // floor portal: step onto it and fall in

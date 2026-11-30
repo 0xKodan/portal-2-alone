@@ -842,10 +842,25 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			if (vz > SOLO_JUMP_SPEED) vz = SOLO_JUMP_SPEED
 			m.pjT <- t
 			SoloLog(format("propulsion: portal jump at speed %.0f (gap %.0f)", speed, gap))
-			bot.SetVelocity(Vector(want.x, want.y, vz))
+			if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(want.x, want.y, vz))   // a plain jump (the engine's 217 u/s)
+			else bot.SetVelocity(Vector(want.x, want.y, vz))
 			return
 		}
-		if (need > SOLO_STEP_UP) {
+		// native: a crouch-jump (feet up ~60u at the top), started where the feet reach the edge at the wall
+		if (SOLO_NATIVE_MOVE && need > SOLO_STEP_UP) {
+			local duck = need > 30.0
+			local h = need + 6.0 - (duck ? 18.0 : 0.0), vz = SOLO_NATIVE_JUMP_SPEED
+			local disc = vz * vz - 2.0 * SOLO_GRAVITY * (h > 0 ? h : 0.0)
+			local tr = disc > 0 ? (vz - sqrt(disc)) / SOLO_GRAVITY : vz / SOLO_GRAVITY
+			if (gap < speed * tr * 0.9 + 16.0) {
+				m.pjT <- t
+				SoloLog(format("portal jump: edge %.0f above feet, native%s, gap %.0f", need, duck ? " crouch-jump" : " jump", gap))
+				if (duck) { SoloBotCmd("+duck"); SoloLater(0.9, function() { SoloBotCmd("-duck") }) }
+				SoloBotVel(Vector(want.x, want.y, vz))
+				return
+			}
+		}
+		else if (need > SOLO_STEP_UP) {
 			local h = need + 14.0
 			if (h > 120.0) h = 120.0
 			local vz = sqrt(2.0 * SOLO_GRAVITY * h)
@@ -886,7 +901,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 ::SoloBotHopTick <- function(t, m, o, v) {
 	local bot = Solo.bot, h = m.hop, to = h.to
 	m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t
-	local onGround = SoloOnGround(bot)
+	// (SoloOnGround also says yes at the top of the pop, where the vertical speed passes 0: only after coming down)
+	if (v.z < -20.0) h.fell <- true
+	local onGround = ("fell" in h) && SoloOnGround(bot)
 	if (onGround && t - h.t0 > 0.15) {
 		delete m.hop
 		local off = SoloFlat(to - o).Length()
@@ -896,6 +913,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		return
 	}
 	if (t - h.t0 > 3.0) { delete m.hop; SoloBotMoveDone(false, "봇: 바닥 포탈에서 빠져나오지 못함"); return }
+	// native: the engine throws the body straight up out of a floor-to-floor pair (300 u/s, no sideways speed) and the
+	// air control steers it onto the landing (tests/hop_measure: within 1u at 52-72u out, standing or crouched)
+	if (SOLO_NATIVE_MOVE) { SoloBotAirSteer(to, 0); return }
 	local vz = v.z
 	// a slow walk-in comes out slow: give it a pop that clears the opening's rim
 	if (t - h.t0 < 0.1 && vz < 220.0) vz = 220.0
@@ -982,7 +1002,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			SoloPropulsionAfterPortal(m, t, nv)
 		} else {
 			if ("speedRun" in m) delete m.speedRun
-			if (nv.z < -50) SoloBotVel(Vector(0, 0, nv.z))
+			if (nv.z < -50) {
+				// out of a portal facing down: hold over its axis (SoloBotHoldOver)
+				local down = null, e = null
+				while ((e = Entities.FindByClassnameWithin(e, "prop_portal", o, 90)) != null)
+					if (e.GetForwardVector().z < -0.9) down = e
+				if (down != null) SoloBotHoldOver(down.GetOrigin(), 1.5)
+				else SoloBotVel(Vector(0, 0, nv.z))
+			}
 		}
 		m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t
 		if (j >= m.path.len()) { m.viaPortal <- true; SoloBotMoveDone(m.onDone == null, m.onDone == null ? "봇: 포탈로 다른 곳에 나옴" : ""); return }
