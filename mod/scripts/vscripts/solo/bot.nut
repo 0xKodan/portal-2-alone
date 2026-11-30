@@ -727,7 +727,11 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		local segPrev = m.k > 0 ? m.path[m.k - 1].pos : o
 		local past = onGround && fabs(o.z - wp.pos.z) < 40 && SoloFlat(wp.pos - o).Length() < 160 &&
 			SoloDot(SoloFlat(o - wp.pos), SoloNorm(SoloFlat(wp.pos - segPrev))) > 0
-		if (landed || past || (fabs(o.z - wp.pos.z) < 40 && onGround && (!leap || SoloFlat(wp.pos - o).Length() < 48))) {
+		// (or fell on past its floor and landed further down: the floor found below was not the one the body lands on -
+		// mp_coop_paint_conversion's disassembler shaft: planned -1539, landed -1664, and it walked on the spot for 8 s)
+		local deeper = wp.type == "drop" && onGround && o.z < wp.pos.z - 40 && SoloFlat(wp.pos - o).Length() < 160
+		if (deeper) SoloLog("drop: landed " + (wp.pos.z - o.z) + "u below the planned floor at " + SoloVecStr(o))
+		if (landed || past || deeper || (fabs(o.z - wp.pos.z) < 40 && onGround && (!leap || SoloFlat(wp.pos - o).Length() < 48))) {
 			if ("leapJumped" in m) m.leapJumped = false
 			if ("leapJumpT" in m) m.leapJumpT = null
 			m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
