@@ -107,7 +107,7 @@
 	local m = SoloBot.move, landing = m != null && ("portalRun" in m) ? m : null
 	SoloStack.on = false
 	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, deadline = 0.0, started = false, cdUntil = 0.0, landing = landing,
-		cdRaw = null, cdShown = 0, cdNext = null }
+		cdRaw = null, cdShown = 0, cdNext = null, flight = -1, flown = false, air = null }
 	SoloLog("stack: run " + items.len() + " action(s)")
 	if (landing == null) SoloStackDo()
 	else SoloLog("stack: waiting for propulsion landing")
@@ -156,6 +156,7 @@
 		SoloStackDispatched(0.5)
 		return
 	}
+	if (it.cmd == "catapult_ride") { r.flight <- r.i; r.flown <- false; r.air <- null }
 	if (it.cmd != "countdown") { SoloRadialDo(it); SoloStackDispatched(0.5); return }
 	// the wait, and what comes right after it on zero
 	local secs = SoloWaitSecs(it)
@@ -206,6 +207,7 @@
 		return
 	}
 	SoloStackCountdownPings(t)
+	if (("air" in r) && SoloStackAirTick(t, r)) return
 	if (t < r.waitUntil) return
 	local m = SoloBot.move
 	if (m != null && ("portalRun" in m)) return
@@ -216,6 +218,89 @@
 	SoloStackDo()
 }
 Solo.tickFns.append(SoloStackTick)
+
+// In the air after a faith plate ping (catapult_ride): the actions after it that are not moves start while the bot
+// flies instead of after the landing - grab a cube flying by, press a pedestal button / pull a lever passed in flight,
+// look somewhere, drop the cube (mp_coop_catapult_catch: the bot catches the cube mid-flight). Each one waits until its
+// target comes within reach; one that is still not done at the landing is done the usual way from there (walk up to
+// it). A move ping (or a wait, a portal shot, a floor button) after it waits for the landing as before.
+::SOLO_STACK_AIR_CUBE_REACH <- 130.0   // (as SoloBotPickup's own check)
+::SoloStackAirTick <- function(t, r) {
+	local flying = r.flight >= 0 && ::SoloBotFlung != 0.0 && SoloBot.move != null
+	if (flying) r.flown = true
+	else if (r.flown) { r.flight = -1; r.flown = false }
+	local a = r.air
+	if (a != null) {
+		if (!a.done) SoloStackAirStep(t, a)
+		if (!a.done) {
+			if (flying) return true
+			r.air = null
+			SoloLog("stack: landed before " + a.it.cmd + " was done in the air - doing it from the ground")
+			SoloRadialDo(a.it); SoloStackDispatched(0.5)
+			return true
+		}
+		r.air = null
+		SoloLog("stack: " + a.it.cmd + " done in the air")
+	}
+	if (!flying || r.i < r.flight || r.i + 1 >= r.items.len()) return false
+	if (r.i == r.flight && t - ::SoloBotFlung < 0.1) return false   // the throw's first tick
+	a = SoloStackAirStart(r.items[r.i + 1])
+	if (a == null) return false
+	r.i++
+	r.air = a
+	SoloLog("stack: action " + (r.i + 1) + " " + a.it.cmd + " in the air (async)")
+	SoloStackPing(a.it)
+	SoloStackDispatched(0.0)
+	SoloStackShow(true)
+	if (!a.done) SoloStackAirStep(t, a)
+	return true
+}
+// the job for a stacked action done in flight, or null when it waits for the landing
+::SoloStackAirStart <- function(it) {
+	local c = it.cmd, a = { it = it, kind = "", ent = null, done = false, tryT = 0.0 }
+	if (SoloSigPullsLever(it)) { a.kind = "lever"; a.ent = SoloSigLever(it) }
+	else if (c == "box_pickup") { a.kind = "cube"; a.ent = SoloSigEntity(it, SOLO_CUBE_CLASSES, 96) }
+	else if (c.find("button") == 0) {
+		a.kind = "button"; a.ent = SoloSigEntity(it, SOLO_PEDESTAL_CLASSES, 96)
+		if (a.ent == null) return null   // a floor button: stood on after the landing
+		SoloUse.reach = { btn = a.ent, until = Time() + 20.0 }   // pressed by SoloReachTick once within reach
+	} else if (c == "look") {
+		local target = it.pos
+		if (fabs(target.x) > 65536 || fabs(target.y) > 65536 || fabs(target.z) > 65536) {
+			local e = it.ent >= 0 ? SoloEntAnyByIndex(it.ent) : null
+			if (e == null) return null
+			target = e.GetCenter()
+		}
+		if (SoloIsReflectCube(SoloUse.held) && SoloHolding(SoloUse.held)) return null   // aiming a laser: on the ground
+		SoloBotFace(target)
+		a.done = true
+	} else if (c == "box_putdown") {
+		if (SoloUse.held != null && SoloUse.held.IsValid() && SoloHolding(SoloUse.held)) SoloBotDrop(null, null)
+		a.done = true
+	} else return null
+	if (a.kind != "" && a.ent == null) return null
+	return a
+}
+::SoloStackAirStep <- function(t, a) {
+	if (a.ent != null && !a.ent.IsValid()) { a.done = true; return }
+	if (a.kind == "button") { if (SoloUse.reach == null || SoloUse.reach.btn != a.ent) a.done = true; return }
+	if (a.kind == "cube" && SoloHolding(a.ent)) {
+		SoloUse.held = a.ent; a.done = true
+		SoloHud("봇: 큐브 집음", 1.0); SoloLog("bot holds " + a.ent + " (caught in the air)")
+		return
+	}
+	if (t < a.tryT) return
+	local eye = Solo.bot.EyePosition(), c = a.ent.GetCenter(), d = (c - eye).Length()
+	if (d < 400) SoloBotFace(c)   // already looking its way as it comes near
+	local reach = a.kind == "cube" ? SOLO_STACK_AIR_CUBE_REACH : SOLO_REACH
+	if (d > reach) return
+	local tr = SoloTrace(eye, c, Solo.bot)
+	if (tr.hit && (tr.pos - c).Length() > 32) return
+	a.tryT = t + 0.7   // a second Use before the grab shows (SoloHolding) would drop the cube again
+	EntFireByHandle(a.ent, "Use", "", 0.05, Solo.bot, Solo.bot)
+	SoloLog("stack: in the air: use " + a.ent + " at " + format("%.0f", d) + "u")
+	if (a.kind == "lever") { a.done = true; SoloHud("봇: 레버 당김", 1.0) }
+}
 
 // ---- on screen: a box in the lower left on the game's HUD (the swap counter's element, tools/stackhud.py): the
 // stacked actions as the game's own ping icons, the countdown, and the keys as icons. The plugin switches the
