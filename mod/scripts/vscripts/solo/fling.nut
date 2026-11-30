@@ -167,7 +167,7 @@
 ::SoloBotHoldForward <- function(on) {
 	if (on == ::SoloBotForwardHeld) return
 	::SoloBotForwardHeld = on
-	SoloServerCmd("cmd1 solo_botinput " + Solo.bot.entindex() + (on ? " 175 0 10" : " 0 0 0"))
+	SoloDrive.holdFwd = on   // drive.nut holds forward (along the real view) on the ticks nobody else drives
 }
 
 // Is the bot on a painted runway that points at the portal? Probe the paint, then run it with the real +forward input:
@@ -226,8 +226,7 @@
 		f.phase = "nrun"; f.t0 = Time(); f.last = Solo.bot.GetOrigin()
 		f.air <- false; f.peak <- 0.0
 		SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
-		local v = Solo.bot.GetVelocity()
-		Solo.bot.SetVelocity(Vector(0, 0, v.z))
+		if (!SOLO_NATIVE_MOVE) { local v = Solo.bot.GetVelocity(); Solo.bot.SetVelocity(Vector(0, 0, v.z)) }
 		SoloPropFlingSteer(f)
 		SoloBotHoldForward(true)
 		f.held <- true
@@ -340,7 +339,9 @@
 	f.phase = "air"; f.t0 = Time(); f.last = o; f.descending <- false; f.takeoff <- o
 	SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
 	SoloBotFace(f.portal.GetOrigin())
-	Solo.bot.SetVelocity(v)
+	// native: a real jump; the air control below (SoloBotAirSteer) carries it onto the portal
+	if (SOLO_NATIVE_MOVE) SoloBotDriveJump(Vector(v.x, v.y, 0))
+	else Solo.bot.SetVelocity(v)
 	SoloHud("봇: 포탈로 뛰어듦", 1.0)
 	SoloLog("fling: jumped from " + SoloVecStr(o) + " v " + SoloVecStr(v))
 }
@@ -399,7 +400,7 @@
 	local stayedOnLedge = !f.descending && t - f.t0 > 0.12 && o.z < f.takeoff.z + 6 && fabs(v.z) < 2
 	if (landed || stayedOnLedge || !f.portal.IsValid() || t - f.t0 > 4.0) {
 		SoloFling.s = null
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotBrake()
 		if (landed) SoloLog("fling: landed before portal at " + SoloVecStr(o) + " v " + SoloVecStr(v))
 		if (stayedOnLedge) SoloLog("fling: did not lift off at " + SoloVecStr(o) + " v " + SoloVecStr(v))
 		SoloHud("봇: 포탈에 못 들어감", 1.2)
@@ -410,6 +411,7 @@
 	local P = f.portal.GetOrigin()
 	local tl = SoloFallTime(v.z, o.z - P.z)
 	if (tl <= 0.05) return
+	if (SOLO_NATIVE_MOVE) { SoloBotAirSteer(P, 0); return }
 	local d = SoloFlat(P - o) * (1.0 / tl)
 	if (d.Length() > SOLO_FLING_MAX_HSPEED) d = SoloNorm(d) * SOLO_FLING_MAX_HSPEED
 	bot.SetVelocity(Vector(d.x, d.y, v.z))

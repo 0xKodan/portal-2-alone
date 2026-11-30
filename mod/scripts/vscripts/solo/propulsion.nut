@@ -180,11 +180,11 @@
 		if (distance > 5) {
 			local speed = distance * 9.0
 			local want = SoloNorm(d) * (speed < SOLO_WALK_SPEED ? speed : SOLO_WALK_SPEED)
-			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			SoloBotVel(Vector(want.x, want.y, v.z))
 			return
 		}
 		if (!SoloOnGround(bot) || fabs(o.z - r.takeoff.z) > 12) return
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotVel(Vector(0, 0, v.z))
 		local check = SoloGelMovementProbe(m, t, r.samples)
 		if (check.paint == null && t - check.sent <= 0.5) return
 		if (check.paint == null || (check.paint & r.paint) != r.paint) {
@@ -207,7 +207,9 @@
 				SoloBotMoveDone(false, "봇: 주황 젤 도약점에 닿지 못함"); return
 			}
 			local vz = r.slope > 0.0 ? r.horizontal * r.slope : SOLO_JUMP_SPEED
-			bot.SetVelocity(Vector(r.dir.x * r.horizontal, r.dir.y * r.horizontal, vz))
+			// native: a ramp throws the body by itself (keep the key on), a flat lip takes a real jump
+			if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(r.dir.x * r.horizontal, r.dir.y * r.horizontal, r.slope > 0.0 ? 0.0 : vz))
+			else bot.SetVelocity(Vector(r.dir.x * r.horizontal, r.dir.y * r.horizontal, vz))
 			g.launched = t
 			SoloLog("propulsion: launch " + SoloVecStr(o) + " v " + SoloVecStr(bot.GetVelocity()))
 			return
@@ -216,7 +218,8 @@
 		local energy = r.profile[i] + (r.profile[i + 1] - r.profile[i]) * fraction
 		local speed = sqrt(energy) / sqrt(1.0 + r.slope * r.slope)
 		local want = r.dir * speed + side * 3.0
-		bot.SetVelocity(Vector(want.x, want.y, v.z))
+		// native: forward along the runway - the speed paint itself makes the speed
+		SoloBotVel(Vector(want.x, want.y, v.z))
 		return
 	}
 
@@ -227,7 +230,7 @@
 			SoloBotMoveDone(false, "봇: 주황 젤 착지 지점에 닿지 못함"); return
 		}
 		SoloLog("propulsion: landed at " + SoloVecStr(o))
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotVel(Vector(0, 0, v.z))
 		if (d.Length() > 55) {
 			m.path[m.k] = { pos = wp.pos, type = "walk", portal = null }
 			m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
@@ -241,7 +244,7 @@
 		// The hull can be touching the landing while the floor probe is still just beyond the edge.
 		if (fabs(o.z - wp.pos.z) <= 12 && ahead < 48) {
 			local want = SoloNorm(d) * SOLO_WALK_SPEED
-			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			SoloBotVel(Vector(want.x, want.y, v.z))
 		}
 		return
 	}
@@ -252,5 +255,5 @@
 	local side = (d - r.dir * ahead) * (1.0 / remaining)
 	if (side.Length() > 75) side = SoloNorm(side) * 75.0
 	local want = r.dir * speed + side
-	bot.SetVelocity(Vector(want.x, want.y, v.z))
+	SoloBotVel(Vector(want.x, want.y, v.z))   // (native: the air control, SoloAirWish)
 }

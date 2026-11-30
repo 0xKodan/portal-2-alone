@@ -1506,7 +1506,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 ::SoloBotGelDuckOk <- function(wp) {
 	if (wp.type in SOLO_GEL_DUCK_FALLS || wp.type == "walk") return true
 	local m = SoloBot.move
-	return wp.type == "gel" && ("gelMove" in m) && m.gelMove.k == m.k && m.gelMove.launched != null
+	// (not the bounce that launches a native gel jump: SoloBotGelTick's hop)
+	return wp.type == "gel" && ("gelMove" in m) && m.gelMove.k == m.k && m.gelMove.launched != null &&
+		!("bounceT" in m.gelMove && Time() - m.gelMove.bounceT < 0.4)
 }
 ::SoloBotGelDuckTick <- function(t) {
 	local s = SoloBotGelDuck, bot = Solo.bot, vz = bot.GetVelocity().z, prev = s.prevVz
