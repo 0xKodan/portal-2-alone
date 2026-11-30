@@ -593,6 +593,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local dir = SoloNorm(SoloFlat(aim - o))
 	local speed = wall ? SoloPropulsionMoveSpeed(t, m, o, v, dir, gap, SOLO_WALK_SPEED, false) : SOLO_WALK_SPEED
 	local want = dir * speed
+	// boosted run on the ground: make up for the friction tick the engine takes off the set velocity
+	if (wall && speed > SOLO_WALK_SPEED + 40 && SoloOnGround(bot)) want = dir * SoloGroundSpeedSet(speed)
 	// raised wall portal: its bottom edge (centre - SOLO_PORTAL_HALF_H) above a step -> jump in. The jump is
 	// sized to clear the edge with margin and started early enough to reach that height at the wall.
 	if (wall && SoloOnGround(bot) && (!("pjT" in m) || t - m.pjT > 0.8)) {
