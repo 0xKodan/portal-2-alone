@@ -17,7 +17,7 @@
 // (centre + 36) reaches the beam's underside (axis - radius) - jumping adds SOLO_JUMP_UP. (Was missing the 36: a beam
 // 93u over the centre, an easy jump, was "out of reach" - mp_coop_tbeam_end.)
 ::SOLO_FUNNEL_JUMP <- 36.0 + 44.0 + 55.0 - 16.0
-::SOLO_FUNNEL_LEAP_SPEED <- 230.0
+::SOLO_FUNNEL_LEAP_SPEED <- SOLO_NATIVE_MOVE ? 175.0 : 230.0   // native: a running jump keeps the walking 175
 ::SoloFunnelRev <- {}   // segment entity -> true when it was seen flowing backwards
 
 ::SoloFunnelSegs <- function() {
@@ -233,10 +233,11 @@
 	}
 }
 
-// Moving inside a funnel: it holds a body on its axis - neither a push (SetVelocity) nor the bot's forward key moved it
-// sideways at all (mp_coop_tbeam_polarity2). So inside one the bot is moved in small steps (SetOrigin, ~220u/s,
-// stopped by walls) toward where it is going; out in the open, pushes work again.
+// Moving inside a funnel: it holds a body on its axis - a push (SetVelocity) did not move it sideways at all
+// (mp_coop_tbeam_polarity2; the old "cmd2 +forward" never reached the bot either). So the old code moved the bot in
+// small steps (SetOrigin, ~220u/s, stopped by walls) toward where it is going. Native movement: SoloFunnelNativeStep.
 ::SoloFunnelStep <- function(m, target) {
+	if (SOLO_NATIVE_MOVE) { SoloFunnelNativeStep(m, target); return }
 	local bot = Solo.bot, c = bot.GetOrigin() + Vector(0, 0, 36), t = Time()
 	local dt = ("fsT" in m) ? t - m.fsT : 0.05
 	m.fsT <- t
@@ -250,6 +251,25 @@
 	if (SoloTrace(c, n + SoloNorm(d) * 16, Solo.bot).hit) return   // a wall in the way
 	bot.SetOrigin(n - Vector(0, 0, 36))
 	bot.SetVelocity(SoloNorm(d) * 220.0)
+}
+
+// Native: inside a funnel the keys act as in the air (tests/funnel_measure): across the flow up to ~60 u/s, holding
+// against it stops the body, nothing up or down. So move across toward the target; a target below a level beam's axis
+// is reached by stepping out over the side nearest it (and falling), as a player looks down to the side and holds W.
+::SoloFunnelNativeStep <- function(m, target) {
+	local bot = Solo.bot, o = bot.GetOrigin(), c = o + Vector(0, 0, 36), d = target - c
+	local inf = SoloFunnelInside(bot), f = inf != null ? inf.seg.f : Vector(0, 0, 1)
+	local lat = d - f * SoloDot(d, f), lh = SoloFlat(lat)
+	if (lh.Length() < 6.0 && d.z < -20.0 && fabs(f.z) < 0.5) {
+		// straight below a level beam: out over a side (the one the target leans to; else either)
+		local side = SoloNorm(Vector(-f.y, f.x, 0))
+		if (SoloDot(side, SoloFlat(d)) < 0) side = side * -1
+		lh = side * (SOLO_FUNNEL_R + 24.0)
+	}
+	local len = lh.Length()
+	if (len < 3.0) return   // no key: the beam carries the body on
+	local k = len * 8.0
+	SoloBotDriveWish(lh * ((k < SOLO_DRIVE_KEY ? k : SOLO_DRIVE_KEY) / len), 0)
 }
 
 // Drop onto the deck under the beam's end, then walk across the deck out of the beam.
@@ -295,7 +315,7 @@
 	// The beam can still hold the body after the feet have reached the deck.
 	if (loc != null) { SoloFunnelStep(m, Vector(wp.pos.x, wp.pos.y, o.z + 36)); return }
 	local want = SoloNorm(d) * SOLO_WALK_SPEED
-	bot.SetVelocity(Vector(want.x, want.y, v.z))
+	SoloBotVel(Vector(want.x, want.y, v.z))
 }
 
 // ---- riding (bot.nut SoloBotTickMove hands "funnel" waypoints here). Phases: in (walk / jump into the beam), ride
@@ -331,7 +351,7 @@
 			if (m.fpJ != 0.0) {
 				local d = SoloFlat(w.leapSeg.s - o), speed = d.Length() * 10.0
 				local want = SoloNorm(d) * (speed < SOLO_FUNNEL_LEAP_SPEED ? speed : SOLO_FUNNEL_LEAP_SPEED)
-				bot.SetVelocity(Vector(want.x, want.y, v.z))
+				SoloBotVel(Vector(want.x, want.y, v.z))
 			}
 			return
 		}
@@ -365,7 +385,7 @@
 			m.fpJ = t; m.fpLeap <- true; vz = SOLO_JUMP_SPEED; want = dir * 230.0
 			SoloLog("funnel: leaping off the edge at the beam " + fl + "u away")
 		}
-		bot.SetVelocity(Vector(want.x, want.y, vz))
+		SoloBotVel(Vector(want.x, want.y, vz))
 		return
 	}
 	if (m.fp == "ride") {
@@ -407,11 +427,33 @@
 		if (lx != null && lx.d < SOLO_FUNNEL_R - 6) {
 			m.fpW = x; m.fp = "ride"; if ("fpA" in m) delete m.fpA
 			SoloLog("funnel: changed - riding on at along " + lx.along)
+			// native: the crossing's sideways speed would carry the body on through the other beam: settle onto its axis
+			if (SOLO_NATIVE_MOVE) {
+				local xs = "seg" in x ? x.seg : x.chain[lx.i]
+				SoloBotHoldOver(xs.s + xs.f * SoloDot(c - xs.s, xs.f), 1.2)
+			}
 			if (x.a1 == null) SoloBotFinishFunnelRide(m, "봇: 유도 터널 갈아탐")
 			return
 		}
+		// native: the beam keeps carrying the body along while it moves across (~130 u/s across, the flow ~90-100): ride on
+		// until the other beam is level, less the flow distance the crossing takes, then go across (the old code stepped
+		// there diagonally with SetOrigin, through the flow)
+		if (SOLO_NATIVE_MOVE && loc != null && loc.d < SOLO_FUNNEL_R + 4) {
+			local f = w.chain[loc.i].f, d = x.to - c, ahead = SoloDot(d, f), lat = SoloFlat(d - f * ahead).Length()
+			if (fabs(f.z) < 0.5 && ahead > lat * 0.75 + 8.0) {
+				if (!("fxWait" in m)) { m.fxWait <- t; SoloLog(format("funnel: riding on %.0fu before crossing %.0fu over", ahead, lat)) }
+				if (t - m.fxWait > 20.0) { SoloBotMoveDone(false, "봇: 다른 유도 터널로 못 갈아탐"); return }
+				m.fpT = t   // (the crossing's own time starts once it goes across)
+				return
+			}
+		}
 		if (t - m.fpT > 5.0) { SoloBotMoveDone(false, "봇: 다른 유도 터널로 못 갈아탐"); return }
 		if (loc != null && loc.d < SOLO_FUNNEL_R + 4) SoloFunnelStep(m, x.to)   // still in the first one
+		else if (SOLO_NATIVE_MOVE) {   // across the open air (air control), slowing down onto the other beam's axis
+			local vd = SoloFlat(x.to - c) * 4.0
+			if (vd.Length() > 230.0) vd = SoloNorm(vd) * 230.0
+			SoloBotVel(vd)
+		}
 		else bot.SetVelocity(SoloNorm(x.to - c) * 230.0)                        // across the open air
 		return
 	}
@@ -440,13 +482,16 @@
 	if (v.z < 0 && o.z - wp.pos.z > 8) {
 		local tl = SoloFallTime(v.z, o.z - wp.pos.z)
 		if (tl > 0.08) {
-			local need = SoloFlat(wp.pos - o) * (1.0 / tl)
-			if (need.Length() > 260) need = SoloNorm(need) * 260
-			bot.SetVelocity(Vector(need.x, need.y, v.z))
+			if (SOLO_NATIVE_MOVE) SoloBotAirSteer(wp.pos, 0)
+			else {
+				local need = SoloFlat(wp.pos - o) * (1.0 / tl)
+				if (need.Length() > 260) need = SoloNorm(need) * 260
+				bot.SetVelocity(Vector(need.x, need.y, v.z))
+			}
 		}
 	} else if (grounded) {
 		local want = SoloNorm(SoloFlat(wp.pos - o)) * SOLO_WALK_SPEED
-		bot.SetVelocity(Vector(want.x, want.y, v.z))
+		SoloBotVel(Vector(want.x, want.y, v.z))
 	}
 }
 

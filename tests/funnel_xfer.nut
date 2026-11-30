@@ -28,7 +28,7 @@
 		local move = SoloBot.move
 		local switching = move != null && move.path[move.k].type == "funnel" && "xfer" in move.path[move.k].portal
 		SoloTest(switching, "funnel_ride_starts_transfer", "bot " + SoloVecStr(Solo.bot.GetOrigin()))
-		FXW(t, 6.0); break
+		FXW(t, 10.0); break   // (native: it rides on until the vertical beam is level before crossing)
 	case 3:
 		local c = Solo.bot.GetOrigin() + Vector(0, 0, 36), inV = false
 		foreach (sg in SoloFunnelSegs()) if (fabs(sg.f.z) > 0.7) {
