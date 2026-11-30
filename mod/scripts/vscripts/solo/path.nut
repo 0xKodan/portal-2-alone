@@ -129,12 +129,13 @@
 // door-class entities that are not doors, per map. mp_coop_paint_conversion: "stair_ramp_door" is the func_door
 // collision ramp under the exit stairs (the counterpart of mp_coop_tbeam_laser_1's move_stairs func_movelinear). It
 // "closes" when the stairs rise, so its whole box became a shut-door obstacle over the stairs and the bot could not
-// climb them.
-::SOLO_DOOR_SKIP <- {
-	mp_coop_paint_conversion = ["stair_ramp_door"]
-}
+// climb them. mp_coop_paint_rat_maze has the same stairs under the same name, so names in SOLO_DOOR_SKIP_ANY are left
+// out on every map (no real door is called that).
+::SOLO_DOOR_SKIP_ANY <- ["stair_ramp_door"]
+::SOLO_DOOR_SKIP <- {}
 ::SoloDoorsScan <- function() {
-	local map = GetMapName(), skip = map in SOLO_DOOR_SKIP ? SOLO_DOOR_SKIP[map] : []
+	local map = GetMapName(), skip = clone SOLO_DOOR_SKIP_ANY
+	if (map in SOLO_DOOR_SKIP) foreach (s in SOLO_DOOR_SKIP[map]) skip.append(s)
 	foreach (cls in SOLO_DOOR_CLASSES) {
 		local e = null
 		while ((e = Entities.FindByClassname(e, cls)) != null) {
