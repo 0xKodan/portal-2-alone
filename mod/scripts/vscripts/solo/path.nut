@@ -356,9 +356,14 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		foreach (z in zs)
 			if (SoloTrace(Vector(p0.x, p0.y, z), Vector(p1.x, p1.y, z), SoloIgnore()).hit) return false
 	}
-	// the wide check keeps the same margin off entity walls and player clips (railings), ends trimmed the same way
-	if (wide && trim.Length() > 0.1 && SoloSegmentInEntSolid(Vector(a.x + trim.x, a.y + trim.y, zk),
-		Vector(b.x - trim.x, b.y - trim.y, zk), half - 2.0)) return false
+	// the wide check keeps the same margin off entity walls and player clips (railings), ends trimmed the same way.
+	// Sampled directly: SoloSegmentInEntSolid drops the margin when the start is already inside it, and a segment
+	// from a node 21u off a railing then ran along it unchecked (mp_coop_bridge_catch)
+	if (wide && trim.Length() > 0.1 && SoloEntSolids.list.len() > 0) {
+		local p0 = Vector(a.x + trim.x, a.y + trim.y, zk), p1 = Vector(b.x - trim.x, b.y - trim.y, zk)
+		local n = ((p1 - p0).Length() / 8.0).tointeger() + 1
+		for (local i = 0; i <= n; i++) if (SoloInEntSolid(p0 + (p1 - p0) * (i.tofloat() / n), half - 2.0)) return false
+	}
 	return true
 }
 
@@ -843,6 +848,12 @@ Solo.tickFns.append(SoloPropDoorPoll)
 }
 // (up to 6 cells: the jump range check below is what limits it - mp_coop_catapult_2: from the side of a light bridge
 // to a floor ~100u across, a jump of about 150u, but the landing was searched only 4 cells (96u) out: "no path")
+	// an entity / player-clip corner sitting between the 8 probe rays (a railing's end) still counts when it is close
+	// (body half-width 16: within 22 leaves under 6u, so the bot clips it while turning past)
+	if (ents) {
+		if (SoloInEntSolid(base, 22.0)) c += 40.0
+		else if (SoloInEntSolid(base, 28.0)) c += 12.0
+	}
 ::SoloPathLeaps <- function(s, cur, d, len, gapZ) {
 	local p = cur.pos
 	for (local n = 2; n <= 6; n++) {
