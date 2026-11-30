@@ -13,6 +13,7 @@
 	wait = null        // door pass: { dest, front, until, nextTry, door }
 	reach = null       // armed pedestal press: { btn, until } - pressed the moment the bot gets within reach (mid-air too)
 	laser = null       // pending look ping with a reflection cube
+	chase = null       // pick-up order: { cube, until, tryT, planT, goal, searching, fails, failPos } (SoloUseChaseTick)
 }
 
 ::SoloLater <- function(delay, fn) { SoloUse.later.append({ t = Time() + delay, fn = fn }) }
@@ -175,32 +176,134 @@
 	})
 }
 
+// Pick up a cube = chase it until it is in hand. A cube covered in repulsion gel bounces all over the room: walking to a
+// spot beside where it was when pinged and checking once on arrival (the old way) found it long gone. The chase
+// (SoloUseChaseTick) re-aims the walk at where the cube is going to come down, grabs it the moment it comes within
+// reach (in passing too), and only gives up after SOLO_CHASE_SECS, when the cube rests somewhere the bot cannot get
+// to, or on a new command (SoloUseCancel).
+::SOLO_CHASE_SECS <- 40.0
+::SOLO_CHASE_REACH <- 120.0      // eye to cube centre for the Use input (SoloBotPickup's old arrival check was 130)
+::SOLO_CHASE_DIRECT <- 700.0     // a straight walk without a path search within this flat distance
 ::SoloBotPickup <- function(cube) {
 	if (SoloUse.held == cube && SoloHolding(cube)) { SoloHud("봇이 이미 들고 있음", 1.0); return }
 	local go = function() : (cube) {
-		local spot = SoloSpotNear(cube.GetOrigin(), [44.0, 56.0, 72.0])
-		if (spot == null) { SoloHud("봇이 큐브 옆에 설 곳이 없음", 1.5); return }
-		SoloLog("pickup " + cube + " at " + SoloVecStr(cube.GetOrigin()) + " from spot " + SoloVecStr(spot))
+		if (!cube.IsValid()) return
+		SoloLog("pickup " + cube + " at " + SoloVecStr(cube.GetOrigin()) + " v " + SoloVecStr(cube.GetVelocity()) + " -> chase")
 		SoloHud("봇: 큐브 집으러 감", 1.0)
 		::SoloReplanBudget = 1
 		SoloBot.ledgeTries <- 0
-		SoloBotGoThenDo(spot, "봇이 큐브까지 못 감", function() : (cube) {
-			if (!cube.IsValid()) return
-			if ((cube.GetOrigin() - Solo.bot.EyePosition()).Length() > 130) { SoloHud("큐브가 너무 멀리 있음", 1.5); return }
-			SoloBotFace(cube.GetCenter())
-			SoloLater(0.2, function() : (cube) {
-				EntFireByHandle(cube, "Use", "", 0, Solo.bot, Solo.bot)
-				SoloLater(0.5, function() : (cube) {
-					SoloLog("pickup check: hold err " + SoloHoldError(cube))
-					if (SoloHolding(cube)) { SoloUse.held = cube; SoloHud("봇: 큐브 집음", 1.0); SoloLog("bot holds " + cube) }
-					else SoloHud("봇이 큐브를 못 집음", 1.5)
-				})
-			})
-		})
+		SoloUse.chase = { cube = cube, until = Time() + SOLO_CHASE_SECS, tryT = 0.0, planT = 0.0, goal = null,
+			searching = false, searchT = 0.0, fails = 0, failPos = null }
 	}
 	if (SoloUse.held != null) SoloBotDrop(function(ok) : (go) { go() }, null)
 	else go()
 }
+
+::SoloChaseEnd <- function(msg, why) {
+	local c = SoloUse.chase
+	SoloUse.chase = null
+	if (msg != null) SoloHud(msg, 1.5)
+	SoloLog("chase end: " + why)
+	if (c != null && c.goal != null && SoloBot.move != null && SoloBot.move.goal == c.goal) {
+		SoloBot.move = null
+		local v = Solo.bot.GetVelocity()
+		Solo.bot.SetVelocity(Vector(0, 0, v.z))
+	}
+}
+
+// Floor point where a cube is going to be: under it if it rests or rolls, where its fall comes down if it flies
+// (the floor under the landing point, gravity 600). Null when that floor is a hazard or there is none.
+::SoloChaseLanding <- function(cube) {
+	local o = cube.GetCenter(), v = cube.GetVelocity()
+	local f0 = SoloFindFloor(o.x, o.y, o.z, o.z - 2000)
+	local fz = f0 != null ? f0.z : o.z - 64
+	local h = o.z - fz - 16, tl = 0.0
+	if (h > 8.0 || v.z > 40.0) {
+		local disc = v.z * v.z + 2.0 * SOLO_GRAVITY * (h > 0 ? h : 0)
+		tl = (v.z + sqrt(disc)) / SOLO_GRAVITY
+	} else tl = 0.25   // rolling / sliding: a little ahead
+	if (tl > 2.0) tl = 2.0
+	local p = o + Vector(v.x, v.y, 0) * tl
+	local f = SoloFindFloor(p.x, p.y, o.z + 8, fz - 256)
+	if (f == null) f = SoloFindFloor(p.x, p.y, p.z + 512, fz - 256)   // lands on something higher than the cube is now
+	if (f == null || SoloInHazard(f)) return f0 != null && !SoloInHazard(f0) ? f0 : null
+	return f
+}
+
+::SoloUseChaseTick <- function(t) {
+	local c = SoloUse.chase
+	if (c == null || !Solo.ready) return
+	local cube = c.cube
+	if (cube == null || !cube.IsValid()) { SoloChaseEnd(null, "cube gone"); return }
+	if (SoloHolding(cube)) {
+		SoloUse.held = cube
+		SoloChaseEnd("봇: 큐브 집음", "bot holds " + cube)
+		return
+	}
+	if (SoloCubeHeldBy(Solo.human) == cube) { SoloChaseEnd("사람이 큐브를 들고 있음", "the human holds it"); return }
+	if (t > c.until) { SoloChaseEnd("봇이 큐브를 못 잡음 (시간 초과)", "timeout"); return }
+	if (t < c.tryT) return   // a Use just went out: a second one before the grab shows would drop the cube again
+
+	// within reach (also in passing, mid-air): grab it
+	local eye = Solo.bot.EyePosition(), cc = cube.GetCenter(), d = (cc - eye).Length()
+	if (d < 300) SoloBotFace(cc)
+	if (d < SOLO_CHASE_REACH) {
+		local tr = SoloTrace(eye, cc, Solo.bot)
+		if (!tr.hit || (tr.pos - cc).Length() < 32) {
+			c.tryT = t + 0.6
+			EntFireByHandle(cube, "Use", "", 0, Solo.bot, Solo.bot)
+			SoloLog(format("chase: Use at %.0fu, cube v %s", d, SoloVecStr(cube.GetVelocity())))
+			return
+		}
+	}
+
+	// walk toward where it comes down
+	if (c.searching && SoloPath.search == null && SoloBot.pending == null && t > c.searchT) c.searching = false   // its onDone never came
+	if (SoloPath.search != null || c.searching) return
+	if (!SoloSettled() || ::SoloBotFlung != 0.0) return
+	if (t < c.planT) return
+	local land = SoloChaseLanding(cube)
+	if (land == null) { c.planT = t + 0.3; return }   // over a pit / hazard right now: wait for it to come back
+	local o = Solo.bot.GetOrigin()
+	local moving = cube.GetVelocity().Length() > 60.0
+	// right under it already: stand still and let it come
+	if (SoloFlat(land - o).Length() < 24.0) {
+		if (SoloBot.move != null && SoloBot.move.goal == c.goal) { SoloBot.move = null; local v = Solo.bot.GetVelocity(); Solo.bot.SetVelocity(Vector(0, 0, v.z)) }
+		c.planT = t + 0.1
+		if (!moving && d >= SOLO_CHASE_REACH) {   // resting out of reach right above the bot (on a ledge)
+			c.fails++
+			if (c.fails > 20) SoloChaseEnd("큐브가 너무 멀리 있음", "rests out of reach above")
+		}
+		return
+	}
+	// the current walk still heads close enough to it
+	if (SoloBot.move != null && c.goal != null && SoloBot.move.goal == c.goal && (c.goal - land).Length() < (moving ? 40.0 : 24.0)) return
+	if (SoloBot.move != null && SoloBot.move.goal != c.goal) return   // something else moves the bot
+	c.goal = land
+	local from = SoloBotFloor()
+	if (SoloFlat(land - from).Length() < SOLO_CHASE_DIRECT && fabs(land.z - from.z) <= SOLO_STEP_UP + 2 && SoloWalkable(from, land)) {
+		c.planT = t + 0.15
+		SoloBotFollow([{ pos = from, type = "walk", portal = null }, { pos = land, type = "walk", portal = null }], land,
+			function(ok) : (c) { if (!ok && SoloUse.chase == c) c.planT = Time() + 0.3 })
+		return
+	}
+	// not a straight walk: path search (slow - the cube has moved on by then; the chase re-aims after it)
+	if (c.failPos != null && (c.failPos - land).Length() < 48.0 && !moving) {
+		if (c.fails >= 3) { SoloChaseEnd("봇이 큐브까지 못 감", "no way to the resting cube"); return }
+	}
+	c.searching = true
+	c.searchT = t + 3.0
+	c.planT = t + (moving ? 0.8 : 0.3)
+	SoloLog("chase: path to " + SoloVecStr(land) + (moving ? " (cube moving)" : ""))
+	SoloBotGoToThen(land, [], function(ok) : (c, land) {
+		if (SoloUse.chase != c) return
+		c.searching = false
+		if (!ok) { c.fails++; c.failPos = land; c.planT = Time() + 0.3 }
+	})
+	if (SoloBot.move != null) { c.goal = SoloBot.move.goal; c.searching = false }
+	else if (SoloPath.search == null && SoloBot.pending == null) c.searching = false
+}
+Solo.tickFns.append(SoloUseChaseTick)
 
 // Countdown ping (3, 2, 1 - "go" 3 s after the ping): things the two players must work at the same moment - the
 // circuit breaker levers of mp_coop_teambts (func_door_rotating "...push_button_knob": both down together open the
@@ -846,7 +949,7 @@ Solo.tickFns.append(SoloUseTick)
 // A new user command cancels waiting at a door and scheduled steps of an older command
 // (not the armed button press: getting the bot into flight takes portal pings and moves, which cancel - it times out,
 // or a stop / move / other ping clears it)
-::SoloUseCancel <- function() { SoloUse.wait = null; SoloUse.later = []; SoloUse.laser = null }
+::SoloUseCancel <- function() { SoloUse.wait = null; SoloUse.later = []; SoloUse.laser = null; SoloUse.chase = null }
 
 // ---------------------------------------------------------------- pressing a button in flight
 ::SOLO_REACH <- 96.0
