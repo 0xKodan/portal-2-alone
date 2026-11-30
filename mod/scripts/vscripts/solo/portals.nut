@@ -257,17 +257,45 @@ Solo.tickFns.append(SoloPortalsTick)
 	return n
 }
 
+// Does the player's hull (half extents h) moving from centre a to centre b overlap the fizzler box? Swept so a fast
+// crossing between two ticks still counts; strict (1u inside) so merely touching the box does not. A fixed margin
+// around the box used to stand in for the hull: the floor-lying fizzlers of mp_coop_separation_1 (16 thick, top at the
+// walking floor) then counted as crossed by anyone just standing on the floor above them, and their portals vanished.
+::SoloHullSweepHits <- function(a, b, h, cl) {
+	local lo = [cl.mins.x - h.x + 1, cl.mins.y - h.y + 1, cl.mins.z - h.z + 1]
+	local hi = [cl.maxs.x + h.x - 1, cl.maxs.y + h.y - 1, cl.maxs.z + h.z - 1]
+	local p = [a.x, a.y, a.z], d = [b.x - a.x, b.y - a.y, b.z - a.z]
+	local t0 = 0.0, t1 = 1.0
+	for (local i = 0; i < 3; i++) {
+		if (fabs(d[i]) < 0.0001) {
+			if (p[i] <= lo[i] || p[i] >= hi[i]) return false
+			continue
+		}
+		local u = (lo[i] - p[i]) / d[i], v = (hi[i] - p[i]) / d[i]
+		if (u > v) { local s = u; u = v; v = s }
+		if (u > t0) t0 = u
+		if (v < t1) t1 = v
+		if (t0 > t1) return false
+	}
+	return true
+}
+
 ::SoloCleanserTick <- function(t) {
 	if (!Solo.ready) return
 	if (SoloCleansers.list == null) {
 		SoloCleansers.list = SoloCleanserList()
 		SoloLog("fizzler safety net: " + SoloCleansers.list.len() + " always-on fizzlers, " + SoloCleanserHookTouch() + " fizzlers watched")
 	}
+	if (!("prev" in SoloCleansers)) SoloCleansers.prev <- {}
 	foreach (p in [Solo.human, Solo.bot]) {
 		local c = p.GetCenter(), hit = null
+		local h = (p.GetBoundingMaxs() - p.GetBoundingMins()) * 0.5
+		local a = (p in SoloCleansers.prev) ? SoloCleansers.prev[p] : c
+		// a teleport (portal, swap, respawn) is not a walk through everything in between
+		if ((c - a).Length() > 128) a = c
+		SoloCleansers.prev[p] <- c
 		foreach (cl in SoloCleansers.list) {
-			if (c.x > cl.mins.x - 16 && c.x < cl.maxs.x + 16 && c.y > cl.mins.y - 16 && c.y < cl.maxs.y + 16 &&
-				c.z > cl.mins.z - 36 && c.z < cl.maxs.z + 36) { hit = cl; break }
+			if (SoloHullSweepHits(a, c, h, cl)) { hit = cl; break }
 		}
 		local was = p in SoloCleansers.inside
 		if (hit != null && !was) {
@@ -279,7 +307,7 @@ Solo.tickFns.append(SoloPortalsTick)
 				k.open = false   // prop_portal's OnFizzle never arrives: a swap re-fired these "open" portals back
 				n++
 			}
-			if (n > 0) SoloLog("fizzler crossed by " + p + " (group " + group + "): fizzle " + n + " portal(s)")
+			if (n > 0) SoloLog("fizzler crossed by " + p + " (group " + group + ", fizzler " + hit.ent.GetModelName() + "): fizzle " + n + " portal(s)")
 		} else if (hit == null && was) delete SoloCleansers.inside[p]
 	}
 }
