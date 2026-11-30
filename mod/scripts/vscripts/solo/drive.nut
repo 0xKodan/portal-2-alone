@@ -13,7 +13,7 @@
 ::SOLO_IN_JUMP <- 2
 ::SOLO_IN_DUCK <- 4
 
-::SoloDrive <- { fwd = 0.0, side = 0.0, buttons = 0, pitch = 999.0, yaw = 0.0, asked = false, sent = null, sentT = -100.0, jumpT = -100.0, brakeUntil = -100.0, holdOver = null, holdUntil = -100.0 }
+::SoloDrive <- { fwd = 0.0, side = 0.0, buttons = 0, pitch = 999.0, yaw = 0.0, asked = false, sent = null, sentT = -100.0, jumpT = -100.0, brakeUntil = -100.0, holdOver = null, holdUntil = -100.0, lookYaw = 9999.0, lookT = -100.0 }
 
 // Raw input for this tick. pitch 999: leave the view angles alone (forward/side are then taken along the bot's own view).
 ::SoloBotDrive <- function(fwd, side, buttons, pitch, yaw) {
@@ -25,10 +25,24 @@
 // Walk toward world-frame horizontal velocity `wish` (its length is the wanted speed, up to a held key's 175), taken
 // along the bot's current view so the head is not turned: forward/side are the parts of `wish` along and across it.
 // The plugin splits it along the usercmd's own view yaw (pitch arg 998), so the frame is exact and the head stays.
+// Inside a funnel the beam moves the body along the bot's REAL view (not the usercmd's angles), keeping only the part
+// across the flow (tests/funnel_measure: ~130 u/s across at a full key; side keys do nothing - tests/funnel_pin_probe).
+// So there the head is really turned that way ("cmd2 setang", only on a change of a few degrees) and forward is held -
+// unless the bot is aiming a shot (SoloBot.act), which owns the view.
 ::SoloBotDriveWish <- function(wish, buttons) {
 	local w = Vector(wish.x, wish.y, 0), len = w.Length()
-	if (len > SOLO_DRIVE_KEY) w = w * (SOLO_DRIVE_KEY / len)
+	if (len > SOLO_DRIVE_KEY) { w = w * (SOLO_DRIVE_KEY / len); len = SOLO_DRIVE_KEY }
+	if (len > 0.5 && SoloBot.act == null && SoloBotInFunnel()) {
+		local yaw = atan2(w.y, w.x) * 180.0 / PI, d = SoloDrive, t = Time()
+		local dy = fabs(yaw - d.lookYaw); if (dy > 180.0) dy = 360.0 - dy
+		if (dy > 3.0 || t - d.lookT > 1.0) { d.lookYaw = yaw; d.lookT = t; SoloBotCmd(format("setang 0 %.1f 0", yaw)) }
+		SoloBotDrive(len, 0.0, buttons, 999.0, 0.0)
+		return
+	}
 	SoloBotDrive(w.x, w.y, buttons, 998.0, 0.0)
+}
+::SoloBotInFunnel <- function() {
+	try { return SoloFunnelInside(Solo.bot) != null } catch (e) { return false }
 }
 
 // Look along `dir` (world vector, pitch included) for the move and hold forward at `speed`: the only input that moves
@@ -55,8 +69,8 @@
 //  - jump: leaves at 217 u/s up (not the old scripted 240), feet ~43u up at the top, 0.72 s back to the same height
 //  - air: a key changes the velocity by ~875 u/s^2 but only until the velocity along it reaches 60 u/s - braking a
 //    run to 0 takes ~0.35 s, sideways it adds at most 60 u/s
-//  - funnel: the same as the air (60 u/s across, holding against the flow cancels it), nothing up/down; the view's
-//    pitch does nothing, so the world-frame wish works there too
+//  - funnel: the beam takes the forward key along the bot's real view and keeps the part across the flow (~130 u/s);
+//    side keys and the usercmd's angles do nothing there (tests/funnel_pin_probe), see SoloBotDriveWish
 ::SOLO_NATIVE_MOVE <- true          // false: the old SetVelocity movement (A/B while converting)
 ::SOLO_NATIVE_JUMP_SPEED <- 217.0
 ::SOLO_AIR_WISH_CAP <- 60.0
@@ -168,12 +182,13 @@
 	if (!d.asked && t < d.holdUntil && d.holdOver != null && Solo.bot != null && Solo.bot.IsValid()) {
 		local o = Solo.bot.GetOrigin(), v = Solo.bot.GetVelocity(), vdes = SoloFlat(d.holdOver - o) * 5.0
 		if (vdes.Length() > SOLO_DRIVE_KEY) vdes = SoloNorm(vdes) * SOLO_DRIVE_KEY
-		local w = SoloAirWish(Vector(v.x, v.y, 0), vdes)
-		d.fwd = w.x; d.side = w.y; d.buttons = 0; d.pitch = 998.0; SoloDriveSend(false)
+		// (in a funnel the brake has to fight the momentum as well: the funnel's own way of steering, SoloBotDriveWish)
+		local w = SoloBotInFunnel() ? vdes - Vector(v.x, v.y, 0) : SoloAirWish(Vector(v.x, v.y, 0), vdes)
+		SoloBotDriveWish(w, 0)
 	}
 	else if (!d.asked && t < d.brakeUntil && Solo.bot != null && Solo.bot.IsValid()) {
-		local v = Solo.bot.GetVelocity(), w = SoloBrakeWish(Vector(v.x, v.y, 0))
-		d.fwd = w.x; d.side = w.y; d.buttons = 0; d.pitch = 998.0; SoloDriveSend(false)
+		local v = Solo.bot.GetVelocity()
+		SoloBotDriveWish(SoloBrakeWish(Vector(v.x, v.y, 0)), 0)
 	}
 	else if (!d.asked) { d.fwd = 0.0; d.side = 0.0; d.buttons = 0; d.pitch = 999.0; SoloDriveSend(false) }
 	d.asked = false

@@ -1865,6 +1865,27 @@ static void __fastcall HookSetupMove(void* self, void* /*edx*/, void* player, ch
                 *reinterpret_cast<float*>(ucmd + 0x0C) = g_botInputPitch;
                 *reinterpret_cast<float*>(ucmd + 0x10) = g_botInputYaw;
             }
+            // The player keeps copies of this command made before it ran (the last command - what a funnel reads the
+            // forward key from: the bot did not move in one at all with only this ucmd changed). Find them in the player
+            // object by command_number + tick_count and give them the same move.
+            {
+                char* pl = reinterpret_cast<char*>(player);
+                int cn = *reinterpret_cast<int*>(ucmd + 4), tc = *reinterpret_cast<int*>(ucmd + 8);
+                int found = 0;
+                for (int off = 0x20; off < 0x6000; off += 4) {
+                    char* c = pl + off - 4;   // copy's start (vtable slot before command_number)
+                    if (c == ucmd || *reinterpret_cast<int*>(pl + off) != cn || *reinterpret_cast<int*>(pl + off + 4) != tc) continue;
+                    if (g_botInputAngOn) {
+                        *reinterpret_cast<float*>(c + 0x0C) = g_botInputPitch;
+                        *reinterpret_cast<float*>(c + 0x10) = g_botInputYaw;
+                    }
+                    *reinterpret_cast<float*>(c + 0x18) = fwd;
+                    *reinterpret_cast<float*>(c + 0x1C) = side;
+                    *reinterpret_cast<int*>(c + 0x24) = buttons;
+                    if (g_botInputHits == 0) { char line[96]; _snprintf_s(line, sizeof(line), _TRUNCATE, "bot input: command copy at player+0x%X", off - 4); Log(line); }
+                    ++found;
+                }
+            }
             if (++g_botInputHits == 1) Log("bot input: first usercmd overridden");
         } __except (EXCEPTION_EXECUTE_HANDLER) { g_botInputEnt = 0; }
     }
