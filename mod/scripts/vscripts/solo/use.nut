@@ -826,9 +826,22 @@ Solo.tickFns.append(SoloLeverHintTick)
 		foreach (j in due) j.fn()
 	}
 	SoloUseTrackHeld(t)
+	SoloHumanHeldTick()
 	if (SoloUse.wait != null) SoloUseTickWait(t)
 }
 Solo.tickFns.append(SoloUseTick)
+
+// The cube the human carries floats on their ping ray: the move ping's floor check (the plugin's icon / signify fix and
+// solo_shottrace for SoloPingBodyFloor) must look past it, or the ping lands on the cube's top. Told to the plugin when
+// it changes (-1 at map start, so the first tick always sends it).
+::SoloHumanHeldSent <- -1
+::SoloHumanHeldTick <- function() {
+	local c = SoloCubeHeldBy(Solo.human)
+	local idx = c != null ? c.entindex() : 0
+	if (idx == ::SoloHumanHeldSent) return
+	::SoloHumanHeldSent = idx
+	SoloServerCmd("cmd1 solo_heldskip " + idx)
+}
 
 // A new user command cancels waiting at a door and scheduled steps of an older command
 // (not the armed button press: getting the bot into flight takes portal pings and moves, which cancel - it times out,

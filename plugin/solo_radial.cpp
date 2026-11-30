@@ -438,7 +438,7 @@ static_assert(offsetof(SoloRay, isRay) == 0x44, "Ray_t layout");
 class SoloSkipFilter {   // ITraceFilter: ShouldHitEntity(IHandleEntity*, int mask), GetTraceType()
 public:
     virtual bool ShouldHitEntity(void* ent, int) {
-        if (ent == skip || ent == partner) return false;
+        if (ent == skip || ent == partner || ent == held) return false;
         for (int i = 0; i < bridgeCount; ++i) if (ent == bridges[i]) return false;
         return true;
     }
@@ -452,6 +452,7 @@ public:
 
     void* skip = nullptr;
     void* partner = nullptr;
+    void* held = nullptr;   // the cube the human carries (solo_heldskip): it floats on the ping ray
     bool worldOnly = false;
 private:
     void* bridges[16];
@@ -460,6 +461,14 @@ private:
 // Portal 2's MASK_SHOT_PORTAL: CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_MOVEABLE | CONTENTS_MONSTER (grates - railings,
 // fences - are not in it)
 static const unsigned int SOLO_MASK_SHOT_PORTAL = 0x1 | 0x2 | 0x4000 | 0x2000000;
+// The cube the human carries, kept by the script (use.nut SoloHumanHeldTick: solo_heldskip <ent|0>). It floats right in
+// front of the eyes, so a move ping's floor trace met its top first and the bot was sent onto the cube.
+static int g_heldSkipIdx = 0;
+static void* HeldSkipEnt() {
+    if (!g_edictBase || g_heldSkipIdx <= 2 || g_heldSkipIdx >= 2048) return nullptr;
+    void* ent = EdictEnt(g_edictBase + g_heldSkipIdx * g_edictSize);
+    return HandleIs(ent, g_heldSkipIdx) ? ent : nullptr;
+}
 static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int mask, bool portalShot, char* out, size_t outLen) {
     if (!g_enginetrace) return false;
     SoloRay ray = {};
@@ -471,6 +480,7 @@ static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int 
     if (g_edictBase && portalShot && (skipIdx == 1 || skipIdx == 2)) {
         filter.partner = EdictEnt(g_edictBase + (3 - skipIdx) * g_edictSize);
     }
+    if (!portalShot && skipIdx == 1) filter.held = HeldSkipEnt();   // the human's move ping floor check
     alignas(16) char tr[256] = {};
     __try {
         typedef void(__thiscall * TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
@@ -900,6 +910,7 @@ static bool PingBodyFloor(const float* pos, float* out) {
     ray.isRay = ray.isSwept = true;
     SoloSkipFilter filter;
     if (g_edictBase) filter.skip = EdictEnt(g_edictBase + g_edictSize);   // the human (player 1)
+    filter.held = HeldSkipEnt();   // and the cube in the human's hands
     alignas(16) char tr[256] = {};
     typedef void(__thiscall * TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
     reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5])(g_enginetrace, ray, SOLO_PING_BODY_MASK, &filter, tr);
@@ -2038,6 +2049,10 @@ public:
             if (ok) _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(1, %s)\n", res);
             else _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, \"\")\n");
             ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_heldskip") == 0 && args.argc >= 2) {
+            g_heldSkipIdx = atoi(args.argv[1]);
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_always") == 0 && args.argc >= 2) {
