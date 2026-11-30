@@ -264,36 +264,86 @@
 // ---- shooting through a small opening -------------------------------------------------------------------
 // mp_coop_paint_crazy_box: the human sees the ceiling through a small octagonal hole in a glass wall and pings it. The
 // bot's straight line to that very point hits the glass or the hole's rim from anywhere but the human's own spot, so
-// only a ping placed exactly right ever worked. A real shot through a hole just needs to go through the hole: find
-// where the human's line crosses the wall that blocked the bot (the opening), and from each spot aim along the line
-// from the bot's eye through the opening - the portal lands a little off the ping on the same surface, which is what
-// the human meant anyway.
-::SOLO_THROUGH_SLACK <- 112.0   // how far off the ping such a shot may land
-// ping.through = the opening's candidate points on the human's line; true when there are any
+// only a ping placed exactly right ever worked. And the human mostly pings through the glass next to the hole, not
+// through the hole itself (ping rays pass windows). A real shot through a hole just needs to go through the hole: find
+// the hole itself in the wall between the human and the target - script traces stop at glass, so the open cells of a
+// grid laid on the wall around where the human's line meets it are the hole - and from each spot aim along the line
+// from the bot's eye through the hole's centre. The portal lands somewhat off the ping on the same surface, which is
+// what the human meant anyway.
+::SOLO_THROUGH_SLACK <- 256.0   // how far off the ping such a shot may land
+::SOLO_HOLE_STEP <- 8.0
+::SOLO_HOLE_CELLS <- 20         // grid half-size in cells (8u x 20 = 160u around the meeting point)
+// ping.through = [hole centre], ping.throughN = the wall's normal toward the human; true when a hole was found
 ::SoloThroughFind <- function(ping, hit, n) {
 	ping.through <- []
 	if (!("eye" in ping)) return false
 	local e = ping.eye, v = ping.pos - e, dist = v.Length()
 	if (dist < 96) return false
-	local d = v * (1.0 / dist), pts = []
-	// the human's line crossing the blocking surface's plane (the glass around the hole) ...
-	local dn = SoloDot(n, d)
-	if (n.Length() > 0.5 && fabs(dn) > 0.2) pts.append(e + d * (SoloDot(n, hit - e) / dn))
-	// ... and its point nearest to where we were blocked (when that hit was the hole's rim, whose plane runs along the line)
-	pts.append(e + d * SoloDot(d, hit - e))
-	foreach (h in pts) {
-		local t = SoloDot(h - e, d)
-		if (t < 32 || t > dist - 32 || (h - hit).Length() > 200) continue
-		local dup = false
-		foreach (q in ping.through) if ((q - h).Length() < 8) dup = true
-		if (!dup) ping.through.append(h)
+	local d = v * (1.0 / dist), C = null, N = null
+	// where the human's line meets the wall: the glass it went through (script traces stop there) ...
+	local tr = SoloTrace(e, ping.pos, Solo.human)
+	if (tr.hit && (tr.pos - e).Length() > 24 && (tr.pos - e).Length() < dist - 32) {
+		C = tr.pos
+		N = SoloSurfaceNormal(e, d, C, Solo.human)
+	} else {
+		// ... or, when it really went through the hole, its crossing of the plane the bot was blocked on
+		local dn = SoloDot(n, d)
+		if (n.Length() > 0.5 && fabs(dn) > 0.3) { C = e + d * (SoloDot(n, hit - e) / dn); N = n }
+		else { C = e + d * SoloDot(d, hit - e); N = SoloNorm(SoloFlat(d)) }
 	}
-	if (ping.through.len() > 0) {
-		local s = ""
-		foreach (h in ping.through) s += " " + SoloVecStr(h)
-		SoloLog("fire: the human's line passes an opening at" + s + " - aiming through it")
+	if (N == null || N.Length() < 0.5) return false
+	if (SoloDot(N, e - C) < 0) N = N * -1   // (toward the human's side)
+	local a = SoloNorm(SoloCross(N, Vector(0, 0, 1)))
+	if (a.Length() < 0.5) a = Vector(1, 0, 0)
+	local b = SoloNorm(SoloCross(a, N)), K = SOLO_HOLE_CELLS, W = 2 * K + 1, st = SOLO_HOLE_STEP
+	// open cells: a short trace straight through the wall there meets nothing
+	local open = []
+	for (local i = 0; i < W; i++) {
+		local row = []
+		for (local j = 0; j < W; j++) {
+			local p = C + a * ((i - K) * st) + b * ((j - K) * st)
+			row.append(!SoloTrace(p + N * 24, p - N * 24, Solo.bot).hit)
+		}
+		open.append(row)
 	}
-	return ping.through.len() > 0
+	// clusters of open cells; a hole is one that does not reach the grid's edge (that would be open space beside or
+	// above the wall); the cluster nearest the meeting point wins
+	local seen = [], best = null, bestD = 0.0, bestCells = 0
+	for (local i = 0; i < W; i++) { local r = []; for (local j = 0; j < W; j++) r.append(false); seen.append(r) }
+	for (local i = 0; i < W; i++) for (local j = 0; j < W; j++) {
+		if (!open[i][j] || seen[i][j]) continue
+		local stack = [[i, j]], cells = [], edge = false
+		seen[i][j] = true
+		while (stack.len() > 0) {
+			local c = stack.pop()
+			cells.append(c)
+			if (c[0] == 0 || c[1] == 0 || c[0] == W - 1 || c[1] == W - 1) edge = true
+			foreach (o in [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+				local x = c[0] + o[0], y = c[1] + o[1]
+				if (x < 0 || y < 0 || x >= W || y >= W || seen[x][y] || !open[x][y]) continue
+				seen[x][y] = true
+				stack.append([x, y])
+			}
+		}
+		if (edge || cells.len() < 6) continue   // (6 cells: not a seam between two panes)
+		local si = 0.0, sj = 0.0, near = 999999.0
+		foreach (c in cells) {
+			si += c[0]; sj += c[1]
+			local dd = (c[0] - K) * (c[0] - K) + (c[1] - K) * (c[1] - K)
+			if (dd < near) near = dd
+		}
+		if (best == null || near < bestD) {
+			bestD = near
+			best = C + a * ((si / cells.len() - K) * st) + b * ((sj / cells.len() - K) * st)
+			bestCells = cells.len()
+		}
+	}
+	if (best == null) { SoloLog("fire: no hole found in the wall at " + SoloVecStr(C) + " between the human and the target"); return false }
+	SoloLog(format("fire: hole in the wall at %s (%d cells, %.0fu from where the human's line meets the wall) - aiming through it",
+		SoloVecStr(best), bestCells, (best - C).Length()))
+	ping.through.append(best)
+	ping.throughN <- N
+	return true
 }
 // From eye `eye`: the point on the ping's surface along the line through one of the opening points (nearest to the
 // ping), or null when none lands within SOLO_THROUGH_SLACK of it
@@ -315,7 +365,7 @@
 	if (s < 1.05) return null   // the surface must lie beyond the opening
 	return eye + w * s
 }
-// Spots to shoot through the opening from: around the human (whose line goes through it) and the bot, nearest to the
+// Spots to shoot through the hole from: around the human, around the bot and in front of the hole, nearest to the
 // bot and closest to the ping first; each with its own aim point
 ::SoloFireSpotsThrough <- function(ping, awayFrom) {
 	local from = SoloBotFloor(), eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
@@ -325,6 +375,15 @@
 		if (base == null) continue
 		foreach (r in [24.0, 48.0, 72.0, 96.0, 128.0, 160.0])
 			for (local i = 0; i < 12; i++) { local a = i * PI / 6.0; cs.append(base + Vector(cos(a) * r, sin(a) * r, 0)) }
+	}
+	// in front of the hole, on the human's side: lines through it from there come out near the middle of the target
+	if ("throughN" in ping && ping.through.len() > 0) {
+		local h = ping.through[0], f = SoloNorm(SoloFlat(ping.throughN))
+		if (f.Length() > 0.5) {
+			local s = Vector(-f.y, f.x, 0)
+			for (local k = 32.0; k <= 480.0; k += 32.0)
+				foreach (l in [0.0, 40.0, -40.0, 96.0, -96.0]) cs.append(h + f * k + s * l)
+		}
 	}
 	foreach (c in cs) {
 		local F = SoloFindFloor(c.x, c.y, from.z + 200, from.z - 200)
