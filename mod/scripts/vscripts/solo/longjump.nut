@@ -242,10 +242,10 @@
 		if (distance > 6 || !SoloOnGround(bot)) {
 			local speed = distance * 9.0
 			local want = SoloNorm(d) * (speed < SOLO_WALK_SPEED ? speed : SOLO_WALK_SPEED)
-			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			SoloBotVel(Vector(want.x, want.y, v.z))
 			return
 		}
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotVel(Vector(0, 0, v.z))
 		lj.probe = { id = 0, pending = [], sent = t, paint = null }
 		SoloGelSend(lj.probe, t, r.samples)
 		SoloLongjumpSteer(lj, o, r.takeoff + r.dir * 400)
@@ -253,7 +253,7 @@
 		return
 	}
 	if (lj.phase == "probe") {
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotVel(Vector(0, 0, v.z))
 		if (lj.probe.paint == null) {
 			if (t - lj.t0 < 0.5) return
 			fail("봇: 롱점프 활주로의 젤을 확인하지 못함"); return
@@ -297,7 +297,7 @@
 	if (t - lj.t0 > 0.3 && v.z <= 0 && SoloGelGroundContact(o)) {
 		lj.held = false
 		SoloBotHoldForward(false)
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotBrake()
 		SoloLog("longjump: landed at " + SoloVecStr(o) + " (planned " + SoloVecStr(wp.pos) + ")")
 		if (fabs(o.z - wp.pos.z) > 16 || (d.Length() > 48 && !SoloWalkableWide(o, wp.pos))) {
 			fail("봇: 롱점프 착지 지점에 닿지 못함"); return
@@ -332,7 +332,7 @@
 	local side = (d - r.dir * ahead) * (1.0 / remaining)
 	if (side.Length() > 60) side = SoloNorm(side) * 60.0
 	local nv = r.dir * want + side
-	bot.SetVelocity(Vector(nv.x, nv.y, v.z))
+	SoloBotVel(Vector(nv.x, nv.y, v.z))   // (native: the air control, SoloAirWish)
 }
 
 // ---- Rebound off a wall across the run ------------------------------------------------------------------------------
@@ -368,7 +368,7 @@
 	}
 	local d = SoloFlat(wp.pos - o)
 	if (t - lj.back > 0.2 && v.z <= 0 && SoloGelGroundContact(o)) {
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotBrake()
 		SoloLog("longjump: landed after the rebound at " + SoloVecStr(o) + " (planned " + SoloVecStr(wp.pos) + ")")
 		if (fabs(o.z - wp.pos.z) > 16 || (d.Length() > 48 && !SoloWalkableWide(o, wp.pos))) {
 			fail("봇: 벽에 튕긴 뒤 착지 지점에 닿지 못함"); return
@@ -394,5 +394,5 @@
 	local side = (d - back * ahead) * (1.0 / remaining)
 	if (side.Length() > 80) side = SoloNorm(side) * 80.0
 	local nv = back * want + side
-	bot.SetVelocity(Vector(nv.x, nv.y, v.z))
+	SoloBotVel(Vector(nv.x, nv.y, v.z))   // (native: the air control, SoloAirWish)
 }

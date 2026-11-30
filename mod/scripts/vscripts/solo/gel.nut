@@ -313,13 +313,13 @@
 		if (d.Length() > 5 || !SoloOnGround(bot)) {
 			local want = d * 8.0
 			if (want.Length() > SOLO_WALK_SPEED) want = SoloNorm(want) * SOLO_WALK_SPEED
-			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			SoloBotVel(Vector(want.x, want.y, v.z))
 			return false
 		}
 		local points = []
 		for (local i = 1; i < legs.len(); i++) points.append({ pos = legs[i].from })
 		local check = SoloGelMovementProbe(m, t, points)
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotVel(Vector(0, 0, v.z))
 		if (check.paint == null && t - check.sent < 0.5) return false
 		local live = false
 		foreach (sg in SoloFunnelSegs())
@@ -329,7 +329,9 @@
 		g.launched = t
 		g.deadline = t + leg.flight + 0.55
 		local want = SoloFlat(leg.to - o) * (1.0 / leg.flight)
-		bot.SetVelocity(Vector(want.x, want.y, leg.vz))
+		// native: a jump when the leg starts upward (on gel the engine's own bounce), else walk off; steered in the air
+		if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(want.x, want.y, leg.vz > 100 ? leg.vz : 0.0))
+		else bot.SetVelocity(Vector(want.x, want.y, leg.vz))
 		SoloLog("gel: descent off ledge at " + SoloVecStr(o))
 		return false
 	}
@@ -356,7 +358,9 @@
 			g.deadline = t + flight + 0.55
 			local want = SoloFlat(next.to - o) * (1.0 / flight)
 			if (want.Length() > SOLO_FLING_MAX_HSPEED) want = SoloNorm(want) * SOLO_FLING_MAX_HSPEED
-			bot.SetVelocity(Vector(want.x, want.y, vz))
+			// native: the engine's rebound goes up as it is; the air control steers onto the next landing
+			if (SOLO_NATIVE_MOVE) SoloBotAirSteer(next.to, 0)
+			else bot.SetVelocity(Vector(want.x, want.y, vz))
 			SoloLog(format("gel: descent bounce %d at %s (engine vz %.0f, planned vz %.0f)",
 				g.leg, SoloVecStr(o), v.z, vz))
 			return false
@@ -372,7 +376,8 @@
 	if (remain < 0.035) remain = 0.035
 	local want = d * (1.0 / remain)
 	if (want.Length() > SOLO_FLING_MAX_HSPEED) want = SoloNorm(want) * SOLO_FLING_MAX_HSPEED
-	bot.SetVelocity(Vector(want.x, want.y, v.z))
+	if (SOLO_NATIVE_MOVE) SoloBotAirSteer(leg.to, 0)
+	else bot.SetVelocity(Vector(want.x, want.y, v.z))
 	return false
 }
 
@@ -443,22 +448,34 @@
 	if (t - m.wpT0 > 5.0) { SoloBotMoveDone(false, "봇: 파란 젤 점프 실패"); return }
 	if (!("gelMove" in m) || m.gelMove.k != m.k) m.gelMove <- { k = m.k, launched = null }
 	local g = m.gelMove
+	// native: the jump itself is an ordinary one; the gel throws the body up when it comes back down on it - that bounce
+	// is the launch (tests/paint_bounce)
+	if (g.launched == null && "hopT" in g) {
+		if (v.z > 300.0) {
+			g.launched = t; g.bounceT <- t
+			SoloLog(format("gel: bounced off the gel at %s vz %.0f", SoloVecStr(o), v.z))
+		} else if (t - g.hopT > 1.5) SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
+		else SoloBotVel(Vector(0, 0, v.z))
+		return
+	}
 	if (g.launched == null) {
 		local d = SoloFlat(takeoff - o), distance = d.Length()
 		local fromBridge = wp.gel.fromBridge
 		if (distance > (fromBridge ? 1.0 : 5.0)) {
 			local speed = fromBridge && distance < 2 ? 18.0 : distance * 9.0
 			local want = SoloNorm(d) * (speed < SOLO_WALK_SPEED ? speed : SOLO_WALK_SPEED)
-			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			SoloBotVel(Vector(want.x, want.y, v.z))
 			return
 		}
 		if (!SoloOnGround(bot) || fabs(o.z - takeoff.z) > 6) return
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotVel(Vector(0, 0, v.z))
 		// Also ask at the takeoff cell the search found painted: the bot stops up to 5u short of it, and at the edge
 		// of a gel blot (or a bridge segment boundary) its centre can stand on the unpainted side.
 		local samples = [{ pos = Vector(o.x, o.y, takeoff.z) }, { pos = takeoff }]
 		local check = SoloGelMovementProbe(m, t, samples)
 		if (check.paint != null && (check.paint & 5) != 0) {
+			// native: a jump on repulsion gel - the engine bounces the body up by itself
+			if (SOLO_NATIVE_MOVE) { SoloBotDriveJump(Vector(0, 0, 0)); g.hopT <- t; return }
 			bot.SetVelocity(Vector(0, 0, SOLO_GEL_SPEED))
 			g.launched = t
 			SoloLog("gel: bounce " + SoloVecStr(o) + " -> " + SoloVecStr(wp.pos) + " vz=" + SOLO_GEL_SPEED)
@@ -483,7 +500,15 @@
 			return
 		}
 	}
-	if (t - g.launched < wp.gel.delay) { bot.SetVelocity(Vector(0, 0, v.z)); return }
+	if (SOLO_NATIVE_MOVE) {
+		// native: the air control builds the sideways speed up over a few tenths of a second (not at once), so wait only
+		// while right at the shelf's face and still below its top (tests/gel_bridge: waiting the planned delay left too
+		// little of the flight to cover 180u)
+		if (t - g.launched < wp.gel.delay && o.z < wp.pos.z + 4 && distance < 64) { SoloBotVel(Vector(0, 0, v.z)); return }
+		SoloBotAirSteer(wp.pos, 0)
+		return
+	}
+	if (t - g.launched < wp.gel.delay) { SoloBotVel(Vector(0, 0, v.z)); return }
 	local remaining = SoloFallTime(v.z, o.z - wp.pos.z)
 	local speed = remaining > 0.03 ? distance / remaining : SOLO_WALK_SPEED
 	local want = SoloNorm(d) * (speed < SOLO_WALK_SPEED ? speed : SOLO_WALK_SPEED)
@@ -496,7 +521,9 @@
 //   pick(paint)  -> { launch, run } (where to jump and the flat direction to run in), or null: not painted for it
 //   broken()     -> why it cannot go on, or null
 //   landed(o, v) -> the body stands where the jump was meant to take it
-::SOLO_WALLJUMP_RUN <- 175.0
+// (the routes were tuned on the old run, which left at 163 u/s - 175 set, less the friction tick; a native key of 163
+// tops out at exactly that: tests/lj_walljump)
+::SOLO_WALLJUMP_RUN <- SOLO_NATIVE_MOVE ? 163.0 : 175.0
 ::SOLO_WALLJUMP_RUNUP <- 48.0
 ::SoloWallJumpExpand <- function(s, cur, route) {
 	if (!("paint" in route)) return
@@ -527,7 +554,7 @@
 	if (!state.launched) {
 		// The paint as it is now decides the side (the search's look may be old).
 		if (state.side == null) {
-			bot.SetVelocity(Vector(0, 0, v.z))
+			SoloBotVel(Vector(0, 0, v.z))
 			local check = SoloGelMovementProbe(m, t, route.samples)
 			if (check.paint == null && t - check.sent < 0.5) return
 			state.side = check.paint != null ? route.pick(check.paint) : null
@@ -548,16 +575,16 @@
 				return
 			}
 			local lane = off - run * along   // drift off the line through the launch spot
-			bot.SetVelocity(Vector(run.x * SOLO_WALLJUMP_RUN + lane.x * 4.0, run.y * SOLO_WALLJUMP_RUN + lane.y * 4.0, v.z))
+			SoloBotVel(Vector(run.x * SOLO_WALLJUMP_RUN + lane.x * 4.0, run.y * SOLO_WALLJUMP_RUN + lane.y * 4.0, v.z))
 			return
 		}
 		local d = SoloFlat(launch - run * SOLO_WALLJUMP_RUNUP - o), gap = d.Length()
 		if (gap > 2) {
 			local want = SoloNorm(d) * (gap > 20 ? SOLO_WALK_SPEED : gap * 8)
-			bot.SetVelocity(Vector(want.x, want.y, v.z))
+			SoloBotVel(Vector(want.x, want.y, v.z))
 			return
 		}
-		bot.SetVelocity(Vector(0, 0, v.z))
+		SoloBotVel(Vector(0, 0, v.z))
 		SoloBotCmd(format("setang 0 %.2f 0", atan2(run.y, run.x) * 180.0 / PI))
 		state.run = true
 		return

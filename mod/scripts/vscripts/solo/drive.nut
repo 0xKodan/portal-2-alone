@@ -13,7 +13,7 @@
 ::SOLO_IN_JUMP <- 2
 ::SOLO_IN_DUCK <- 4
 
-::SoloDrive <- { fwd = 0.0, side = 0.0, buttons = 0, pitch = 999.0, yaw = 0.0, asked = false, sent = null, sentT = -100.0, jumpT = -100.0, brakeUntil = -100.0, holdOver = null, holdUntil = -100.0, lookYaw = 9999.0, lookT = -100.0 }
+::SoloDrive <- { fwd = 0.0, side = 0.0, buttons = 0, pitch = 999.0, yaw = 0.0, asked = false, sent = null, sentT = -100.0, jumpT = -100.0, brakeUntil = -100.0, holdOver = null, holdUntil = -100.0, lookYaw = 9999.0, lookT = -100.0, holdFwd = false }
 
 // Raw input for this tick. pitch 999: leave the view angles alone (forward/side are then taken along the bot's own view).
 ::SoloBotDrive <- function(fwd, side, buttons, pitch, yaw) {
@@ -190,6 +190,8 @@
 		local v = Solo.bot.GetVelocity()
 		SoloBotDriveWish(SoloBrakeWish(Vector(v.x, v.y, 0)), 0)
 	}
+	// a held forward key (SoloBotHoldForward: runs where the view steers - long jumps, propulsion flings)
+	else if (!d.asked && d.holdFwd) SoloBotDrive(SOLO_DRIVE_KEY, 0.0, 0, 999.0, 0.0)
 	else if (!d.asked) { d.fwd = 0.0; d.side = 0.0; d.buttons = 0; d.pitch = 999.0; SoloDriveSend(false) }
 	d.asked = false
 }

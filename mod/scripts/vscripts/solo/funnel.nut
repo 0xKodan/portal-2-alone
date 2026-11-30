@@ -304,6 +304,17 @@
 			return
 		}
 		local z = o.z < w.deck.z + 2 ? o.z : w.deck.z + 2
+		if (SOLO_NATIVE_MOVE) {
+			// native: no way down through the beam onto the deck under it - out over the side toward the exit floor
+			// beside it (same height as the deck), then the walk goes on from wherever it came down
+			if (SoloOnGround(bot) && v.z > -1 && fabs(o.z - w.deck.z) < 8 && loc == null) {
+				m.fp = "deckwalk"
+				SoloLog("funnel: came down beside the end catwalk at " + SoloVecStr(o))
+				return
+			}
+			SoloFunnelStep(m, Vector(wp.pos.x, wp.pos.y, z + 36))
+			return
+		}
 		SoloFunnelStep(m, Vector(w.deck.x, w.deck.y, z + 36))
 		return
 	}
