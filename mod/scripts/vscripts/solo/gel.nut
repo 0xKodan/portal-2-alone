@@ -454,15 +454,17 @@
 		}
 		if (!SoloOnGround(bot) || fabs(o.z - takeoff.z) > 6) return
 		bot.SetVelocity(Vector(0, 0, v.z))
-		local samples = [{ pos = Vector(o.x, o.y, takeoff.z) }]
-		// A segment boundary can be under the hull even when the centre is on its unpainted side.
-		if (fromBridge) samples.append({ pos = takeoff })
+		// Also ask at the takeoff cell the search found painted: the bot stops up to 5u short of it, and at the edge
+		// of a gel blot (or a bridge segment boundary) its centre can stand on the unpainted side.
+		local samples = [{ pos = Vector(o.x, o.y, takeoff.z) }, { pos = takeoff }]
 		local check = SoloGelMovementProbe(m, t, samples)
-		if (check.paint != null && (check.paint & (fromBridge ? 5 : 1)) != 0) {
+		if (check.paint != null && (check.paint & 5) != 0) {
 			bot.SetVelocity(Vector(0, 0, SOLO_GEL_SPEED))
 			g.launched = t
 			SoloLog("gel: bounce " + SoloVecStr(o) + " -> " + SoloVecStr(wp.pos) + " vz=" + SOLO_GEL_SPEED)
 		} else if (check.paint != null || t - check.sent > 0.5) {
+			SoloLog("gel: no bounce paint at " + SoloVecStr(o) + " / takeoff " + SoloVecStr(takeoff) +
+				(check.paint != null ? format(" (mask %d)", check.paint) : " (probe timed out)"))
 			SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
 		}
 		return
