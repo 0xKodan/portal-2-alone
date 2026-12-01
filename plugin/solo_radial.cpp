@@ -1868,13 +1868,26 @@ static void __fastcall HookSetupMove(void* self, void* /*edx*/, void* player, ch
             // The player keeps copies of this command made before it ran (the last command - what a funnel reads the
             // forward key from: the bot did not move in one at all with only this ucmd changed). Find them in the player
             // object by command_number + tick_count and give them the same move.
+            // The copy sits at a fixed offset (player+0xE0C in this build): once found it is used directly. The old
+            // scan read on to player+0x6000 every tick - past the end of the object, and when the heap page after it
+            // was not mapped that read faulted: the __except below then dropped the input after a single tick, every
+            // tick, so the bot only moved on the ticks right after the script re-sent its drive (a stutter, ~60 u/s).
             {
+                static int s_copyOff = 0;
                 char* pl = reinterpret_cast<char*>(player);
                 int cn = *reinterpret_cast<int*>(ucmd + 4), tc = *reinterpret_cast<int*>(ucmd + 8);
-                int found = 0;
-                for (int off = 0x20; off < 0x6000; off += 4) {
+                int off = 0;
+                if (s_copyOff && *reinterpret_cast<int*>(pl + s_copyOff) == cn && *reinterpret_cast<int*>(pl + s_copyOff + 4) == tc)
+                    off = s_copyOff;
+                else __try {
+                    for (int o = 0x20; o < 0x6000; o += 4) {
+                        if (pl + o - 4 == ucmd || *reinterpret_cast<int*>(pl + o) != cn || *reinterpret_cast<int*>(pl + o + 4) != tc) continue;
+                        off = o; s_copyOff = o;
+                        break;
+                    }
+                } __except (EXCEPTION_EXECUTE_HANDLER) { /* ran off the object: no copy this tick, the input stays */ }
+                if (off) {
                     char* c = pl + off - 4;   // copy's start (vtable slot before command_number)
-                    if (c == ucmd || *reinterpret_cast<int*>(pl + off) != cn || *reinterpret_cast<int*>(pl + off + 4) != tc) continue;
                     if (g_botInputAngOn) {
                         *reinterpret_cast<float*>(c + 0x0C) = g_botInputPitch;
                         *reinterpret_cast<float*>(c + 0x10) = g_botInputYaw;
@@ -1883,7 +1896,6 @@ static void __fastcall HookSetupMove(void* self, void* /*edx*/, void* player, ch
                     *reinterpret_cast<float*>(c + 0x1C) = side;
                     *reinterpret_cast<int*>(c + 0x24) = buttons;
                     if (g_botInputHits == 0) { char line[96]; _snprintf_s(line, sizeof(line), _TRUNCATE, "bot input: command copy at player+0x%X", off - 4); Log(line); }
-                    ++found;
                 }
             }
             if (++g_botInputHits == 1) Log("bot input: first usercmd overridden");
