@@ -187,7 +187,37 @@ def extract(src):
     # mp_coop_bridge_catch). VScript's TraceLine does not hit them, so the bot planned along railings it could not
     # pass. Only upright blocks count: flat-topped, at least WALL_CLIP_H tall - low or sloped clips are ramps and step
     # fillers that are walked on.
-    clips = []
+    def world_solid(p):
+        n = models[0][9]
+        while n >= 0:
+            pn, c0, c1 = nodes[n]
+            nx, ny, nz, d = planes[pn]
+            n = c0 if nx * p[0] + ny * p[1] + nz * p[2] - d >= 0 else c1
+        leaf = leafs[-1 - n]
+        if leaf[0] & CONTENTS_SOLID:
+            return True
+        # detail brushes (most floors) do not split the tree: test the leaf's brushes themselves
+        for bi in leafbrushes[leaf[1]:leaf[1] + leaf[2]]:
+            firstside, numsides, contents = brushes[bi]
+            if not (contents & CONTENTS_SOLID):
+                continue
+            if all(planes[sides[s][0]][0] * p[0] + planes[sides[s][0]][1] * p[1] + planes[sides[s][0]][2] * p[2] <= planes[sides[s][0]][3]
+                   for s in range(firstside, firstside + numsides)):
+                return True
+        return False
+
+    # A clip whose top is flush with a world floor beside it fills a hole in that floor (mp_coop_lobby_3: the course-1
+    # gap under the folding floor panels, a 64u block with its top at floor level). It is walked on, not a wall: as a
+    # wall the whole gap was solid and the path stopped at its edge. Floor beside = solid just below the top and open
+    # just above it, a little outside one of the sides (a wall beside it is solid above the top too).
+    def flush_with_floor(lo, hi, top):
+        for x, y in (((lo[0] + hi[0]) * 0.5, lo[1] - 4), ((lo[0] + hi[0]) * 0.5, hi[1] + 4),
+                     (lo[0] - 4, (lo[1] + hi[1]) * 0.5), (hi[0] + 4, (lo[1] + hi[1]) * 0.5)):
+            if world_solid((x, y, top - 2)) and not world_solid((x, y, top + 2)):
+                return True
+        return False
+
+    clips, clip_floors = [], []
     for bi in model_brushes(0):
         firstside, numsides, contents = brushes[bi]
         if not (contents & CONTENTS_PLAYERCLIP) or contents & (CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_GRATE):
@@ -195,14 +225,31 @@ def extract(src):
         bplanes = [planes[sides[s][0]] for s in range(firstside, firstside + numsides)]
         top = bot = None
         sloped = False
+        lo, hi = [None, None], [None, None]
         for (nx, ny, nz, d) in bplanes:
             if nz > 0.999: top = d if top is None else min(top, d)
             elif nz < -0.999: bot = -d if bot is None else max(bot, -d)
             elif nz > 0.05: sloped = True
+            for k, c in ((0, nx), (1, ny)):
+                if c > 0.999: hi[k] = d
+                elif c < -0.999: lo[k] = -d
         if top is None or bot is None or sloped or top - bot < WALL_CLIP_H:
+            continue
+        if None not in lo and None not in hi and flush_with_floor(lo, hi, top):
+            # its top face (the top plane cut by the other sides) is a floor instead
+            w = base_winding((0.0, 0.0, 1.0), top)
+            for (ox, oy, oz, od) in bplanes:
+                if oz > 0.999:
+                    continue
+                w = clip(w, (ox, oy, oz), od)
+                if len(w) < 3:
+                    break
+            if len(w) >= 3 and area(w) >= 64.0:
+                clip_floors.append(w)
             continue
         clips.append(bplanes)
     result["__clips"] = clips
+    result["__clipfloors"] = clip_floors
     return result
 
 
@@ -219,6 +266,7 @@ def write_nut(mapname, data):
              "::SoloBrushFloorData <- {"]
     cleansers = data.pop("__cleansers", [])
     clips = data.pop("__clips", [])
+    clip_floors = data.pop("__clipfloors", [])
     for model in sorted(data, key=lambda m: int(m[1:])):
         d = data[model]
         fl = []
@@ -237,6 +285,9 @@ def write_nut(mapname, data):
     lines.append("// world player-clip walls (convex brushes, world space): TraceLine does not see them")
     lines.append("::SoloWorldClips <- [%s]" % ", ".join(
         "[" + ", ".join("%.4f, %.4f, %.4f, %.2f" % pl for pl in bp) + "]" for bp in clips))
+    lines.append("// world player clips that fill a hole in a floor (top flush with the floor beside): their top faces, world space")
+    lines.append("::SoloWorldClipFloors <- [%s]" % ", ".join(
+        "[" + ", ".join("%.1f, %.1f, %.1f" % p for p in w) + "]" for w in clip_floors))
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     return path
@@ -252,9 +303,10 @@ def main(argv):
         data = extract(found[m][0])
         ncl = len(data.get("__cleansers", []))
         nclip = len(data.get("__clips", []))
+        nclipf = len(data.get("__clipfloors", []))
         path = write_nut(m, data)
         print("%-32s %3d models %4d floors %4d solids %3d walls" % (m, len(data), sum(len(v["floors"]) for v in data.values()),
-              sum(len(v["solids"]) for v in data.values()), sum(1 for v in data.values() if v["wall"])) + "  %d static fizzlers  %d clip walls" % (ncl, nclip))
+              sum(len(v["solids"]) for v in data.values()), sum(1 for v in data.values() if v["wall"])) + "  %d static fizzlers  %d clip walls  %d clip floors" % (ncl, nclip, nclipf))
 
 
 if __name__ == "__main__":
