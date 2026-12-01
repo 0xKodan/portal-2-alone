@@ -70,8 +70,23 @@
 }
 
 
-// Dump state for bug reports (shows up in console.log with -condebug)
+// F8: dump the state, then have the plugin write the bug report file - portal2/solo_report.txt, only the mod's own log
+// lines and script errors from the last map start (the console log itself also holds chat and the rest of the console).
+// The end line carries an id so the plugin waits for this dump to reach the log, not an earlier one.
 ::SoloCmd_Report <- function() {
+	SoloReportState()
+	local id = (Time() * 1000).tointeger()
+	printl("[SOLO-REPORT] end " + id)
+	SoloServerCmd("cmd1 solo_report_write " + id)
+}
+
+// the plugin's answer: found 0 = written without the end line (cut short), lines -1 = the file could not be written
+::SoloReportWritten <- function(found, lines) {
+	SoloLog("report: solo_report.txt " + (lines < 0 ? "NOT written" : lines + " lines" + (found ? "" : " (end line missing)")))
+	SoloHud(lines < 0 ? "버그 리포트 파일을 쓰지 못함" : "버그 리포트를 portal2/solo_report.txt에 저장함", 1.5)
+}
+
+::SoloReportState <- function() {
 	printl("[SOLO-REPORT] map=" + GetMapName() + " t=" + Time() + " ready=" + Solo.ready + " swapped=" + SoloSwapped + " assist=" + Solo.assist)
 	if (!Solo.ready) return
 	foreach (role in ["human", "bot"]) {
@@ -114,5 +129,4 @@
 	local inFace = 0
 	foreach (fc in SoloEntFloor.faces) if ("ent" in fc && fc.ent.IsValid() && fc.ent.GetClassname() == "projected_wall_entity") inFace++
 	printl("[SOLO-REPORT] bridge faces in the floor list: " + inFace + " of " + SoloEntFloor.faces.len() + " entity floors")
-	SoloHud("상태 덤프를 console.log에 기록함", 1.2)
 }

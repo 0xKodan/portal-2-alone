@@ -27,6 +27,7 @@
 #include <float.h>
 #include <math.h>
 #include <vector>
+#include <string>
 
 typedef void* (*CreateInterfaceFn)(const char* name, int* ret);
 typedef void (*MsgFn)(const char* fmt, ...);
@@ -209,6 +210,121 @@ static void ProgressSet(const CCommand& args) {
         fputs(clean, f); fclose(f);
         char msg[400]; _snprintf_s(msg, sizeof(msg), _TRUNCATE, "progress saved: %s", clean); Log(msg);
     } else Log("progress save FAILED");
+}
+
+// ---- bug report file (F8): <Portal 2>\portal2\solo_report.txt ----
+// The console log (solo_console.log) holds everything the console printed - chat, other engine output, weeks of
+// sessions - so it is not something to ask players to post. F8 (SoloCmd_Report) prints its state lines, ends them with
+// "[SOLO-REPORT] end <id>" and sends (cmd1) solo_report_write <id>. Once that line is in the log, this writes a file
+// with only the last map session (from the last "[SOLO] mapspawn on"): the mod's own lines ("[SOLO...") and script
+// errors (compile errors, AN ERROR HAS OCCURED blocks), with Windows user names in paths masked.
+// Answers with: script SoloReportWritten(<1 found | 0 written without the end line>, <lines kept>)
+static char g_reportId[32] = {0};
+static int g_reportTries = 0;                     // GameFrame retries while the end line is not in the log yet
+static const int SOLO_REPORT_TRIES = 90;          // every 4 ticks: about 6 s at 60 ticks/s
+static const long SOLO_REPORT_TAIL = 32L << 20;   // read at most the log's last 32 MB
+
+static void GameDirFile(const char* rel, char* out, size_t size) {
+    char dll[MAX_PATH] = {0};
+    HMODULE self = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCSTR>(&GameDirFile), &self);
+    GetModuleFileNameA(self, dll, MAX_PATH);
+    for (int up = 0; up < 3; up++) { char* s = strrchr(dll, '\\'); if (s) *s = 0; }   // ...\update\addons\x.dll -> ...\Portal 2
+    _snprintf_s(out, size, _TRUNCATE, "%s\\portal2\\%s", dll, rel);
+}
+
+static bool StartsWith(const std::string& s, const char* p) { return s.compare(0, strlen(p), p) == 0; }
+
+// "...\Users\name\..." / ".../users/name/..." -> "...\Users\***\..."
+static void MaskUserNames(std::string& s) {
+    for (size_t i = 0; i + 6 < s.size(); i++) {
+        if ((s[i] != '\\' && s[i] != '/') || _strnicmp(s.c_str() + i + 1, "users", 5) != 0) continue;
+        char sep = s[i + 6];
+        if (sep != '\\' && sep != '/') continue;
+        size_t a = i + 7, b = a;
+        while (b < s.size() && s[b] != '\\' && s[b] != '/' && s[b] != '"' && s[b] != '\'' && s[b] != ' ') b++;
+        if (b > a) { s.replace(a, b - a, "***"); i = a + 2; }
+    }
+}
+
+// true once the end line was found (the file is written then); with force the file is written anyway
+static bool ReportWrite(bool force) {
+    char logPath[MAX_PATH + 64], outPath[MAX_PATH + 64];
+    GameDirFile("solo_console.log", logPath, sizeof(logPath));
+    GameDirFile("solo_report.txt", outPath, sizeof(outPath));
+    std::string text;
+    FILE* f = nullptr;
+    if (fopen_s(&f, logPath, "rb") == 0 && f) {
+        fseek(f, 0, SEEK_END);
+        long size = ftell(f), from = size > SOLO_REPORT_TAIL ? size - SOLO_REPORT_TAIL : 0;
+        fseek(f, from, SEEK_SET);
+        text.resize((size_t)(size - from));
+        if (!text.empty()) text.resize(fread(&text[0], 1, text.size(), f));
+        fclose(f);
+    }
+    std::string endLine = std::string("[SOLO-REPORT] end ") + g_reportId;
+    size_t endAt = text.rfind(endLine);
+    bool found = endAt != std::string::npos;
+    if (!found && !force) return false;
+    // the session: from the last map start (before the end line) to the end line
+    size_t stop = found ? text.find('\n', endAt) : text.size();
+    if (stop == std::string::npos) stop = text.size();
+    size_t start = text.rfind("[SOLO] mapspawn on", found ? endAt : std::string::npos);
+    if (start == std::string::npos) start = 0;
+    std::vector<std::string> kept;
+    bool inError = false;
+    size_t p = start;
+    while (p < stop) {
+        size_t e = text.find('\n', p);
+        if (e == std::string::npos || e > stop) e = stop;
+        std::string line = text.substr(p, e - p);
+        p = e + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        bool keep = false;
+        if (StartsWith(line, "[SOLO")) { keep = true; inError = false; }
+        else if (line.find("AN ERROR HAS OCCURED") != std::string::npos) { keep = true; inError = true; }
+        else if (inError && (line.empty() || StartsWith(line, "CALLSTACK") || StartsWith(line, "*FUNCTION") ||
+                             StartsWith(line, "LOCALS") || StartsWith(line, "["))) keep = true;
+        else {
+            inError = false;
+            keep = line.find("FAILED to compile") != std::string::npos || line.find(".nut line =") != std::string::npos ||
+                   StartsWith(line, "Error running script");
+        }
+        if (!keep) continue;
+        MaskUserNames(line);
+        kept.push_back(line);
+    }
+    SYSTEMTIME t; GetLocalTime(&t);
+    int count = (int)kept.size();
+    FILE* o = nullptr;
+    if (fopen_s(&o, outPath, "wb") == 0 && o) {
+        fprintf(o, "Portal 2 Alone bug report - %04d-%02d-%02d %02d:%02d:%02d\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        fprintf(o, "Only the mod's own log lines and script errors from the last map start are in this file.\n");
+        if (!found) fprintf(o, "(the state dump's end line was not in the log yet - it may be cut short)\n");
+        fprintf(o, "\n");
+        for (const std::string& l : kept) { fputs(l.c_str(), o); fputc('\n', o); }
+        fclose(o);
+    } else { Log("report: could not write solo_report.txt"); count = -1; }
+    char line[160];
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloReportWritten\" in getroottable()) SoloReportWritten(%d, %d)\n", found ? 1 : 0, count);
+    ServerCommand(line);
+    g_reportId[0] = 0;
+    return true;
+}
+
+static void ReportRequest(const char* id) {
+    size_t n = 0;
+    for (const char* q = id; q && *q && n < sizeof(g_reportId) - 1; q++) if (*q >= '0' && *q <= '9') g_reportId[n++] = *q;
+    g_reportId[n] = 0;
+    g_reportTries = 0;
+    if (n == 0) return;
+    ReportWrite(false);   // usually not yet: the log gets the lines a moment later - GameFrame tries again
+}
+
+static void ReportFrame() {
+    if (!g_reportId[0] || (++g_reportTries & 3)) return;
+    ReportWrite(g_reportTries >= SOLO_REPORT_TRIES * 4);
 }
 
 // ---- frame timing (real wall clock between GameFrame calls), for measuring script stalls ----
@@ -1972,7 +2088,7 @@ public:
         }
     }
     virtual void ServerActivate(void*, int, int) {}                                // 6
-    virtual void GameFrame(bool simulating) { PerfFrame(); if (simulating) ++g_serverTicks; }   // 7
+    virtual void GameFrame(bool simulating) { PerfFrame(); ReportFrame(); if (simulating) ++g_serverTicks; }   // 7
     virtual void LevelShutdown() { g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
@@ -2180,6 +2296,7 @@ public:
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_progress_get") == 0) { ProgressGet(); return PLUGIN_STOP; }
+        if (_stricmp(args.argv[0], "solo_report_write") == 0 && args.argc >= 2) { ReportRequest(args.argv[1]); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_waitwheel") == 0) { WaitWheelState(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_perf_begin") == 0) { g_perfMax = g_perfSum = 0; g_perfN = g_perfSlow = 0; g_perfOn = true; return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_perf_end") == 0) {

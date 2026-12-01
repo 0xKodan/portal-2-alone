@@ -60,7 +60,7 @@ Only keys that were unbound in your config are used. To undo the binds, enter `e
 | V | Send the bot to where you aim |
 | X / G | Fire the bot's portal 1 / 2 where you aim |
 | F6 | Assist mode: the bot fires portals from your point of view |
-| F8 | State dump (written to `portal2/solo_console.log` as `[SOLO-REPORT]`). Please attach it to bug reports |
+| F8 | Bug report: writes `portal2/solo_report.txt` (only the mod's own log lines from the current map, nothing else from your console). Press it right after a bug and attach the file to your report |
 
 ## Medals
 When you finish a map, the result screen shows that run's swap count and awards a medal by the map's targets. By default gold = the fewest swaps needed, silver = gold + 1, bronze = gold + 3.
