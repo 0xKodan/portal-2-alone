@@ -5,8 +5,10 @@
 // Plan: a launch spot on a higher floor from which a jump carries the bot along a clear parabola
 // into the portal; walk there, launch with the computed horizontal speed, steer in the air toward the portal.
 
-::SOLO_FLING_MAX_HSPEED <- 320.0   // horizontal launch speed we allow (walking is 175; a running jump-ish push)
-::SoloFling <- { s = null }        // { portal, phase = "go"|"air", t0, last }
+// native: the run-up's ground speed is what the jump keeps, and a held key tops out at 175
+::SOLO_FLING_MAX_HSPEED <- SOLO_NATIVE_MOVE ? 170.0 : 320.0
+::SOLO_FLING_RUNUP <- 40.0         // native: walk this far before the takeoff point so the jump leaves at the planned speed
+::SoloFling <- { s = null }        // { portal, phase = "go"|"run"|"air", t0, last }
 
 // Fall time from height h above the target with initial vertical speed vz (h > 0 means the target is below)
 ::SoloFallTime <- function(vz, h) {
@@ -17,13 +19,16 @@
 
 // Is the parabola from `from` (feet) with initial velocity v clear until it reaches the target height?
 ::SoloFlingClear <- function(from, v, targetZ) {
-	// the body is 32 wide and 72 tall: check its middle line plus both sides and the feet / head heights
+	// the body is 32 wide and 72 tall: check its middle line plus both sides and the feet / head heights.
+	// The hull is an axis-aligned box: the feet are checked at its four corners (a diagonal jump off a straight ledge
+	// still has a corner over it when points along/across the jump are all clear - mp_coop_fling_3's high grate: the
+	// bot came back down on the ledge, a corner 3u over the edge)
 	local hd = SoloNorm(Vector(v.x, v.y, 0))
 	if (hd.Length() < 0.5) hd = Vector(1, 0, 0)
 	local side = Vector(-hd.y, hd.x, 0) * 16.0
-	local feet = Vector(0, 0, 2)
+	local feet = Vector(0, 0, 2), c = 17.0
 	local offs = [Vector(0, 0, 36), Vector(0, 0, 64), side + Vector(0, 0, 36), side * -1 + Vector(0, 0, 36),
-		feet, feet - hd * 16.0, feet + side, feet - side]
+		feet, feet + Vector(c, c, 0), feet + Vector(c, -c, 0), feet + Vector(-c, c, 0), feet + Vector(-c, -c, 0)]
 	local flight = SoloFallTime(v.z, from.z - targetZ - 6.0)
 	if (flight <= 0 || flight > 4.0) return false
 	local prev = from, t = 0.0
@@ -65,13 +70,29 @@
 	}
 	return null
 }
+// The ledge spot, or one further back on the same floor: a longer jump leaves faster and clears the edge sooner
+::SoloFlingFrom <- function(spot, P) {
+	local dir = SoloNorm(SoloFlat(P - spot))
+	foreach (back in [0.0, 16.0, 32.0, 48.0, 64.0]) {
+		local f = spot
+		if (back > 0) {
+			local c = spot - dir * back
+			f = SoloFindFloor(c.x, c.y, spot.z + 4, spot.z - 4)
+			if (f == null || SoloInHazard(f)) return null
+		}
+		local v = SoloFlingVelocity(f, P)
+		if (v != null) return { pos = f, v = v }
+	}
+	return null
+}
+
 ::SoloFlingLaunch <- function(portal) {
 	local P = portal.GetOrigin(), from = SoloBotFloor()
 	// Prefer the bot's own ledge over a similar spot across the pit.
 	local ledge = SoloFlingLedge(from, P)
 	if (ledge != null) {
-		local v = SoloFlingVelocity(ledge, P)
-		if (v != null) return { pos = ledge, v = v }
+		local L = SoloFlingFrom(ledge, P)
+		if (L != null) return L
 	}
 	foreach (sameLevel in [true, false]) {
 		local best = null, bestD = 999999.0
@@ -84,9 +105,9 @@
 				if (spot == null) continue
 				local cost = (spot - from).Length() + fabs(spot.z - from.z) * 2.0
 				if (cost >= bestD) continue
-				local fv = SoloFlingVelocity(spot, P)
-				if (fv == null) continue
-				bestD = cost; best = { pos = spot, v = fv }
+				local L = SoloFlingFrom(spot, P)
+				if (L == null) continue
+				bestD = cost; best = L
 			}
 		}
 		if (best != null) return best
@@ -321,22 +342,68 @@
 	SoloLog("fling: launch " + SoloVecStr(L.pos) + " v " + SoloVecStr(L.v) + " -> portal " + SoloVecStr(portal.GetOrigin()))
 	local f = { portal = portal, phase = "go", t0 = Time(), last = Solo.bot.GetOrigin(), launch = L }
 	SoloFling.s = f
-	if (SoloSettled() && (Solo.bot.GetOrigin() - L.pos).Length() < 4) { SoloFlingLaunchNow(); return }
-	SoloBotGoToThen(L.pos, [{ pos = L.pos, type = "walk", portal = null, arrive = 4.0 }], function(ok) : (f) {
+	// native: a standing jump leaves with no horizontal speed and the air control adds it slowly (60 u/s at most along
+	// the key), so the body covered half the planned arc and came back down on the ledge. Run up to the takeoff point
+	// at the planned speed and jump there: the jump keeps the ground speed.
+	local start = SOLO_NATIVE_MOVE ? SoloFlingRunupStart(L) : L.pos
+	f.start <- start
+	if (SoloSettled() && (Solo.bot.GetOrigin() - start).Length() < 4) { SoloFlingRunOrLaunch(f); return }
+	SoloBotGoToThen(start, [{ pos = start, type = "walk", portal = null, arrive = 4.0 }], function(ok) : (f) {
 		if (SoloFling.s != f) return
 		if (!ok) { SoloFling.s = null; SoloHud("봇이 뛰어들 자리까지 못 감", 1.5); return }
-		SoloFlingLaunchNow()
+		SoloFlingRunOrLaunch(f)
 	})
 	SoloHud("봇: 포탈로 뛰어들 자리로 이동", 1.2)
+}
+
+// Run-up start: up to SOLO_FLING_RUNUP behind the takeoff, along the jump, on the same floor with nothing in the way
+::SoloFlingRunupStart <- function(L) {
+	local h = SoloFlat(L.v)
+	if (h.Length() < 1.0) return L.pos
+	local dir = SoloNorm(h), best = L.pos
+	for (local k = 8.0; k <= SOLO_FLING_RUNUP; k += 8.0) {
+		local c = L.pos - dir * k
+		local f = SoloFindFloor(c.x, c.y, L.pos.z + 4, L.pos.z - 4)
+		if (f == null || SoloInHazard(f) || !SoloClearBetween(f, L.pos, 0.0)) break
+		best = f
+	}
+	return best
+}
+
+::SoloFlingRunOrLaunch <- function(f) {
+	if (!SOLO_NATIVE_MOVE || SoloFlat(f.start - f.launch.pos).Length() < 4) { SoloFlingLaunchNow(); return }
+	f.phase = "run"; f.t0 = Time(); f.last = Solo.bot.GetOrigin()
+	SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
+	SoloBotFace(f.portal.GetOrigin())
+	SoloLog("fling: run-up from " + SoloVecStr(f.start) + " (" + SoloFlat(f.launch.pos - f.start).Length() + "u)")
+}
+
+// The run-up tick: the planned ground speed along the jump, pulled back onto the line; jump at the takeoff point
+::SoloFlingRunTick <- function(f, t) {
+	local bot = Solo.bot, o = bot.GetOrigin()
+	if (!SoloOnGround(bot) || t - f.t0 > 2.0 || !f.portal.IsValid()) {
+		SoloFling.s = null; SoloBotBrake()
+		SoloLog("fling: run-up broke off at " + SoloVecStr(o))
+		SoloHud("봇: 포탈에 못 들어감", 1.2)
+		return
+	}
+	local vh = SoloFlat(f.launch.v), dir = SoloNorm(vh)
+	local rel = SoloFlat(o - f.launch.pos), along = SoloDot(rel, dir)
+	// one tick's travel short of the point counts: the jump goes out with the next command
+	if (along > -vh.Length() / 60.0 - 1.0) { SoloFlingLaunchNow(); return }
+	local across = rel - dir * along
+	SoloBotDriveWish(vh - across * 6.0, 0)
 }
 
 ::SoloFlingLaunchNow <- function() {
 	local f = SoloFling.s
 	local o = Solo.bot.GetOrigin(), from = SoloBotFloor()
-	local v = f.portal.IsValid() && (from - f.launch.pos).Length() < 8 && fabs(o.z - from.z) < 6 ?
-		SoloFlingVelocity(from, f.portal.GetOrigin()) : null
+	local near = f.portal.IsValid() && (from - f.launch.pos).Length() < 12 && fabs(o.z - from.z) < 6
+	local v = near ? SoloFlingVelocity(from, f.portal.GetOrigin()) : null
+	// already running at it: a few units off the planned takeoff, the planned jump is still the one to take
+	if (v == null && near && f.phase == "run") v = f.launch.v
 	if (v == null) { SoloFling.s = null; SoloHud("봇: 현재 위치에서 포탈로 뛸 수 없음", 1.5); return }
-	f.phase = "air"; f.t0 = Time(); f.last = o; f.descending <- false; f.takeoff <- o
+	f.phase = "air"; f.t0 = Time(); f.last = o; f.descending <- false; f.takeoff <- o; f.jumpV <- v
 	SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
 	SoloBotFace(f.portal.GetOrigin())
 	// native: a real jump; the air control below (SoloBotAirSteer) carries it onto the portal
@@ -384,9 +451,10 @@
 		SoloPropFlingStart(f)
 		return
 	}
-	if (f.phase != "air" && f.phase != "nrun") return
+	if (f.phase != "air" && f.phase != "nrun" && f.phase != "run") return
 	if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { SoloFling.s = null; return }
 	if (f.phase == "nrun") { SoloPropFlingNativeTick(f, t); return }
+	if (f.phase == "run") { SoloFlingRunTick(f, t); return }
 	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity()
 	if ((o - f.last).Length() > 72) {
 		SoloFling.s = null
@@ -406,7 +474,11 @@
 		SoloHud("봇: 포탈에 못 들어감", 1.2)
 		return
 	}
-	if (t - f.t0 < 0.05) return
+	// the first ticks: keep the jump's key held (a tick without input lets go of it and the jump left with less speed)
+	if (t - f.t0 < 0.05) {
+		if (SOLO_NATIVE_MOVE && "jumpV" in f) SoloBotDriveWish(Vector(f.jumpV.x, f.jumpV.y, 0), 0)
+		return
+	}
 	// air control: head for the portal centre so it lands inside
 	local P = f.portal.GetOrigin()
 	local tl = SoloFallTime(v.z, o.z - P.z)
