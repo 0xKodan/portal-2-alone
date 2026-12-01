@@ -257,5 +257,23 @@
 				"width"		"128"
 				"height"	"128"
 		}
+		// "ride the faith plate" (catapult_ride), shown the same way
+		"icon_catapult_ride"
+		{
+				"file"		"vgui/solo/cmd_catapult"
+				"x"			"0"
+				"y"			"0"
+				"width"		"128"
+				"height"	"128"
+		}
+		// "ride the funnel" (funnel_ride), shown the same way
+		"icon_funnel_ride"
+		{
+				"file"		"vgui/solo/cmd_funnel_ride"
+				"x"			"0"
+				"y"			"0"
+				"width"		"128"
+				"height"	"128"
+		}
 	}
 }

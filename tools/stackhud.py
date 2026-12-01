@@ -33,6 +33,8 @@ ICONS = ["hud/commands/button_press", "hud/commands/move_here", "solo/cmd_portal
 # 11..19: an n-second wait (1..9; the game has countdown_1..3, 4..9 are ours: countdown_icons())
 CD_ICONS = ["hud/commands/countdown_%d" % n if n <= 3 else "solo/countdown_%d" % n for n in range(1, 10)]
 ICONS += CD_ICONS
+# 20: ride the faith plate (catapult_ride: catapult_icon())
+ICONS += ["solo/cmd_catapult"]
 PANEL_TALL = 150          # the element: the bottom 150 units of the screen, full width
 BG = "0 0 0 180"          # the swap counter's own box colour
 FONT = "GamerTag"         # the swap counter's font
@@ -163,6 +165,55 @@ def portal_icon(n):
     ss.material("cmd_portal%d" % n, im.resize((128, 128), Image.LANCZOS), True)
 
 
+def catapult_icon():
+    """"ride the faith plate" (catapult_ride) for its ping menu wedge, its ping and the stack box: the game's
+    command-icon look (light diamond, dark rim) with a floor panel, its plate flung up on a piston, and the flight
+    arcing over to the right"""
+    import math
+    from PIL import Image, ImageDraw
+    S = 4
+    W = 128 * S
+    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = W // 2
+    def diamond(dr, r, fill):
+        dr.polygon([(c, c - r), (c + r, c), (c, c + r), (c - r, c)], fill=fill)
+    diamond(d, 62 * S, (40, 40, 44, 255))
+    diamond(d, 58 * S, (250, 250, 250, 255))
+    body = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(body)
+    for k in range(54, 0, -2):
+        g = int(150 + (54 - k) * 1.9)
+        diamond(bd, k * S, (g, g, g, 255))
+    im.alpha_composite(body)
+    ink = (14, 14, 16, 255)
+    def P(x, y):
+        return (c + x * S, c + y * S)
+    # the floor panel in perspective: top face, front and side edges
+    d.polygon([P(-34, 30), P(4, 30), P(14, 20), P(-24, 20)], fill=ink)
+    d.polygon([P(-34, 30), P(4, 30), P(4, 35), P(-34, 35)], fill=ink)
+    d.polygon([P(4, 30), P(14, 20), P(14, 25), P(4, 35)], fill=ink)
+    # the plate flung up on its back hinge, its underside light so it stands apart from the panel, the piston under it
+    d.polygon([P(-24, 20), P(14, 20), P(2, -2), P(-36, -2)], fill=ink)
+    d.polygon([P(-21, 18), P(10, 18), P(1, 1), P(-31, 1)], fill=(205, 205, 205, 255))
+    d.line([P(-3, 22), P(-12, 6)], fill=ink, width=6 * S)
+    # the flight: from the plate up and over to the right, the arrowhead coming down (round dabs: a smooth stroke)
+    x0, y0, cx, cy, x1, y1 = -10, -6, 10, -60, 38, 6
+    pts = [((1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1, (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1)
+           for t in (i / 80 for i in range(81))]
+    pts = [p for p in pts if math.hypot(p[0] - x1, p[1] - y1) > 13]
+    r = 3.5 * S
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        for k in range(8):
+            px, py = P(ax + (bx - ax) * k / 8, ay + (by - ay) * k / 8)
+            d.ellipse([px - r, py - r, px + r, py + r], fill=ink)
+    a = math.atan2(y1 - pts[-1][1], x1 - pts[-1][0])
+    def tip(px, py):
+        return P(x1 + px * math.cos(a) - py * math.sin(a), y1 + px * math.sin(a) + py * math.cos(a))
+    d.polygon([tip(2, 0), tip(-16, -11), tip(-16, 11)], fill=ink)
+    ss.material("cmd_catapult", im.resize((128, 128), Image.LANCZOS), True)
+
+
 def countdown_icons():
     """the ping menu's n-second wait for n = 4..9, like the game's countdown_1..3: the game's stopwatch with the digit
     erased (assets/countdown_face.png, from vgui/hud/commands/countdown_3) and the digit in Arial Black, which matches
@@ -191,6 +242,7 @@ def main():
     lever_icon()
     portal_icon(1)
     portal_icon(2)
+    catapult_icon()
     out = []
     # the element itself: the bottom strip of the screen, no background (the boxes paint their own)
     out.append('\t"ChallengeStats"\n\t{\n\t\t"fieldName"\t\t"ChallengeStats"\n\t\t"xpos"\t\t"0"\n\t\t"ypos"\t\t"r%d"\n'

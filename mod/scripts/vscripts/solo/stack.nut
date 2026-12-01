@@ -317,7 +317,7 @@ Solo.tickFns.append(SoloStackTick)
 	if (c == "countdown") return 10 + SoloWaitSecs(sig).tointeger()   // 11..19: the n-second wait
 	if (c.find("button") == 0) return 0
 	local m = { move_here = 1, funnel_walk = 1, funnel_ride = 1, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,
-		box_pickup = 6, box_putdown = 7, look = 8, countdown = 10, catapult_ride = 5 }
+		box_pickup = 6, box_putdown = 7, look = 8, countdown = 10, catapult_ride = 20 }
 	return c in m ? m[c] : 8
 }
 ::SoloStackHudOK <- null   // null untried, true plugin box, false text fallback
