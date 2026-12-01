@@ -76,6 +76,7 @@
 			})
 		}
 	}
+	copy.hands <- SoloStackHandsAfter(SoloStack.items)   // the bot's hands when it gets to this one (its icon)
 	SoloStack.items.append(copy)
 	SoloLog("stack: + " + sig.cmd + " at " + SoloVecStr(sig.pos) + " (" + SoloStack.items.len() + ")")
 	SoloStackShow(true)
@@ -310,11 +311,28 @@ Solo.tickFns.append(SoloStackTick)
 // action i -> the box's icon place (tools/stackhud.py: 0..7 the upper row of the taller box, 8..15 the lower row):
 // up to a row's worth the one-row box (the lower row), more: the taller box, filled from the top
 ::SoloStackSlot <- function(i, n) { return n > SOLO_STACK_ROW ? i : SOLO_STACK_ROW + i }
+// What the bot holds after the given stacked actions, from what it holds now (use.nut SoloBotHandsNow: 0 nothing,
+// 1 a cube, 2 a reflection cube): a pickup takes the pinged cube, a put-down or a floor button ping with a cube in hand
+// leaves the hands empty
+::SoloStackHandsAfter <- function(items) {
+	local h = SoloBotHandsNow()
+	foreach (it in items) {
+		if (it.cmd == "box_pickup") {
+			local cube = SoloSigEntity(it, SOLO_CUBE_CLASSES, 96)
+			if (cube != null) h = SoloIsReflectCube(cube) ? 2 : 1
+		} else if (it.cmd == "box_putdown") h = 0
+		else if (it.cmd == "button_press" && !SoloSigPullsLever(it)) h = 0
+	}
+	return h
+}
 // ping -> icon number (tools/stackhud.py ICONS)
 ::SoloStackIcon <- function(sig) {
 	local c = sig.cmd
 	if (SoloSigPullsLever(sig)) return 9   // (the lever, tools/stackhud.py)
 	if (c == "countdown") return 10 + SoloWaitSecs(sig).tointeger()   // 11..19: the n-second wait
+	local hands = ("hands" in sig) ? sig.hands : SoloBotHandsNow()
+	if (c == "button_press") return hands > 0 ? 21 : 22   // a floor button: put the cube on it / stand on it
+	if (c == "look" && hands == 2) return 23              // bend the laser with the reflection cube
 	if (c.find("button") == 0) return 0
 	local m = { move_here = 1, funnel_walk = 1, funnel_ride = 1, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,
 		box_pickup = 6, box_putdown = 7, look = 8, countdown = 10, catapult_ride = 20 }

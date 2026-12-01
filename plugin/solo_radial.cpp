@@ -974,6 +974,42 @@ static int g_signifyWait = 0;
 static int g_stackWaitPicked = 3;   // the seconds of the last wait put on the stack with the ping menu (PartnerPing)
 static bool g_stackStacking = false;   // the stack box is up and taking pings (solo_stackhud with SkTitle=1 / SkUTitle=1)
 static bool g_stackTall = false;       // the taller box (a second icon row, SkU*: tools/stackhud.py)
+// What the bot holds (the script: use.nut SoloBotHandsTick, solo_bothands): 0 nothing, 1 a cube, 2 a reflection cube -
+// while stacking, what it will hold once the stacked actions are done
+static int g_botHands = 0;
+
+// The ping menu's icons that hang on what the bot holds, set on the menu's buttons right after the menu takes its
+// section (radialmenu.txt gives the empty-handed ones): the floor button wedge (button_press) - put the carried cube on
+// the button, or stand on it - and the look wedge with a reflection cube in hand (the bot bends the laser).
+// The menu as client 0x3C1A80 finds it: CHud for the active slot (0x12CCB0, -1), FindElement("CRadialMenu") (0x12D4C0);
+// its 9 CRadialButton* at +0x1C4, a button's command (vfunc 0x3F8 -> KeyValues, GetString 0x62FAD0), its icon
+// CRadialButton::SetImage 0x3BE0A0 (as the wait wheel, further down).
+static void RadialHandIcons() {
+    char* client = g_funnelClient;
+    if (!client) return;
+    __try {
+        typedef void*(__cdecl * GetHudFn)(int);
+        typedef char*(__thiscall * FindFn)(void*, const char*);
+        void* hud = reinterpret_cast<GetHudFn>(client + 0x12CCB0)(-1);
+        if (!hud) return;
+        char* menu = reinterpret_cast<FindFn>(client + 0x12D4C0)(hud, "CRadialMenu");
+        if (!menu) return;
+        typedef void*(__thiscall * GetCommand)(void*);
+        typedef const char*(__thiscall * GetString)(void*, const char*, const char*);
+        typedef void(__thiscall * SetImage)(void*, const char*);
+        for (int i = 0; i < 9; i++) {
+            char* button = *reinterpret_cast<char**>(menu + 0x1C4 + 4 * i);
+            if (!button) continue;
+            void* kv = (*reinterpret_cast<GetCommand**>(button))[0x3F8 / 4](button);
+            if (!kv) continue;
+            const char* c = reinterpret_cast<GetString>(client + 0x62FAD0)(kv, "command", "");
+            const char* icon = nullptr;
+            if (c && strcmp(c, "button_press") == 0) icon = g_botHands > 0 ? "solo/cmd_floor_put" : "solo/cmd_floor_stand";
+            else if (c && strcmp(c, "look") == 0) icon = g_botHands == 2 ? "solo/cmd_laser_cube" : "hud/commands/generic_look";
+            if (icon) reinterpret_cast<SetImage>(client + 0x3BE0A0)(button, icon);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: hand icons fault"); }
+}
 
 static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, const float* pos, const float* normal, int mode) {
     if (!g_samplingFunnelWalk) g_waitSecs = 3;
@@ -1002,6 +1038,7 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
     typedef void(__cdecl* SetupRadial)(const char*, unsigned, const float*, const float*, int);
     const auto setup = reinterpret_cast<SetupRadial>(g_funnelClient + 0x3C1A80);
     setup(context, handle, pos, normal, mode);
+    if (g_coopView && mode == 0) RadialHandIcons();
 }
 
 static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* command) {
@@ -1070,6 +1107,10 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
     const char* icon = nullptr;
     for (const auto& own : kOwnPingIcons)
         if (command && strcmp(command, own.command) == 0) icon = own.icon;
+    // by what the bot holds (solo_bothands): a floor button ping puts the cube on it or stands on it, a look ping with a
+    // reflection cube bends the laser
+    if (command && strcmp(command, "button_press") == 0) icon = g_botHands > 0 ? "icon_floor_put" : "icon_floor_stand";
+    if (command && strcmp(command, "look") == 0 && g_botHands == 2) icon = "icon_laser_cube";
     if (icon) {
         char* imm = g_funnelClient + kLookIconPush + 1;
         const unsigned look = reinterpret_cast<unsigned>(g_funnelClient + kLookIconName);
@@ -2371,6 +2412,10 @@ public:
         }
         if (_stricmp(args.argv[0], "solo_heldskip") == 0 && args.argc >= 2) {
             g_heldSkipIdx = atoi(args.argv[1]);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_bothands") == 0 && args.argc >= 2) {
+            g_botHands = atoi(args.argv[1]);
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_always") == 0 && args.argc >= 2) {

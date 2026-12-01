@@ -266,6 +266,32 @@
 				"width"		"128"
 				"height"	"128"
 		}
+		// a floor button ping (button_press) by what the bot holds - a cube: put it on, nothing: stand on it - and a look
+		// ping with a reflection cube in its hands (bend the laser); the plugin picks them (solo_radial.cpp ShowPing)
+		"icon_floor_put"
+		{
+				"file"		"vgui/solo/cmd_floor_put"
+				"x"			"0"
+				"y"			"0"
+				"width"		"128"
+				"height"	"128"
+		}
+		"icon_floor_stand"
+		{
+				"file"		"vgui/solo/cmd_floor_stand"
+				"x"			"0"
+				"y"			"0"
+				"width"		"128"
+				"height"	"128"
+		}
+		"icon_laser_cube"
+		{
+				"file"		"vgui/solo/cmd_laser_cube"
+				"x"			"0"
+				"y"			"0"
+				"width"		"128"
+				"height"	"128"
+		}
 		// "ride the funnel" (funnel_ride), shown the same way
 		"icon_funnel_ride"
 		{

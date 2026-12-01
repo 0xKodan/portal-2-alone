@@ -33,8 +33,9 @@ ICONS = ["hud/commands/button_press", "hud/commands/move_here", "solo/cmd_portal
 # 11..19: an n-second wait (1..9; the game has countdown_1..3, 4..9 are ours: countdown_icons())
 CD_ICONS = ["hud/commands/countdown_%d" % n if n <= 3 else "solo/countdown_%d" % n for n in range(1, 10)]
 ICONS += CD_ICONS
-# 20: ride the faith plate (catapult_ride: catapult_icon())
-ICONS += ["solo/cmd_catapult"]
+# 20: ride the faith plate (catapult_ride), 21 / 22: a floor button - put the carried cube on it / stand on it,
+# 23: look with a reflection cube in hand (sign_icons())
+ICONS += ["solo/cmd_catapult", "solo/cmd_floor_put", "solo/cmd_floor_stand", "solo/cmd_laser_cube"]
 PANEL_TALL = 150          # the element: the bottom 150 units of the screen, full width
 BG = "0 0 0 180"          # the swap counter's own box colour
 FONT = "GamerTag"         # the swap counter's font
@@ -194,27 +195,37 @@ def portal_icon(n):
     ss.material("cmd_portal%d" % n, im.resize((128, 128), Image.LANCZOS), True)
 
 
-def catapult_icon():
-    """"ride the faith plate" (catapult_ride) for its ping menu wedge, its ping and the stack box: the game's
-    command-icon look (rounded_base) with the test chambers' own faith plate sign - the figure flung off the plate
-    (assets/catapult_sign.png: the pictogram of materials/signage/signage_overlay_catapult1, its ink as a mask, the
-    frame and the "1." left out). Enlarged with the edges made crisp again; whatever would cross the diamond's inside
-    is cut there"""
+# The test chambers' own signs (the board at a chamber's start: materials/vgui/screens/p2_lightboard_vgui, a 5 by 5
+# sheet of them), their ink as masks in assets/: the pictogram -> (material, height, centre x, centre y) in 128-pixel
+# icon units
+SIGN_ICONS = {
+    "catapult_sign": ("cmd_catapult", 72, 6, -5),        # ride the faith plate (catapult_ride)
+    "floor_put_sign": ("cmd_floor_put", 56, 0, -2),      # a floor button while the bot carries a cube: put it on
+    "floor_stand_sign": ("cmd_floor_stand", 54, 0, 1),   # a floor button with empty hands: stand on it
+    "laser_cube_sign": ("cmd_laser_cube", 60, -2, -6),   # look while the bot carries a reflection cube: bend the laser
+}
+
+
+def sign_icons():
+    """the ping menu's, the pings' and the stack box's icons made of the test chambers' signs: the game's command-icon
+    look (rounded_base) with the sign's pictogram, enlarged with the edges made crisp again; whatever would cross the
+    diamond's inside (a half-diagonal of 55) is cut there"""
     from PIL import Image, ImageChops, ImageDraw
     S = 4
-    im = rounded_base(S)
-    W = im.size[0]
-    c = W / 2
-    sign = Image.open(os.path.join(ss.ROOT, "tools", "assets", "catapult_sign.png")).convert("L")
-    H, DX, DY, R = 70, 8, -6, 55   # its height, its centre from the icon's (128-pixel units), the diamond room
-    w, h = round(sign.size[0] * H / sign.size[1] * S), round(H * S)
-    big = sign.resize((w, h), Image.BICUBIC).point(lambda v: max(0, min(255, (v - 128) * 3 + 128)))
-    mask = Image.new("L", (W, W), 0)
-    mask.paste(big, (round(c + DX * S - w / 2), round(c + DY * S - h / 2)))
-    room = Image.new("L", (W, W), 0)
-    ImageDraw.Draw(room).polygon([(c, c - R * S), (c + R * S, c), (c, c + R * S), (c - R * S, c)], fill=255)
-    im.paste(Image.new("RGBA", (W, W), (14, 14, 16, 255)), (0, 0), ImageChops.multiply(mask, room))
-    ss.material("cmd_catapult", im.resize((128, 128), Image.LANCZOS), True)
+    R = 55
+    for asset, (material, H, DX, DY) in SIGN_ICONS.items():
+        im = rounded_base(S)
+        W = im.size[0]
+        c = W / 2
+        sign = Image.open(os.path.join(ss.ROOT, "tools", "assets", asset + ".png")).convert("L")
+        w, h = round(sign.size[0] * H / sign.size[1] * S), round(H * S)
+        big = sign.resize((w, h), Image.LANCZOS).point(lambda v: max(0, min(255, (v - 128) * 2 + 128)))
+        mask = Image.new("L", (W, W), 0)
+        mask.paste(big, (round(c + DX * S - w / 2), round(c + DY * S - h / 2)))
+        room = Image.new("L", (W, W), 0)
+        ImageDraw.Draw(room).polygon([(c, c - R * S), (c + R * S, c), (c, c + R * S), (c - R * S, c)], fill=255)
+        im.paste(Image.new("RGBA", (W, W), (14, 14, 16, 255)), (0, 0), ImageChops.multiply(mask, room))
+        ss.material(material, im.resize((128, 128), Image.LANCZOS), True)
 
 
 def countdown_icons():
@@ -245,7 +256,7 @@ def main():
     lever_icon()
     portal_icon(1)
     portal_icon(2)
-    catapult_icon()
+    sign_icons()
     out = []
     # the element itself: the bottom strip of the screen, no background (the boxes paint their own)
     out.append('\t"ChallengeStats"\n\t{\n\t\t"fieldName"\t\t"ChallengeStats"\n\t\t"xpos"\t\t"0"\n\t\t"ypos"\t\t"r%d"\n'

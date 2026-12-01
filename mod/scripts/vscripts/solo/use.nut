@@ -1033,6 +1033,7 @@ Solo.tickFns.append(SoloSwapHandTick)
 	}
 	SoloUseTrackHeld(t)
 	SoloHumanHeldTick()
+	SoloBotHandsTick()
 	if (SoloUse.wait != null) SoloUseTickWait(t)
 }
 Solo.tickFns.append(SoloUseTick)
@@ -1047,6 +1048,23 @@ Solo.tickFns.append(SoloUseTick)
 	if (idx == ::SoloHumanHeldSent) return
 	::SoloHumanHeldSent = idx
 	SoloServerCmd("cmd1 solo_heldskip " + idx)
+}
+
+// What the bot has in its hands, for the ping icons: 0 nothing, 1 a cube, 2 a reflection cube. A floor button ping
+// puts a carried cube on the button, else the bot stands on it (SoloBotPressButton); a look ping with a reflection cube
+// bends the laser (radial.nut "look"). The plugin (solo_bothands) shows the floor button wedge and the look wedge of
+// the ping menu, and those pings on screen, as that will be. While stacking it is what the bot will hold once the
+// stacked actions are done (SoloStackHandsAfter): the next ping goes after them.
+::SoloBotHandsNow <- function() {
+	local held = (SoloUse.held != null && SoloUse.held.IsValid() && SoloHolding(SoloUse.held)) ? SoloUse.held : SoloCubeHeldBy(Solo.bot)
+	return held == null ? 0 : (SoloIsReflectCube(held) ? 2 : 1)
+}
+::SoloBotHandsSent <- -1
+::SoloBotHandsTick <- function() {
+	local h = (SoloStack.on && SoloStack.run == null) ? SoloStackHandsAfter(SoloStack.items) : SoloBotHandsNow()
+	if (h == ::SoloBotHandsSent) return
+	::SoloBotHandsSent = h
+	SoloServerCmd("cmd1 solo_bothands " + h)
 }
 
 // A new user command cancels waiting at a door and scheduled steps of an older command
