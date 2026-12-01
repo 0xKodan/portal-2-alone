@@ -534,6 +534,65 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("setfirer: fault"); return false; }
 }
 
+// ---- carried cube hand-over on a character swap ----
+//   solo_handover <request> <cube> <to> <from> [<cube> <to> <from>]   (sent by the script as a client command)
+//   -> script SoloHandoverDone(<request>, 1|0)
+// A cube belongs to the character, so on a swap it must move from one player entity to the other. Letting go with
+// "+use" is predicted by the client, the new pickup is not: each slot's held-object clone (view-model grab) then
+// showed the old cube or nothing for a few ticks. This does it the way the game moves a held object through a portal:
+// with m_bSilentDropAndPickup set, ForceDropOfCarriedPhysObjects(NULL) on every old holder, then PickupObject(cube,
+// false) on every new holder - all in one server call, so the clients get one consistent state.
+// Portal 2 server.dll (build checked below): CPortal_Player vtable slot 0x6E8 = PickupObject(CBaseEntity*, bool)
+// (opens "can't pick up what you stand on", CanPickupObject, PlayerPickupObject, TLK_PLAYER_PICKED_UP_ITEM), slot 0x6EC
+// = ForceDropOfCarriedPhysObjects(CBaseEntity*) (queues a "ForceDropPhysObjects" input inside a physics callback, else
+// drops with the byte at +0x1364 - m_bSilentDropAndPickup - set around it).
+static bool ServerBuildKnown(char** baseOut) {
+    HMODULE server = GetModuleHandleA("server.dll");
+    if (!server) return false;
+    __try {
+        char* base = reinterpret_cast<char*>(server);
+        auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+        auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+        if (nt->FileHeader.TimeDateStamp != 0x6AA0746A || nt->OptionalHeader.SizeOfImage != 0x978000) return false;
+        if (baseOut) *baseOut = base;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static bool Handover(const CCommand& args) {
+    if (!g_edictBase) { Log("handover: edicts unknown"); return false; }
+    if (!ServerBuildKnown(nullptr)) { Log("handover: unknown server build"); return false; }
+    const int pairs = (args.argc - 2) / 3;
+    if (pairs < 1 || pairs > 2) return false;
+    void* cube[2] = {}; void* to[2] = {}; void* from[2] = {};
+    for (int i = 0; i < pairs; i++) {
+        int c = atoi(args.argv[2 + i * 3]), t = atoi(args.argv[3 + i * 3]), f = atoi(args.argv[4 + i * 3]);
+        if (c <= 2 || c >= 2048 || (t != 1 && t != 2) || (f != 1 && f != 2) || t == f) { Log("handover: bad arguments"); return false; }
+        cube[i] = EdictEnt(g_edictBase + c * g_edictSize);
+        to[i] = EdictEnt(g_edictBase + t * g_edictSize);
+        from[i] = EdictEnt(g_edictBase + f * g_edictSize);
+        if (!HandleIs(cube[i], c) || !HandleIs(to[i], t) || !HandleIs(from[i], f)) { Log("handover: bad entities"); return false; }
+    }
+    typedef void(__thiscall * PickupFn)(void*, void*, bool);
+    typedef void(__thiscall * DropFn)(void*, void*);
+    __try {
+        // every old holder lets go first: a player already carrying something does not pick up another
+        for (int i = 0; i < pairs; i++) {
+            if (i == 1 && from[1] == from[0]) continue;
+            DropFn drop = reinterpret_cast<DropFn>((*reinterpret_cast<void***>(from[i]))[0x6EC / 4]);
+            drop(from[i], nullptr);
+        }
+        for (int i = 0; i < pairs; i++) {
+            char* silent = reinterpret_cast<char*>(to[i]) + 0x1364;
+            PickupFn pickup = reinterpret_cast<PickupFn>((*reinterpret_cast<void***>(to[i]))[0x6E8 / 4]);
+            *silent = 1;
+            pickup(to[i], cube[i], false);
+            *silent = 0;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("handover: fault"); return false; }
+    char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "handover: %d cube(s) moved", pairs); Log(m);
+    return true;
+}
+
 // ---- portal shot line through the engine (IEngineTrace "EngineTraceServer004" of engine.dll) ----
 // The script's TraceLine stops at railings and fences that portal shots pass, and can't tell what it hit. TraceRay
 // with the portal-shot mask answers both: where a shot would stop, and that surface's flags (no-portal) / contents.
@@ -2135,6 +2194,14 @@ public:
             bool ok = SetFirer(p, nw, od);
             char line[128];
             _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloSetFirerDone\" in getroottable()) SoloSetFirerDone(%d, %d)\n", p, ok ? 1 : 0);
+            ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_handover") == 0 && (args.argc == 5 || args.argc == 8)) {
+            int req = atoi(args.argv[1]);
+            bool ok = Handover(args);
+            char line[128];
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloHandoverDone\" in getroottable()) SoloHandoverDone(%d, %d)\n", req, ok ? 1 : 0);
             ServerCommand(line);
             return PLUGIN_STOP;
         }
