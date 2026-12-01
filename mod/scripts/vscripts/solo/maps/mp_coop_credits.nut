@@ -41,3 +41,5 @@
 ::SoloStaticCleansers <- []
 // world player-clip walls (convex brushes, world space): TraceLine does not see them
 ::SoloWorldClips <- []
+// world player clips that fill a hole in a floor (top flush with the floor beside): their top faces, world space
+::SoloWorldClipFloors <- []

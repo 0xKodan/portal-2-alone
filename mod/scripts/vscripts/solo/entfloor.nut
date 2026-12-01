@@ -26,6 +26,7 @@
 
 ::SoloBrushFloorData <- {}
 ::SoloWorldClips <- []   // world player-clip walls (tools/brushfloors.py): convex brushes in world space
+::SoloWorldClipFloors <- []   // world player clips filling a hole in a floor: their top polygons (world space)
 try { IncludeScript("solo/maps/" + GetMapName()) } catch (e) { printl("[SOLO] no brush floor data for " + GetMapName()) }
 printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 
@@ -296,6 +297,28 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	}
 }
 
+// Floors on world player clips that fill a hole level with the floor around it (mp_coop_lobby_3: the course-1 gap
+// under the folding panels). TraceLine passes through clips, so without these the hole was a pit. Built once.
+::SoloWorldClipFloorCache <- null
+::SoloWorldClipFloorFaces <- function() {
+	if (SoloWorldClipFloorCache != null) return SoloWorldClipFloorCache
+	local out = []
+	foreach (v in SoloWorldClipFloors) {
+		local pts = []
+		local minx = 999999.0, maxx = -999999.0, miny = 999999.0, maxy = -999999.0, zmin = 999999.0, zmax = -999999.0
+		for (local i = 0; i + 2 < v.len(); i += 3) {
+			local p = Vector(v[i], v[i + 1], v[i + 2])
+			pts.append(p)
+			if (p.x < minx) minx = p.x; if (p.x > maxx) maxx = p.x
+			if (p.y < miny) miny = p.y; if (p.y > maxy) maxy = p.y
+			if (p.z < zmin) zmin = p.z; if (p.z > zmax) zmax = p.z
+		}
+		out.append({ c = pts[0], n = Vector(0, 0, 1), pts = pts, minx = minx, maxx = maxx, miny = miny, maxy = maxy, zmin = zmin, zmax = zmax })
+	}
+	::SoloWorldClipFloorCache = out
+	return out
+}
+
 ::SoloEntFloorGeom <- function() {
 	// nothing moved since the last build (cheap transform checksum): keep it
 	local sig = 0.0, i = 0
@@ -310,6 +333,7 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	SoloEntFloor.sigN <- i
 	local faces = [], grid = {}, slist = [], sgrid = {}
 	foreach (fc in SoloEntFloor.mapFaces) SoloEntFloorAdd(faces, grid, fc)
+	foreach (fc in SoloWorldClipFloorFaces()) SoloEntFloorAdd(faces, grid, fc)
 	foreach (e in SoloEntFloor.ents) {
 		if (!e.IsValid()) continue
 		local poly = SoloBrushFaces(e)
