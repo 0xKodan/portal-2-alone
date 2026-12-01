@@ -25,3 +25,9 @@ desktop.ini
 .DS_Store
 .vscode/
 .vs/
+
+# --- build outputs (shipped in GitHub Releases, not in git) ---
+# tools/build_plugin.ps1
+mod/addons/*.dll
+# tools/makevpk.py (deploy.ps1 packs it when missing)
+mod/pak02_dir.vpk

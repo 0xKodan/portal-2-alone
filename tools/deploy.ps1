@@ -52,6 +52,13 @@ Get-ChildItem (Join-Path $src 'materials\vgui\solo') -File | ForEach-Object {
     }
 }
 # menu overrides must be inside a VPK (any VPK beats loose files): update/pak02_dir.vpk, built by tools/makevpk.py
+# (a build output, not in git: packed here when missing or older than a file under mod/vpk)
+$vpk = Join-Path $src 'pak02_dir.vpk'
+$vpkSrcNewest = Get-ChildItem -Recurse -File (Join-Path $src 'vpk') | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not (Test-Path $vpk) -or ($vpkSrcNewest -and $vpkSrcNewest.LastWriteTime -gt (Get-Item $vpk).LastWriteTime)) {
+    & python -I (Join-Path $RepoDir 'tools\makevpk.py') | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'tools/makevpk.py failed - pak02_dir.vpk not built' }
+}
 try { Copy-Item (Join-Path $src 'pak02_dir.vpk') (Join-Path $ModDir 'pak02_dir.vpk') -ErrorAction Stop }
 catch { Write-Warning "pak02_dir.vpk is in use (game running?) - not updated" }
 New-Item -ItemType Directory -Force (Join-Path $ModDir 'resource\solo') | Out-Null
@@ -72,6 +79,8 @@ if (Test-Path $dll) {
         try { Copy-Item $dll $dllTo -Force -ErrorAction Stop }
         catch { Write-Warning "plugin DLL is in use (game running?) - not updated: $dllTo" }
     }
+} else {
+    Write-Warning "mod\$PluginRel not found - build it with tools/build_plugin.ps1 (or take it from a release)"
 }
 
 # Test hooks: tests/*.nut -> scripts/vscripts/solo/tests, plus test_config.nut
