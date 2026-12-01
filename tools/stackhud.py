@@ -166,19 +166,31 @@ def rounded_base(S):
 
 def portal_icon(n):
     """"the bot's portal <n>" for the ping menu's two portal wedges (mod/scripts/radialmenu.txt) and the stack box:
-    the game's command-icon look (light diamond, dark rim) with a portal ring and the number"""
-    from PIL import Image, ImageDraw, ImageFont
+    the game's command-icon look with the game's own wall portal and the number. The portal is cut out of
+    vgui/hud/commands/portal_place_wall (assets/portal_place_wall.png): everything inside its outer edge, the bright
+    middle and the ring's shine included, so it reads as the same portal the game's icons show"""
+    from PIL import Image, ImageDraw, ImageFont, ImageFilter
     S = 4
     im = rounded_base(S)
     d = ImageDraw.Draw(im)
     c = im.size[0] // 2
     ink = (14, 14, 16, 255)
-    # the portal ring (an upright oval), the number beside it
-    d.ellipse([c - 30 * S, c - 34 * S, c - 2 * S, c + 34 * S], outline=ink, width=7 * S)
+    src = Image.open(os.path.join(ss.ROOT, "tools", "assets", "portal_place_wall.png")).convert("RGBA")
+    crop = src.crop((40, 23, 88, 105))   # the portal (44..83 x 27..100) and a margin of 4
+    pic = crop.resize((crop.width * S, crop.height * S), Image.LANCZOS)
+    # the outside: flood the light background in from the corners up to the ring's dark edge; the rest is the portal
+    sil = pic.convert("L").point(lambda v: 0 if v < 80 else 255)
+    for p in ((0, 0), (sil.width - 1, 0), (0, sil.height - 1), (sil.width - 1, sil.height - 1)):
+        if sil.getpixel(p) == 255:
+            ImageDraw.floodfill(sil, p, 128)
+    pic.putalpha(sil.point(lambda v: 0 if v == 128 else 255).filter(ImageFilter.GaussianBlur(S / 2)))
+    w, h = int(pic.width * 0.9), int(pic.height * 0.9)
+    pic = pic.resize((w, h), Image.LANCZOS)
+    im.alpha_composite(pic, (int(c - 17 * S - w / 2), int(c - h / 2)))
     font = ImageFont.truetype(os.path.join(ss.ROOT, "mod", "resource", "solo", "Pretendard-Bold.otf"), 52 * S)
     t = str(n)
     bb = d.textbbox((0, 0), t, font=font)
-    d.text((c + 18 * S - (bb[0] + bb[2]) / 2, c - (bb[1] + bb[3]) / 2), t, font=font, fill=ink)
+    d.text((c + 20 * S - (bb[0] + bb[2]) / 2, c - (bb[1] + bb[3]) / 2), t, font=font, fill=ink)
     ss.material("cmd_portal%d" % n, im.resize((128, 128), Image.LANCZOS), True)
 
 
