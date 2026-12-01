@@ -140,9 +140,9 @@ CORNER = 7   # the diamond's corner radius (128-pixel icon units), rounded like 
 
 
 def rounded_base(S):
-    """the game's command-icon look at S times 128 pixels: a light diamond with a dark rim, its corners rounded like
+    """the game's command-icon look at S times 128 pixels: a grey diamond with a white edge, its corners rounded like
     the game's own icons (vgui/hud/commands/*). Drawn as a rounded square and turned 45 degrees; the layers' corners
-    follow the rim's (the radius less the inset, kept a little round)"""
+    follow the edge's (the radius less the inset, kept a little round)"""
     import math
     from PIL import Image, ImageDraw
     W = 128 * S
@@ -154,10 +154,12 @@ def rounded_base(S):
         h = (r + grow) / math.sqrt(2)
         rad = max(2.5, CORNER - (62 - r) / math.sqrt(2))
         d.rounded_rectangle([c - h * S, c - h * S, c + h * S, c + h * S], radius=rad * S, fill=fill)
-    layer(62, (40, 40, 44, 255))      # rim
-    layer(58, (250, 250, 250, 255))   # white edge
-    for k in range(54, 0, -2):        # light-grey body, brighter in the middle (the game's icons' radial shine)
-        g = int(150 + (54 - k) * 1.9)
+    # as the game's (measured on vgui/hud/commands/move_here): a white edge 2 wide, no dark rim, and inside it a grey
+    # going from 99 at the edge up to about 222 near the middle, in a straight ramp
+    layer(62, (255, 255, 255, 255))
+    for i in range(60):
+        k = 59.5 - i
+        g = int(min(224, 99 + (59.5 - k) * 2.46))
         layer(k, (g, g, g, 255))
     return sq.rotate(45, resample=Image.BICUBIC, center=(c, c))
 
