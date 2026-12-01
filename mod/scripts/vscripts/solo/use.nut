@@ -808,29 +808,72 @@ Solo.tickFns.append(SoloLeverHintTick)
 	local b = (SoloUse.held != null && SoloHolding(SoloUse.held)) ? SoloUse.held : SoloCubeHeldBy(Solo.bot)
 	return { human = h, bot = b }
 }
-::SoloSwapCubesAfter <- function(rec) {
+// The hand-over must not show: the old holder lets go ("+use" travels through its client, a few ticks), and the
+// cube's OnPhysGunDrop output says the moment it is free - it is handed to the new holder in that same tick. Until
+// then it is pinned every tick at the new holder's hold point, so it neither falls nor flies after the old holder
+// (a fixed 0.3 s wait let it drop to the floor and get picked up again in view - user 2026-12-01).
+// viewHuman / viewBot: the view each entity was just turned to (the eye trackers lag a tick behind the setang).
+::SOLO_SWAP_HAND_SECS <- 0.6
+::SoloSwapHand <- { jobs = [], hooked = {} }
+::SoloSwapCubesAfter <- function(rec, viewHuman, viewBot) {
 	if (rec.human == null && rec.bot == null) return
 	SoloLog("swap: cube of human " + rec.human + ", cube of bot " + rec.bot)
 	SoloUse.held = null
+	local H = SoloSwapHand, t = Time()
+	H.jobs = []
+	// the bot's old cube goes to the human entity (it now plays that character), and vice versa
+	foreach (j in [{ cube = rec.bot, from = Solo.bot, to = Solo.human, role = "human", view = viewHuman },
+	               { cube = rec.human, from = Solo.human, to = Solo.bot, role = "bot", view = viewBot }]) {
+		if (j.cube == null || !j.cube.IsValid()) continue
+		j.dropped <- false; j.given <- false; j.t0 <- t
+		local idx = SoloEntIndex(j.cube)
+		if (!(idx in H.hooked)) {
+			H.hooked[idx] <- true
+			EntFireByHandle(j.cube, "AddOutput", "OnPhysGunDrop !self:RunScriptCode:SoloSwapCubeDropped(self):0:-1", 0, null, null)
+		}
+		H.jobs.append(j)
+		SoloSwapCubePin(j, t)
+	}
 	if (rec.human != null) { SoloServerCmd("cmd1 +use"); SoloServerCmdDelayed("cmd1 -use", 0.1) }
 	if (rec.bot != null) { SoloServerCmd("cmd2 +use"); SoloServerCmdDelayed("cmd2 -use", 0.1) }
-	SoloLater(0.3, function() : (rec) {
-		// the bot's old cube goes to the human entity (it now plays that character), and vice versa
-		foreach (pair in [[rec.bot, Solo.human, "human"], [rec.human, Solo.bot, "bot"]]) {
-			local cube = pair[0], to = pair[1]
-			if (cube == null || !cube.IsValid()) continue
-			local off = cube.GetCenter() - cube.GetOrigin()
-			cube.SetOrigin(to.EyePosition() + SoloEyeDir(pair[2]) * SOLO_HOLD_DIST - off)
-			cube.SetVelocity(Vector(0, 0, 0))
-			EntFireByHandle(cube, "Use", "", 0, to, to)
-		}
-		SoloLater(0.5, function() : (rec) {
-			if (rec.human != null && SoloHolding(rec.human)) SoloUse.held = rec.human
-			SoloLog("swap: cubes handed over; bot holds " + SoloUse.held +
-				(rec.bot != null ? ", human holds old bot cube: " + (SoloHoldErrorOf(Solo.human, rec.bot) < 44) : ""))
-		})
-	})
 }
+
+::SoloSwapCubePin <- function(j, t) {
+	local dir = t - j.t0 < 0.2 ? SoloAngVec(j.view.x, j.view.y) : SoloEyeDir(j.role)
+	local off = j.cube.GetCenter() - j.cube.GetOrigin()
+	j.cube.SetOrigin(j.to.EyePosition() + dir * SOLO_HOLD_DIST - off)
+	j.cube.SetVelocity(Vector(0, 0, 0))
+}
+
+// output of a cube that was let go
+::SoloSwapCubeDropped <- function(cube) {
+	foreach (j in SoloSwapHand.jobs) if (j.cube == cube && !j.dropped) {
+		j.dropped = true
+		SoloSwapHandTick(Time())
+	}
+}
+
+// Hand each freed cube to its new holder - once that holder has let go of its own (carrying two at once fails)
+::SoloSwapHandTick <- function(t) {
+	local H = SoloSwapHand
+	if (H.jobs.len() == 0) return
+	local open = false
+	foreach (j in H.jobs) {
+		if (j.given || !j.cube.IsValid()) continue
+		local late = t - j.t0 > SOLO_SWAP_HAND_SECS   // no drop output seen: hand it over anyway (the old way)
+		local ready = j.dropped || late
+		if (ready) foreach (k in H.jobs) if (k != j && k.from == j.to && !k.dropped && !late) ready = false
+		SoloSwapCubePin(j, t)
+		if (!ready) { open = true; continue }
+		j.given = true
+		EntFireByHandle(j.cube, "Use", "", 0, j.to, j.to)
+		SoloLog("swap: " + j.cube + " handed to " + j.to + (late ? " (no drop output - after the wait)" : "") +
+			format(" %.2f s after the swap", t - j.t0))
+		if (j.to == Solo.bot) SoloLater(0.3, function() : (j) { if (SoloHolding(j.cube)) SoloUse.held = j.cube })
+	}
+	if (!open) H.jobs = []
+}
+Solo.tickFns.append(SoloSwapHandTick)
 
 // ---------------------------------------------------------------- "through this door"
 
