@@ -27,8 +27,8 @@
 	lastScan = -100.0
 }
 
-// A gun's group is normally its player's colour (blue = 1, orange = 2), but maps change it (calibration's portal room
-// links P-body's gun to Atlas's set). Scripts cannot read a gun's linkage id, so it is learned from the portal that
+// A gun's group is normally its player's colour (blue = 1, orange = 2), but the game sets it to the owner's entity index
+// on pickup (see SoloGunOwnerCheck, which puts it back), and it may still drift. Scripts cannot read a gun's linkage id, so it is learned from the portal that
 // actually moves after a shot (SoloGunGroupLearn). Our swap sets both linkages back to the colours and clears this.
 ::SoloGunGroup <- {}   // player -> learned group
 ::SoloLinkageOf <- function(player) {
@@ -47,9 +47,27 @@
 
 ::SoloPortalsInit <- function() { SoloPortalsScan() }
 
+// In multiplayer the game sets a gun's linkage to its OWNER'S ENTITY INDEX when the gun is picked up / given (server.dll,
+// the writes of CWeaponPortalgun +0x604 next to "IsMultiplayer"): the human (entity 1) gets set 1, the bot (2) set 2,
+// whatever colour they play. Right for the colours only while nobody has swapped. Calibration: the human, swapped to
+// P-body, picked up the orange gun and got set 1 (Atlas's); after swapping back to Atlas the gun was "set" to 1 again
+// and kept moving P-body's pair - the human's portal 2 came out red (F8 report 2026-12-01). So whenever a gun gets a
+// new owner, put its linkage back to the owner's colour.
+::SoloGunOwner <- {}   // gun -> the player it last had
+::SoloGunOwnerCheck <- function(gun) {
+	local o = SoloOwnerOfGun(gun)
+	if (o == null || (o != Solo.human && o != Solo.bot)) return
+	if (gun in SoloGunOwner && SoloGunOwner[gun] == o) return
+	SoloGunOwner[gun] <- o
+	if (o in SoloGunGroup) delete SoloGunGroup[o]
+	SoloServerCmd((o == Solo.human ? "cmd1" : "cmd2") + " change_portalgun_linkage_id " + SoloLinkageOf(o))
+	SoloLog("gun " + gun + " now held by " + o + ": linkage set to its colour, group " + SoloLinkageOf(o))
+}
+
 ::SoloPortalsScan <- function() {
 	local e = null
 	while ((e = Entities.FindByClassname(e, "weapon_portalgun")) != null) {
+		if (Solo.human != null && Solo.bot != null) SoloGunOwnerCheck(e)
 		if (e in SoloPortal.hooked) continue
 		SoloPortal.hooked[e] <- true
 		EntFireByHandle(e, "AddOutput", "OnFiredPortal1 !self:RunScriptCode:SoloOnGunFired0(self):0:-1", 0, null, null)
