@@ -228,7 +228,7 @@ Solo.tickFns.append(SoloPortalsTick)
 	local e = null
 	while ((e = Entities.FindByClassname(e, "trigger_portal_cleanser")) != null) {
 		if (!(e.GetModelName() in models)) continue
-		local o = e.GetOrigin(), mins = o + e.GetBoundingMins(), maxs = o + e.GetBoundingMaxs()
+		local box = SoloEntWorldBox(e), mins = box.mins, maxs = box.maxs
 		local ext = maxs - mins
 		if (ext.x > 48 && ext.y > 48 && ext.z > 48) continue
 		out.append({ ent = e, mins = mins, maxs = maxs })
