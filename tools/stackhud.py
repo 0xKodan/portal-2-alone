@@ -196,39 +196,24 @@ def portal_icon(n):
 
 def catapult_icon():
     """"ride the faith plate" (catapult_ride) for its ping menu wedge, its ping and the stack box: the game's
-    command-icon look (light diamond, dark rim) with a floor panel, its plate flung up on a piston, and the flight
-    arcing over to the right"""
-    import math
-    from PIL import Image, ImageDraw
+    command-icon look (rounded_base) with the test chambers' own faith plate sign - the figure flung off the plate
+    (assets/catapult_sign.png: the pictogram of materials/signage/signage_overlay_catapult1, its ink as a mask, the
+    frame and the "1." left out). Enlarged with the edges made crisp again; whatever would cross the diamond's inside
+    is cut there"""
+    from PIL import Image, ImageChops, ImageDraw
     S = 4
     im = rounded_base(S)
-    d = ImageDraw.Draw(im)
-    c = im.size[0] // 2
-    ink = (14, 14, 16, 255)
-    def P(x, y):
-        return (c + x * S, c + y * S)
-    # the floor panel in perspective: top face, front and side edges
-    d.polygon([P(-34, 30), P(4, 30), P(14, 20), P(-24, 20)], fill=ink)
-    d.polygon([P(-34, 30), P(4, 30), P(4, 35), P(-34, 35)], fill=ink)
-    d.polygon([P(4, 30), P(14, 20), P(14, 25), P(4, 35)], fill=ink)
-    # the plate flung up on its back hinge, its underside light so it stands apart from the panel, the piston under it
-    d.polygon([P(-24, 20), P(14, 20), P(2, -2), P(-36, -2)], fill=ink)
-    d.polygon([P(-21, 18), P(10, 18), P(1, 1), P(-31, 1)], fill=(205, 205, 205, 255))
-    d.line([P(-3, 22), P(-12, 6)], fill=ink, width=6 * S)
-    # the flight: from the plate up and over to the right, the arrowhead coming down (round dabs: a smooth stroke)
-    x0, y0, cx, cy, x1, y1 = -10, -6, 10, -60, 38, 6
-    pts = [((1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1, (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1)
-           for t in (i / 80 for i in range(81))]
-    pts = [p for p in pts if math.hypot(p[0] - x1, p[1] - y1) > 13]
-    r = 3.5 * S
-    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
-        for k in range(8):
-            px, py = P(ax + (bx - ax) * k / 8, ay + (by - ay) * k / 8)
-            d.ellipse([px - r, py - r, px + r, py + r], fill=ink)
-    a = math.atan2(y1 - pts[-1][1], x1 - pts[-1][0])
-    def tip(px, py):
-        return P(x1 + px * math.cos(a) - py * math.sin(a), y1 + px * math.sin(a) + py * math.cos(a))
-    d.polygon([tip(2, 0), tip(-16, -11), tip(-16, 11)], fill=ink)
+    W = im.size[0]
+    c = W / 2
+    sign = Image.open(os.path.join(ss.ROOT, "tools", "assets", "catapult_sign.png")).convert("L")
+    H, DX, DY, R = 70, 8, -6, 55   # its height, its centre from the icon's (128-pixel units), the diamond room
+    w, h = round(sign.size[0] * H / sign.size[1] * S), round(H * S)
+    big = sign.resize((w, h), Image.BICUBIC).point(lambda v: max(0, min(255, (v - 128) * 3 + 128)))
+    mask = Image.new("L", (W, W), 0)
+    mask.paste(big, (round(c + DX * S - w / 2), round(c + DY * S - h / 2)))
+    room = Image.new("L", (W, W), 0)
+    ImageDraw.Draw(room).polygon([(c, c - R * S), (c + R * S, c), (c, c + R * S), (c - R * S, c)], fill=255)
+    im.paste(Image.new("RGBA", (W, W), (14, 14, 16, 255)), (0, 0), ImageChops.multiply(mask, room))
     ss.material("cmd_catapult", im.resize((128, 128), Image.LANCZOS), True)
 
 
