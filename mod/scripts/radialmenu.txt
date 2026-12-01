@@ -72,7 +72,7 @@
 		"West"
 		{
 			"command"	"button_press"
-			"icon"		"hud/commands/button_press"
+			"icon"		"solo/cmd_floor_stand"
 		}	
 	}
 	//--------------------------------------------------------------
@@ -120,7 +120,7 @@
 		"West"
 		{
 			"command"	"button_press"
-			"icon"		"hud/commands/button_press"
+			"icon"		"solo/cmd_floor_stand"
 		}	
 	}
 	//--------------------------------------------------------------
@@ -168,7 +168,7 @@
 		"West"
 		{
 			"command"	"button_press"
-			"icon"		"hud/commands/button_press"
+			"icon"		"solo/cmd_floor_stand"
 		}
 	}
 	//--------------------------------------------------------------
