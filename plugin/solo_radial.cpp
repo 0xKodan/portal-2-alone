@@ -1305,11 +1305,36 @@ struct CatapultTarget {
     float axes[3][3];
     float mins[3], maxs[3];
     bool lever;
+    int ent;   // a faith plate's entity index (0: none, no outline)
 };
 static std::vector<CatapultTarget> g_catapultTargets;
+// The plate picked by SelectCatapultTarget, handed to the menu like a native trace entity (SelectCatapultContext puts
+// it in esi): its EHANDLE goes to the menu (panel +0x234) and the menu's think outlines that entity (client 0x3C50F4 ->
+// 0x3C2D90, the glow manager) - the plate's model only, though the box also takes the floor panel around it
+static void* g_catapultPickEnt = nullptr;
+
+// client entity by index: the entity list's pointer array (as client 0x272B90 reads a handle: [0x92A948] + idx * 16 + 4),
+// checked against the entity's own EHANDLE (IHandleEntity::GetRefEHandle, vtable +8)
+static void* ClientEntByIndex(int idx) {
+    if (idx <= 0 || idx >= 0x4000) return nullptr;
+    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+    if (!client) return nullptr;
+    void* ent = nullptr;
+    __try {
+        char* list = *reinterpret_cast<char**>(client + 0x92A948);
+        if (!list) return nullptr;
+        ent = *reinterpret_cast<void**>(list + idx * 16 + 4);
+        if (!ent) return nullptr;
+        typedef const unsigned*(__thiscall * RefFn)(void*);
+        const unsigned* h = reinterpret_cast<RefFn>((*reinterpret_cast<void***>(ent))[2])(ent);
+        if (!h || (*h & 0xFFFF) != static_cast<unsigned>(idx)) return nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+    return ent;
+}
 
 static float CatapultHit(const CatapultTarget& plate, const float* start, const float* end, float limit) {
-    // (a faith plate: the resting model is 128 by 64 and its visible top is just above the origin)
+    // (a faith plate: the box takes the floor panel it lies in, 192 by 128 - the plate itself is 128 by 64 - from a
+    // little under the floor up to the plate's visible top just above the origin)
     const float* mins = plate.mins;
     const float* maxs = plate.maxs;
     float enter = 0, leave = limit;
@@ -1339,6 +1364,7 @@ static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float*
         const float hit = CatapultHit(plate, ray, ray + 3, nearest);
         if (hit <= nearest) { nearest = hit; best = &plate; }
     }
+    g_catapultPickEnt = nullptr;
     if (!best) return false;
     if (best->lever) {
         // the ping goes on the box's centre, facing the human
@@ -1357,6 +1383,7 @@ static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float*
     memcpy(context, kCatapultContext, sizeof(kCatapultContext));
     memcpy(pos, best->origin, sizeof(best->origin));
     memcpy(normal, best->axes[2], sizeof(best->axes[2]));
+    g_catapultPickEnt = ClientEntByIndex(best->ent);   // (null: out of the client's view - the menu without the outline)
     return true;
 }
 
@@ -1391,7 +1418,7 @@ static void __declspec(naked) SelectCatapultContext() {
         add esp, 16
         test al, al
         je native_context
-        xor esi, esi                                 // send the selected plate's origin
+        mov esi, dword ptr [g_catapultPickEnt]       // the plate's entity (outlined), or none; its origin is sent
         jmp dword ptr [g_catapultMenuReady]
     native_context:
         cmp dword ptr [ebp-14h], 0                    // native trace entity check
@@ -2177,16 +2204,19 @@ public:
     virtual PLUGIN_RESULT ClientCommand(void* edict, const CCommand& args) {      // 16
         if (args.argc <= 0 || !args.argv[0]) return PLUGIN_CONTINUE;
         LearnEdicts(edict);
-        if (_stricmp(args.argv[0], "solo_radial_catapult") == 0 && args.argc == 13) {
+        // a faith plate: origin, forward / left / up, entity index (solo/bot.nut SoloHookCatapults)
+        if (_stricmp(args.argv[0], "solo_radial_catapult") == 0 && (args.argc == 13 || args.argc == 14)) {
             if (g_coopView && g_catapultMenuSite) {
                 CatapultTarget plate;
                 for (int i = 0; i < 3; ++i) plate.origin[i] = static_cast<float>(atof(args.argv[1 + i]));
                 for (int axis = 0; axis < 3; ++axis)
                     for (int i = 0; i < 3; ++i) plate.axes[axis][i] = static_cast<float>(atof(args.argv[4 + axis * 3 + i]));
-                const float mins[] = { -64, -32, -8 }, maxs[] = { 64, 32, 8 };
+                // the floor panel around the plate (every coop faith plate's: 96 / 64 out from the origin, flush with it)
+                const float mins[] = { -96, -64, -10 }, maxs[] = { 96, 64, 8 };
                 memcpy(plate.mins, mins, sizeof(mins));
                 memcpy(plate.maxs, maxs, sizeof(maxs));
                 plate.lever = false;
+                plate.ent = args.argc == 14 ? atoi(args.argv[13]) : 0;
                 g_catapultTargets.push_back(plate);
             }
             return PLUGIN_STOP;
@@ -2203,6 +2233,7 @@ public:
                     lever.maxs[i] = static_cast<float>(atof(args.argv[16 + i]));
                 }
                 lever.lever = true;
+                lever.ent = 0;
                 g_catapultTargets.push_back(lever);
             }
             return PLUGIN_STOP;
