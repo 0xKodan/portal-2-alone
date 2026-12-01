@@ -595,6 +595,15 @@ static bool Handover(const CCommand& args) {
             pickup(to[i], cube[i], false);
             reinterpret_cast<char*>(to[i])[0x13A8] = 0;
         }
+        // The carrying hum: CPortal_Player's think (0x10363300) starts the looping "PortalPlayer.ObjectUse" while the
+        // player holds something (+0x1374) and keeps its sound guid at +0x1568; with nothing held it stops that guid
+        // (its stop stack plays object_use_stop). The holdings just swapped, so swap the guids too: the hum running
+        // goes on unbroken instead of a fresh start on the new holder and a stop on the old one (user 2026-12-01:
+        // a sound on every swap). Its source stays the old entity, which now stands where the other one was - and in
+        // split screen that slot's listener is right there too.
+        int* g1 = reinterpret_cast<int*>(reinterpret_cast<char*>(players[0]) + 0x1568);
+        int* g2 = reinterpret_cast<int*>(reinterpret_cast<char*>(players[1]) + 0x1568);
+        int g = *g1; *g1 = *g2; *g2 = g;
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("handover: fault"); ok = false; }
     __try { for (void* p : players) reinterpret_cast<char*>(p)[0x13A8] = 0; } __except (EXCEPTION_EXECUTE_HANDLER) {}
     if (!ok) return false;
