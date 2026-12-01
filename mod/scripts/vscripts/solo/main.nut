@@ -202,8 +202,6 @@ if (!("SoloReloading" in getroottable()) || !::SoloReloading) {
 	// Queue the view at map spawn, including transitions while TAB was held.
 	SoloServerCmd(::SoloFullscreen ? "ss_force_primary_fullscreen 1" : "ss_force_primary_fullscreen 0")
 	SoloServerCmd("ss_pipsplit 0")
-	// a swap's cube hand-over turns the held-object clones off for a moment (use.nut): never carry that across a map
-	SoloServerCmd("player_held_object_use_view_model -1")
 	SoloStartTimer(0.015)
 
 	if ("SOLO_TEST" in getroottable()) {
