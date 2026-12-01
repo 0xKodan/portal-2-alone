@@ -8,7 +8,7 @@
 // the portal and presses 3 s later. Followed by a button / lever ping the bot walks up during the wait and works it at
 // zero; followed by a portal ping it fires at zero (so the human can act on zero at the same moment).
 // The stop key (B) empties the stack and leaves stack mode, also while it runs. Outside stack mode a countdown ping
-// does what it always did (radial.nut).
+// does nothing (radial.nut): it is only a wait on the stack.
 
 ::SoloStack <- { on = false, items = [], run = null }   // run: { i, items, waitUntil, deadline, started, cdUntil }
 ::SOLO_STACK_ITEM_SECS <- 40.0   // one action may take that long before the stack goes on without it
