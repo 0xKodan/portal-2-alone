@@ -1,8 +1,27 @@
+# --- local / private ---
+# local recording helpers
+video/
+
+# --- test output ---
 tests/out/
 
-video/
-__pycache__/
+# --- build intermediates (plugin/obj, MSVC) ---
+plugin/obj/
 *.obj
 *.exp
 *.lib
 *.pdb
+*.ilk
+*.idb
+
+# --- python ---
+__pycache__/
+*.pyc
+
+# --- logs / OS / editor ---
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.vs/
