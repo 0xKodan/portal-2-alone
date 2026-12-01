@@ -640,6 +640,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
 ::SoloPathStart <- function(from, goal, done, goalWaypoint = null) {
 	SoloRefreshHazards()
+	SoloEntFloorFresh()
 	local start = { key = SoloKey(from), pos = from, g = 0.0, f = (goal - from).Length(), prev = null, type = "walk", portal = null }
 	SoloPath.search = {
 		goal = goal, goalWaypoint = goalWaypoint, done = done, open = [start], best = { [start.key] = start }, closed = {},

@@ -327,6 +327,11 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 		local o = e.GetOrigin(), a = e.GetAngles()
 		i++
 		sig += (o.x * 1.37 + o.y * 1.91 + o.z * 2.33 + a.x * 0.71 + a.y * 0.53 + a.z * 0.29) * (1.0 + (i % 7) * 0.13)
+		// a light bridge switched back on keeps its origin and angles but gets a new box (its length): without the box in
+		// the checksum the face stayed missing (mp_coop_wall_2: the bridge out of the human's portal was no floor, the
+		// portal's exit fell through to the pit below and the bot stopped short of the portal - "path PARTIAL")
+		local mx = e.GetBoundingMaxs(), mn = e.GetBoundingMins()
+		sig += (mx.x * 0.37 + mx.y * 0.41 + mx.z * 0.43 - mn.x * 0.47 - mn.y * 0.53 - mn.z * 0.59) * (1.0 + (i % 5) * 0.11)
 	}
 	if ("sig" in SoloEntFloor && SoloEntFloor.sig == sig && SoloEntFloor.sigN == i) return
 	SoloEntFloor.sig <- sig
@@ -383,6 +388,16 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 		bestZ = z
 	}
 	return bestZ
+}
+
+// Before a path search: rescan (a bridge re-created through a moved portal is a new entity, up to 3s unseen) and
+// rebuild every face, so the search never runs on floors from before the last portal shot.
+::SoloEntFloorFresh <- function() {
+	SoloEntFloorScan()
+	SoloEntFloor.nextScan = Time() + 3.0
+	if ("sig" in SoloEntFloor) delete SoloEntFloor.sig
+	SoloEntFloorGeom()
+	SoloEntFloor.nextGeom = Time() + 0.25
 }
 
 ::SoloEntFloorTick <- function(t) {
