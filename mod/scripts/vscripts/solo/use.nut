@@ -808,13 +808,20 @@ Solo.tickFns.append(SoloLeverHintTick)
 	local b = (SoloUse.held != null && SoloHolding(SoloUse.held)) ? SoloUse.held : SoloCubeHeldBy(Solo.bot)
 	return { human = h, bot = b }
 }
-// The hand-over must not show: the old holder lets go ("+use" travels through its client, a few ticks), and the
-// cube's OnPhysGunDrop output says the moment it is free - it is handed to the new holder in that same tick. Until
-// then it is pinned every tick at the new holder's hold point, so it neither falls nor flies after the old holder
-// (a fixed 0.3 s wait let it drop to the floor and get picked up again in view - user 2026-12-01).
+// The hand-over must not show. Best: the plugin (solo_handover) makes the old holders let go and the new ones pick up
+// in one server call, silently - the way the game re-grabs a held object that goes through a portal. Letting go with
+// "+use" instead is predicted by that slot's client while the new pickup is not, so for a few ticks a slot drew the
+// cube it had let go, or nothing where its new one was (user 2026-12-01).
+// Fallback (no plugin answer, or it failed): "+use" on the old holders; the cube's OnPhysGunDrop output says the
+// moment it is free and it is handed to the new holder in that same tick.
+// Until the hand-over each cube is pinned every tick at its new holder's hold point, so it neither falls nor flies
+// after the old holder.
 // viewHuman / viewBot: the view each entity was just turned to (the eye trackers lag a tick behind the setang).
 ::SOLO_SWAP_HAND_SECS <- 0.6
+::SOLO_HANDOVER_WAIT <- 0.5          // no plugin answer by then: an old plugin - use the keys
 ::SoloSwapHand <- { jobs = [], hooked = {} }
+::SoloHandover <- { req = 0, wait = null }   // wait: { req, until } while the plugin's answer is due
+::SoloHandoverOK <- null             // null untested, true worked, false failed (keys only from then on)
 ::SoloSwapCubesAfter <- function(rec, viewHuman, viewBot) {
 	if (rec.human == null && rec.bot == null) return
 	SoloLog("swap: cube of human " + rec.human + ", cube of bot " + rec.bot)
@@ -825,21 +832,66 @@ Solo.tickFns.append(SoloLeverHintTick)
 	foreach (j in [{ cube = rec.bot, from = Solo.bot, to = Solo.human, role = "human", view = viewHuman },
 	               { cube = rec.human, from = Solo.human, to = Solo.bot, role = "bot", view = viewBot }]) {
 		if (j.cube == null || !j.cube.IsValid()) continue
-		j.dropped <- false; j.given <- false; j.t0 <- t
+		j.dropped <- false; j.given <- false; j.t0 <- t; j.tSwap <- t
+		H.jobs.append(j)
+		SoloSwapCubePin(j, t)
+	}
+	if (H.jobs.len() == 0) return
+	if (::SoloHandoverOK != false) {
+		local P = SoloHandover, cmd = "cmd1 solo_handover " + (++P.req)
+		foreach (j in H.jobs) cmd += format(" %d %d %d", SoloEntIndex(j.cube), SoloEntIndex(j.to), SoloEntIndex(j.from))
+		P.wait = { req = P.req, until = t + SOLO_HANDOVER_WAIT }
+		SoloServerCmd(cmd)
+	} else SoloSwapCubesByKeys()
+}
+
+// the fallback: the old holders let go with "+use", SoloSwapHandTick hands each cube on once it is free
+::SoloSwapCubesByKeys <- function() {
+	local H = SoloSwapHand, t = Time(), human = false, bot = false
+	foreach (j in H.jobs) {
+		if (j.given) continue
+		j.t0 = t
 		local idx = SoloEntIndex(j.cube)
 		if (!(idx in H.hooked)) {
 			H.hooked[idx] <- true
 			EntFireByHandle(j.cube, "AddOutput", "OnPhysGunDrop !self:RunScriptCode:SoloSwapCubeDropped(self):0:-1", 0, null, null)
 		}
-		H.jobs.append(j)
-		SoloSwapCubePin(j, t)
+		if (j.from == Solo.human) human = true; else bot = true
 	}
-	if (rec.human != null) { SoloServerCmd("cmd1 +use"); SoloServerCmdDelayed("cmd1 -use", 0.1) }
-	if (rec.bot != null) { SoloServerCmd("cmd2 +use"); SoloServerCmdDelayed("cmd2 -use", 0.1) }
+	if (human) { SoloServerCmd("cmd1 +use"); SoloServerCmdDelayed("cmd1 -use", 0.1) }
+	if (bot) { SoloServerCmd("cmd2 +use"); SoloServerCmdDelayed("cmd2 -use", 0.1) }
+}
+
+// plugin answer to solo_handover
+::SoloHandoverDone <- function(req, ok) {
+	local P = SoloHandover
+	if (P.wait == null || P.wait.req != req) return
+	P.wait = null
+	local H = SoloSwapHand
+	if (!ok) {
+		::SoloHandoverOK = false
+		SoloLog("swap: plugin hand-over failed - letting go with +use instead")
+		SoloSwapCubesByKeys()
+		return
+	}
+	::SoloHandoverOK = true
+	local jobs = []
+	foreach (j in H.jobs) if (!j.given && j.cube.IsValid()) { j.given = true; jobs.append(j) }
+	H.jobs = []
+	SoloLog("swap: plugin handed over " + jobs.len() + " cube(s)")
+	SoloLater(0.3, function() : (jobs) {
+		foreach (j in jobs) {
+			if (!j.cube.IsValid()) continue
+			local held = SoloHoldErrorOf(j.to, j.cube) < 44
+			if (held && j.to == Solo.bot) SoloUse.held = j.cube
+			if (!held) SoloLog("swap: " + j.cube + " is not in " + j.to + "'s hands after the hand-over (hold err " +
+				SoloHoldErrorOf(j.to, j.cube) + ")")
+		}
+	})
 }
 
 ::SoloSwapCubePin <- function(j, t) {
-	local dir = t - j.t0 < 0.2 ? SoloAngVec(j.view.x, j.view.y) : SoloEyeDir(j.role)
+	local dir = t - j.tSwap < 0.2 ? SoloAngVec(j.view.x, j.view.y) : SoloEyeDir(j.role)
 	local off = j.cube.GetCenter() - j.cube.GetOrigin()
 	j.cube.SetOrigin(j.to.EyePosition() + dir * SOLO_HOLD_DIST - off)
 	j.cube.SetVelocity(Vector(0, 0, 0))
@@ -847,6 +899,7 @@ Solo.tickFns.append(SoloLeverHintTick)
 
 // output of a cube that was let go
 ::SoloSwapCubeDropped <- function(cube) {
+	if (SoloHandover.wait != null) return
 	foreach (j in SoloSwapHand.jobs) if (j.cube == cube && !j.dropped) {
 		j.dropped = true
 		SoloSwapHandTick(Time())
@@ -855,8 +908,16 @@ Solo.tickFns.append(SoloLeverHintTick)
 
 // Hand each freed cube to its new holder - once that holder has let go of its own (carrying two at once fails)
 ::SoloSwapHandTick <- function(t) {
-	local H = SoloSwapHand
+	local H = SoloSwapHand, P = SoloHandover
 	if (H.jobs.len() == 0) return
+	if (P.wait != null) {
+		foreach (j in H.jobs) if (!j.given && j.cube.IsValid()) SoloSwapCubePin(j, t)
+		if (t < P.wait.until) return
+		P.wait = null
+		::SoloHandoverOK = false
+		SoloLog("swap: no answer to solo_handover (old plugin?) - letting go with +use instead")
+		SoloSwapCubesByKeys()
+	}
 	local open = false
 	foreach (j in H.jobs) {
 		if (j.given || !j.cube.IsValid()) continue
