@@ -203,7 +203,7 @@
 			"command"	"look"
 			"icon"		"hud/commands/generic_look"
 		}
-		"West"
+		"South"
 		{
 			"command"	"catapult_ride"
 			"icon"		"solo/cmd_catapult"
