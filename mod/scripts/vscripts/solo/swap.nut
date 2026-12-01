@@ -125,7 +125,7 @@ if (!("SoloSwapPlace" in getroottable())) ::SoloSwapPlace <- false
 
 	::SoloSwapped = !::SoloSwapped
 	SoloEyesRetarget()
-	SoloSwapCubesAfter(cubes)
+	SoloSwapCubesAfter(cubes, eb, ea)
 	SoloHud(::SoloSwapped ? "P-body 조종 중" : "Atlas 조종 중", 1.2)
 	SoloLog("swap -> human team " + a.GetTeam() + " model " + a.GetModelName() + ", colour re-fires: " + SoloRefire.jobs.len())
 }
