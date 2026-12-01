@@ -274,6 +274,9 @@ Solo.tickFns.append(SoloPanelWaitTick)
 ::SoloRadialDispatch <- function(sig) {
 	if (::SoloRadialOverride != null && ::SoloRadialOverride(sig)) return
 	if (SoloStackIntercept(sig)) return   // the countdown ping's action stack (stack.nut)
+	// a countdown ping is only a wait on the action stack: outside stack mode the bot does nothing (and keeps doing
+	// what it was doing)
+	if (sig.cmd == "countdown") { ::SoloRadialWaitSecs = 0; SoloLog("countdown ping outside the stack: ignored"); return }
 	SoloRadialDo(sig)
 }
 ::SoloRadialDo <- function(sig) {
@@ -434,9 +437,6 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		}
 		if (target != sig.pos) { sig = clone sig; sig.pos = target }
 		SoloLookAt(sig, target)
-		break
-	case "countdown":
-		SoloBotCountdown(sig, SOLO_COUNTDOWN_SECS)
 		break
 	default:
 		SoloHud("아직 지원 안 하는 핑: " + sig.cmd, 1.2)
