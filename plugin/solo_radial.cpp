@@ -545,8 +545,8 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
 // Portal 2 server.dll (build checked below): CPortal_Player vtable slot 0x6E8 = PickupObject(CBaseEntity*, bool)
 // (opens "can't pick up what you stand on", CanPickupObject, PlayerPickupObject, TLK_PLAYER_PICKED_UP_ITEM), slot 0x6EC
 // = ForceDropOfCarriedPhysObjects(CBaseEntity*) (queues a "ForceDropPhysObjects" input inside a physics callback, else
-// drops with m_bForcingDrop, +0x1364, set around it). m_bSilentDropAndPickup is +0x13A8 (datadesc), set the same way
-// by the game's own re-grab through a portal (0x10382FD0); the grab code then skips the "physgun_pickup" event.
+// drops with m_bForcingDrop, +0x1364, set around it). m_bSilentDropAndPickup is +0x13A8 (datadesc), set by the game's
+// own re-grab through a portal (0x10382FD0); here only around the pickup (see below).
 static bool ServerBuildKnown(char** baseOut) {
     HMODULE server = GetModuleHandleA("server.dll");
     if (!server) return false;
@@ -575,13 +575,14 @@ static bool Handover(const CCommand& args) {
     }
     typedef void(__thiscall * PickupFn)(void*, void*, bool);
     typedef void(__thiscall * DropFn)(void*, void*);
-    // m_bSilentDropAndPickup on both players for the whole hand-over: it skips the "physgun_pickup" / drop events the
-    // client answers with the pickup sound and the gun's grab animation
+    // m_bSilentDropAndPickup only around the PICKUP: there it skips just the cube's OnPhysGunPickup and the
+    // "physgun_pickup" event (the pickup sound). On the drop it would also skip resetting the old holder's portal gun
+    // (CPlayerPickupController shutdown, 0x103CA05C): that gun kept its holding glow and hum on the other character
+    // (user 2026-12-01) - the game sets it there only because the same player picks the object right back up.
     void* players[2] = { EdictEnt(g_edictBase + 1 * g_edictSize), EdictEnt(g_edictBase + 2 * g_edictSize) };
     if (!HandleIs(players[0], 1) || !HandleIs(players[1], 2)) { Log("handover: bad players"); return false; }
     bool ok = true;
     __try {
-        for (void* p : players) reinterpret_cast<char*>(p)[0x13A8] = 1;
         // every old holder lets go first: a player already carrying something does not pick up another
         for (int i = 0; i < pairs; i++) {
             if (i == 1 && from[1] == from[0]) continue;
@@ -590,7 +591,9 @@ static bool Handover(const CCommand& args) {
         }
         for (int i = 0; i < pairs; i++) {
             PickupFn pickup = reinterpret_cast<PickupFn>((*reinterpret_cast<void***>(to[i]))[0x6E8 / 4]);
+            reinterpret_cast<char*>(to[i])[0x13A8] = 1;
             pickup(to[i], cube[i], false);
+            reinterpret_cast<char*>(to[i])[0x13A8] = 0;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("handover: fault"); ok = false; }
     __try { for (void* p : players) reinterpret_cast<char*>(p)[0x13A8] = 0; } __except (EXCEPTION_EXECUTE_HANDLER) {}
