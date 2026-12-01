@@ -236,7 +236,7 @@ Solo.tickFns.append(SoloPortalsTick)
 // unknown - e.g. portals whose firer is the other entity after swaps), so the mod enforces it for fizzlers that
 // are always on (tools/brushfloors.py: never toggled by the map, not starting disabled -> SoloStaticCleansers).
 // Only thin fields count: big trigger_portal_cleanser volumes are scripted "no portals here" zones.
-::SoloCleansers <- { list = null, inside = {} }
+::SoloCleansers <- { list = null, inside = {}, thin = null, watch = {} }
 
 ::SoloCleanserList <- function() {
 	local out = []
@@ -257,11 +257,35 @@ Solo.tickFns.append(SoloPortalsTick)
 // Any thin fizzler (also ones the map switches on and off: their touch only fires while on) clears the portals of the
 // player passing through it. The engine does that itself, but prop_portal's OnFizzle output does not reach us, so the
 // mod's record kept those portals "open" - and a character swap re-fired them (colour fix) right back into place.
+// A touch is NOT a crossing, though: brushing the edge of the trigger box fires OnStartTouch while the engine leaves the
+// portals alone. Marking them closed right there made the bot ignore the human's working pair (mp_coop_catapult_wall_intro:
+// the human stood by the fizzler, the light bridge still ran through the blue portal, but every path came out PARTIAL).
+// So a touch only puts that fizzler on the player's watch list; the same strict hull sweep as the always-on ones
+// (SoloCleanserTick) decides the crossing, and then fizzles the portals itself so the record and the game agree.
+::SoloCleanserThinList <- function() {
+	local out = [], statics = {}, e = null
+	if ("SoloStaticCleansers" in getroottable()) foreach (m in SoloStaticCleansers) statics[m] <- true
+	while ((e = Entities.FindByClassname(e, "trigger_portal_cleanser")) != null) {
+		if (e.GetModelName() in statics) continue   // always checked already
+		local box = SoloEntWorldBox(e), ext = box.maxs - box.mins
+		if (ext.x > 48 && ext.y > 48 && ext.z > 48) continue
+		out.append({ ent = e, mins = box.mins, maxs = box.maxs })
+	}
+	return out
+}
 ::SoloOnCleanserTouch <- function(who) {
 	if (who == null || !who.IsValid() || (who != Solo.human && who != Solo.bot)) return
-	local group = SoloLinkageOf(who), n = 0
-	foreach (portal, k in SoloPortal.info) if (k.open && k.group == group) { k.open = false; n++ }
-	if (n > 0) SoloLog("fizzler touched by " + who + ": " + n + " portal(s) of group " + group + " closed")
+	if (SoloCleansers.thin == null) SoloCleansers.thin = SoloCleanserThinList()
+	local c = who.GetCenter(), h = (who.GetBoundingMaxs() - who.GetBoundingMins()) * 0.5 + Vector(4, 4, 4)
+	local list = (who in SoloCleansers.watch) ? SoloCleansers.watch[who] : []
+	foreach (cl in SoloCleansers.thin) {
+		if (!cl.ent.IsValid() || list.find(cl) != null) continue
+		if (c.x + h.x < cl.mins.x || c.x - h.x > cl.maxs.x || c.y + h.y < cl.mins.y || c.y - h.y > cl.maxs.y
+			|| c.z + h.z < cl.mins.z || c.z - h.z > cl.maxs.z) continue
+		list.append(cl)
+		SoloLog("fizzler touched by " + who + " (" + cl.ent.GetModelName() + "): watching for a crossing")
+	}
+	SoloCleansers.watch[who] <- list
 }
 ::SoloCleanserHookTouch <- function() {
 	local e = null, n = 0
@@ -314,6 +338,17 @@ Solo.tickFns.append(SoloPortalsTick)
 		SoloCleansers.prev[p] <- c
 		foreach (cl in SoloCleansers.list) {
 			if (SoloHullSweepHits(a, c, h, cl)) { hit = cl; break }
+		}
+		// fizzlers this player touched (map-switched ones): kept while the hull is still near the box
+		if (p in SoloCleansers.watch) {
+			local w = SoloCleansers.watch[p], m = h + Vector(8, 8, 8)
+			for (local i = w.len() - 1; i >= 0; i--) {
+				local cl = w[i]
+				if (!cl.ent.IsValid() || c.x + m.x < cl.mins.x || c.x - m.x > cl.maxs.x || c.y + m.y < cl.mins.y
+					|| c.y - m.y > cl.maxs.y || c.z + m.z < cl.mins.z || c.z - m.z > cl.maxs.z) { w.remove(i); continue }
+				if (hit == null && SoloHullSweepHits(a, c, h, cl)) hit = cl
+			}
+			if (w.len() == 0) delete SoloCleansers.watch[p]
 		}
 		local was = p in SoloCleansers.inside
 		if (hit != null && !was) {
