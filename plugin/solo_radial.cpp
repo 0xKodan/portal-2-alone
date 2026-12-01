@@ -545,7 +545,8 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
 // Portal 2 server.dll (build checked below): CPortal_Player vtable slot 0x6E8 = PickupObject(CBaseEntity*, bool)
 // (opens "can't pick up what you stand on", CanPickupObject, PlayerPickupObject, TLK_PLAYER_PICKED_UP_ITEM), slot 0x6EC
 // = ForceDropOfCarriedPhysObjects(CBaseEntity*) (queues a "ForceDropPhysObjects" input inside a physics callback, else
-// drops with the byte at +0x1364 - m_bSilentDropAndPickup - set around it).
+// drops with m_bForcingDrop, +0x1364, set around it). m_bSilentDropAndPickup is +0x13A8 (datadesc), set the same way
+// by the game's own re-grab through a portal (0x10382FD0); the grab code then skips the "physgun_pickup" event.
 static bool ServerBuildKnown(char** baseOut) {
     HMODULE server = GetModuleHandleA("server.dll");
     if (!server) return false;
@@ -574,7 +575,13 @@ static bool Handover(const CCommand& args) {
     }
     typedef void(__thiscall * PickupFn)(void*, void*, bool);
     typedef void(__thiscall * DropFn)(void*, void*);
+    // m_bSilentDropAndPickup on both players for the whole hand-over: it skips the "physgun_pickup" / drop events the
+    // client answers with the pickup sound and the gun's grab animation
+    void* players[2] = { EdictEnt(g_edictBase + 1 * g_edictSize), EdictEnt(g_edictBase + 2 * g_edictSize) };
+    if (!HandleIs(players[0], 1) || !HandleIs(players[1], 2)) { Log("handover: bad players"); return false; }
+    bool ok = true;
     __try {
+        for (void* p : players) reinterpret_cast<char*>(p)[0x13A8] = 1;
         // every old holder lets go first: a player already carrying something does not pick up another
         for (int i = 0; i < pairs; i++) {
             if (i == 1 && from[1] == from[0]) continue;
@@ -582,13 +589,12 @@ static bool Handover(const CCommand& args) {
             drop(from[i], nullptr);
         }
         for (int i = 0; i < pairs; i++) {
-            char* silent = reinterpret_cast<char*>(to[i]) + 0x1364;
             PickupFn pickup = reinterpret_cast<PickupFn>((*reinterpret_cast<void***>(to[i]))[0x6E8 / 4]);
-            *silent = 1;
             pickup(to[i], cube[i], false);
-            *silent = 0;
         }
-    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("handover: fault"); return false; }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("handover: fault"); ok = false; }
+    __try { for (void* p : players) reinterpret_cast<char*>(p)[0x13A8] = 0; } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    if (!ok) return false;
     char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "handover: %d cube(s) moved", pairs); Log(m);
     return true;
 }
