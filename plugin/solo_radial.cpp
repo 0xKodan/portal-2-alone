@@ -1044,13 +1044,20 @@ static constexpr size_t kPartnerPingSite = 0x3C45DA;
 static const unsigned char kPartnerPingOriginal[] = { 0xE8, 0x61, 0xF2, 0xFF, 0xFF };
 static constexpr size_t kCountdown3Icon = 0x81BD50;   // "icon_countdown_3"
 
-// "pull the lever" (lever_pull, the lever's own ping menu: radialmenu.txt "Entity.SoloLever") is not one of the game's
-// commands, so 0x3C3840 would show no icon. It is shown as a look ping with the icon's name switched for the call: the
-// "icon_look" the look branch pushes (0x3C3CC8 push imm32) points at icon_lever_pull instead (scripts/signifier_textures.txt
-// maps it to materials/vgui/solo/cmd_lever).
+// Our own ping commands are not among the game's: 0x3C3840 picks the icon by comparing the command with its own list
+// (look, move_here, .. confused) and draws nothing for any other (it falls through to its end, 0x3C42DB). They are
+// shown as a look ping with the icon's name switched for the call: the "icon_look" the look branch pushes (0x3C3CC8
+// push imm32) points at icon_<command> instead (scripts/signifier_textures.txt maps those to materials/vgui/solo/*):
+//   lever_pull     the lever's ping menu (radialmenu.txt "Entity.SoloLever")        -> cmd_lever
+//   catapult_ride  the faith plate's (radialmenu.txt "Entity.SoloCatapult")         -> cmd_catapult
+//   funnel_ride    the funnel's (radialmenu.txt "World.SoloFunnel")                 -> cmd_funnel_ride
 static constexpr size_t kLookIconPush = 0x3C3CC8;   // push "icon_look"
 static constexpr size_t kLookIconName = 0x81BDA4;   // "icon_look"
-static const char kLeverPullIcon[] = "icon_lever_pull";
+static const struct { const char* command; const char* icon; } kOwnPingIcons[] = {
+    { "lever_pull", "icon_lever_pull" },
+    { "catapult_ride", "icon_catapult_ride" },
+    { "funnel_ride", "icon_funnel_ride" },
+};
 
 static void ShowPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
     const auto ping = reinterpret_cast<LocalPingFn>(g_funnelClient + kRadialLocalPingFn);
@@ -1060,14 +1067,17 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
                     pos ? pos[0] : 0.0f, pos ? pos[1] : 0.0f, pos ? pos[2] : 0.0f, t);
         Log(line);
     }
-    if (command && strcmp(command, "lever_pull") == 0) {
+    const char* icon = nullptr;
+    for (const auto& own : kOwnPingIcons)
+        if (command && strcmp(command, own.command) == 0) icon = own.icon;
+    if (icon) {
         char* imm = g_funnelClient + kLookIconPush + 1;
         const unsigned look = reinterpret_cast<unsigned>(g_funnelClient + kLookIconName);
-        const unsigned lever = reinterpret_cast<unsigned>(kLeverPullIcon);
+        const unsigned name = reinterpret_cast<unsigned>(icon);
         unsigned char want[5] = { 0x68 };
         memcpy(want + 1, &look, sizeof(look));
-        if (HudBytes(imm - 1, want, sizeof(want)) && HudWrite(imm, reinterpret_cast<const unsigned char*>(&lever), sizeof(lever))) {
-            __try { ping(target, pos, normal, pinger, "look", t); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: lever ping fault"); }
+        if (HudBytes(imm - 1, want, sizeof(want)) && HudWrite(imm, reinterpret_cast<const unsigned char*>(&name), sizeof(name))) {
+            __try { ping(target, pos, normal, pinger, "look", t); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: own ping icon fault"); }
             HudWrite(imm, reinterpret_cast<const unsigned char*>(&look), sizeof(look));
             return;
         }

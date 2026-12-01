@@ -206,7 +206,7 @@
 		"West"
 		{
 			"command"	"catapult_ride"
-			"icon"		"hud/commands/portal_exit_floor"
+			"icon"		"solo/cmd_catapult"
 		}
 	}
 	//--------------------------------------------------------------
