@@ -28,6 +28,8 @@ Main menu -> **Co-op** -> **혼자 플레이** (Play Alone). A new player starts
 - You can also open a map from the console, e.g. `exec solo; ss_map mp_coop_lobby_3`.
 - For development, `.\tools\launch.ps1 -Map mp_coop_doors` launches the game straight into a map.
 
+Note: the mod turns on `sv_cheats 1`, which the bot's view and portal handling need.
+
 ## Directing the bot
 
 ### Ping menu (Z)
@@ -64,11 +66,6 @@ Only keys that were unbound in your config are used. To undo the binds, enter `e
 When you finish a map, the result screen shows that run's swap count and awards a medal by the map's targets. By default gold = the fewest swaps needed, silver = gold + 1, bronze = gold + 3.
 Your best medal per level is saved and shown on the hub's course boards and the level select screen.
 
-## Known limitations
-- Do not create a `portal2_dlcN` folder. Even an empty one breaks most game sounds. The mod installs into the `update/` folder instead.
-- Turning on `in_forceuser` hands keyboard input to the bot and breaks the controls. The mod keeps it at 0.
-- The mod turns on `sv_cheats 1` (needed for the bot's view and portal handling).
-
 ## Development
 | Path | Contents |
 |---|---|
@@ -84,6 +81,7 @@ Your best medal per level is saved and shown on the hub's course boards and the 
 ```powershell
 .\tools\test.ps1 -Name maze_stairs -Map mp_coop_tbeam_maze -TimeoutSec 200   # results: tests/out/<name>/
 ```
+- The mod installs into `update/` rather than a `portal2_dlcN` folder: even an empty `portal2_dlcN` folder breaks most game sounds.
 - If you only changed scripts while the game is running, `script_execute solo/reload` in the console reloads the mod's scripts.
 
 ## License
