@@ -136,25 +136,40 @@ def lever_icon():
     ss.material("cmd_lever", im.resize((128, 128), Image.LANCZOS), True)
 
 
+CORNER = 7   # the diamond's corner radius (128-pixel icon units), rounded like the game's command icons
+
+
+def rounded_base(S):
+    """the game's command-icon look at S times 128 pixels: a light diamond with a dark rim, its corners rounded like
+    the game's own icons (vgui/hud/commands/*). Drawn as a rounded square and turned 45 degrees; the layers' corners
+    follow the rim's (the radius less the inset, kept a little round)"""
+    import math
+    from PIL import Image, ImageDraw
+    W = 128 * S
+    c = W / 2
+    sq = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(sq)
+    grow = CORNER * (math.sqrt(2) - 1)   # a rounded corner sits this far in from the sharp one: grown back out to it
+    def layer(r, fill):   # r: the diamond's half-diagonal, 128-pixel units
+        h = (r + grow) / math.sqrt(2)
+        rad = max(2.5, CORNER - (62 - r) / math.sqrt(2))
+        d.rounded_rectangle([c - h * S, c - h * S, c + h * S, c + h * S], radius=rad * S, fill=fill)
+    layer(62, (40, 40, 44, 255))      # rim
+    layer(58, (250, 250, 250, 255))   # white edge
+    for k in range(54, 0, -2):        # light-grey body, brighter in the middle (the game's icons' radial shine)
+        g = int(150 + (54 - k) * 1.9)
+        layer(k, (g, g, g, 255))
+    return sq.rotate(45, resample=Image.BICUBIC, center=(c, c))
+
+
 def portal_icon(n):
     """"the bot's portal <n>" for the ping menu's two portal wedges (mod/scripts/radialmenu.txt) and the stack box:
     the game's command-icon look (light diamond, dark rim) with a portal ring and the number"""
     from PIL import Image, ImageDraw, ImageFont
     S = 4
-    W = 128 * S
-    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    im = rounded_base(S)
     d = ImageDraw.Draw(im)
-    c = W // 2
-    def diamond(dr, r, fill):
-        dr.polygon([(c, c - r), (c + r, c), (c, c + r), (c - r, c)], fill=fill)
-    diamond(d, 62 * S, (40, 40, 44, 255))
-    diamond(d, 58 * S, (250, 250, 250, 255))
-    body = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(body)
-    for k in range(54, 0, -2):
-        g = int(150 + (54 - k) * 1.9)
-        diamond(bd, k * S, (g, g, g, 255))
-    im.alpha_composite(body)
+    c = im.size[0] // 2
     ink = (14, 14, 16, 255)
     # the portal ring (an upright oval), the number beside it
     d.ellipse([c - 30 * S, c - 34 * S, c - 2 * S, c + 34 * S], outline=ink, width=7 * S)
@@ -172,20 +187,9 @@ def catapult_icon():
     import math
     from PIL import Image, ImageDraw
     S = 4
-    W = 128 * S
-    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    im = rounded_base(S)
     d = ImageDraw.Draw(im)
-    c = W // 2
-    def diamond(dr, r, fill):
-        dr.polygon([(c, c - r), (c + r, c), (c, c + r), (c - r, c)], fill=fill)
-    diamond(d, 62 * S, (40, 40, 44, 255))
-    diamond(d, 58 * S, (250, 250, 250, 255))
-    body = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(body)
-    for k in range(54, 0, -2):
-        g = int(150 + (54 - k) * 1.9)
-        diamond(bd, k * S, (g, g, g, 255))
-    im.alpha_composite(body)
+    c = im.size[0] // 2
     ink = (14, 14, 16, 255)
     def P(x, y):
         return (c + x * S, c + y * S)
