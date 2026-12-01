@@ -1333,8 +1333,8 @@ static void* ClientEntByIndex(int idx) {
 }
 
 static float CatapultHit(const CatapultTarget& plate, const float* start, const float* end, float limit) {
-    // (a faith plate: the box takes the floor panel it lies in, 192 by 128 - the plate itself is 128 by 64 - from a
-    // little under the floor up to the plate's visible top just above the origin)
+    // (a faith plate: the box takes the floor panel it lies in, 192 by 128 - the plate itself is 128 by 64 - with its
+    // sides, from a little under the panel up to the plate's visible top just above the origin)
     const float* mins = plate.mins;
     const float* maxs = plate.maxs;
     float enter = 0, leave = limit;
@@ -2211,8 +2211,10 @@ public:
                 for (int i = 0; i < 3; ++i) plate.origin[i] = static_cast<float>(atof(args.argv[1 + i]));
                 for (int axis = 0; axis < 3; ++axis)
                     for (int i = 0; i < 3; ++i) plate.axes[axis][i] = static_cast<float>(atof(args.argv[4 + axis * 3 + i]));
-                // the floor panel around the plate (every coop faith plate's: 96 / 64 out from the origin, flush with it)
-                const float mins[] = { -96, -64, -10 }, maxs[] = { 96, 64, 8 };
+                // the floor panel around the plate (every coop faith plate's: 96 / 64 out from the origin, flush with it,
+                // its sides 8 down) - 4 more each way so a ping on a side counts too: the native trace stops just short of
+                // the face it hits, which put the ping's end just outside a box that ended on the face
+                const float mins[] = { -100, -68, -12 }, maxs[] = { 100, 68, 8 };
                 memcpy(plate.mins, mins, sizeof(mins));
                 memcpy(plate.maxs, maxs, sizeof(maxs));
                 plate.lever = false;
