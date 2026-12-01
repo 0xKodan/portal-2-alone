@@ -813,25 +813,14 @@ Solo.tickFns.append(SoloLeverHintTick)
 // then it is pinned every tick at the new holder's hold point, so it neither falls nor flies after the old holder
 // (a fixed 0.3 s wait let it drop to the floor and get picked up again in view - user 2026-12-01).
 // viewHuman / viewBot: the view each entity was just turned to (the eye trackers lag a tick behind the setang).
-// What is DRAWN in a holder's hands is not the cube but a client-side clone in the view model
-// (player_held_object_use_view_model, C_PlayerHeldObjectClone), and the real cube is hidden meanwhile. The client
-// learns who holds what (m_hAttachedObject, m_bUseVMGrab) a few ticks late, so during a hand-over a slot showed the
-// cube it had just let go, or showed nothing where its new cube was (user 2026-12-01). So the clones are off for the
-// hand-over - the real, pinned cube is drawn - and come back once the holders' state has settled.
 ::SOLO_SWAP_HAND_SECS <- 0.6
-::SOLO_HELD_VM_DEFAULT <- "-1"       // the cvar's default (auto: clones in co-op)
-::SOLO_HELD_VM_SETTLE <- 0.3         // after the last hand-over, before the clones come back
 ::SoloSwapHand <- { jobs = [], hooked = {} }
-::SoloSwapHandVM <- { off = false, restoreAt = 0.0 }
 ::SoloSwapCubesAfter <- function(rec, viewHuman, viewBot) {
 	if (rec.human == null && rec.bot == null) return
 	SoloLog("swap: cube of human " + rec.human + ", cube of bot " + rec.bot)
 	SoloUse.held = null
 	local H = SoloSwapHand, t = Time()
 	H.jobs = []
-	SoloServerCmd("player_held_object_use_view_model 0")
-	SoloSwapHandVM.off = true
-	SoloSwapHandVM.restoreAt = 0.0
 	// the bot's old cube goes to the human entity (it now plays that character), and vice versa
 	foreach (j in [{ cube = rec.bot, from = Solo.bot, to = Solo.human, role = "human", view = viewHuman },
 	               { cube = rec.human, from = Solo.human, to = Solo.bot, role = "bot", view = viewBot }]) {
@@ -866,15 +855,7 @@ Solo.tickFns.append(SoloLeverHintTick)
 
 // Hand each freed cube to its new holder - once that holder has let go of its own (carrying two at once fails)
 ::SoloSwapHandTick <- function(t) {
-	local H = SoloSwapHand, V = SoloSwapHandVM
-	if (V.off && H.jobs.len() == 0) {
-		if (V.restoreAt == 0.0) V.restoreAt = t + SOLO_HELD_VM_SETTLE
-		else if (t >= V.restoreAt) {
-			SoloServerCmd("player_held_object_use_view_model " + SOLO_HELD_VM_DEFAULT)
-			V.off = false
-			SoloLog("swap: held-object clones back on")
-		}
-	}
+	local H = SoloSwapHand
 	if (H.jobs.len() == 0) return
 	local open = false
 	foreach (j in H.jobs) {
