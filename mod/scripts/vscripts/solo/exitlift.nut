@@ -8,7 +8,7 @@
 ::SOLO_EXIT_SNAP <- 192.0    // if walking in fails but the bot is this close, place it inside
 
 ::SoloExitLiftBounds <- function(e, color, prefix) {
-	local o = e.GetOrigin(), mins = o + e.GetBoundingMins(), maxs = o + e.GetBoundingMaxs()
+	local box = SoloEntWorldBox(e), mins = box.mins, maxs = box.maxs
 	return { ent = e, color = color, prefix = prefix, center = (mins + maxs) * 0.5, mins = mins, maxs = maxs, floor = null }
 }
 

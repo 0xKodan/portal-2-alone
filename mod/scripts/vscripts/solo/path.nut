@@ -71,8 +71,8 @@
 		// anyway): it made the way to the exit tubes look blocked (mp_coop_fling_3 trigger_hurt_door; the map kills it
 		// once a player walks past, so the bot got through only when the human had walked in)
 		if (e.GetName().find("door") != null) continue
-		local o = e.GetOrigin()
-		SoloPath.hazards.append({ mins = o + e.GetBoundingMins(), maxs = o + e.GetBoundingMaxs() })
+		local box = SoloEntWorldBox(e)
+		SoloPath.hazards.append({ mins = box.mins, maxs = box.maxs })
 	}
 	if (::SoloPathMapHazards != null) ::SoloPathMapHazards(SoloPath.hazards)
 	SoloRefreshPlateZones()
@@ -92,7 +92,7 @@
 	if (plates.len() == 0) return
 	e = null
 	while ((e = Entities.FindByClassname(e, "trigger_catapult")) != null) {
-		local o = e.GetOrigin(), lo = o + e.GetBoundingMins(), hi = o + e.GetBoundingMaxs()
+		local box = SoloEntWorldBox(e), lo = box.mins, hi = box.maxs
 		foreach (p in plates) {
 			if (p.x < lo.x - 8 || p.x > hi.x + 8 || p.y < lo.y - 8 || p.y > hi.y + 8 || p.z < lo.z - 32 || p.z > hi.z) continue
 			local pad = SOLO_PLATE_PAD

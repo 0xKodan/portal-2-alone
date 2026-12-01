@@ -6,6 +6,20 @@
 ::SoloCross <- function(a, b) { return Vector(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
 ::SoloNorm <- function(v) { local l = v.Length(); return l > 0.0001 ? v * (1.0 / l) : Vector(0, 0, 0) }
 ::SoloFlat <- function(v) { return Vector(v.x, v.y, 0) }
+// World-space AABB of an entity. GetBoundingMins/Maxs are in the entity's own (model) space: for a rotated brush
+// (a yaw 180 fizzler: mp_coop_doors *37) origin + mins put the box mirrored to the other side of the origin.
+::SoloEntWorldBox <- function(e) {
+	local o = e.GetOrigin(), lo = e.GetBoundingMins(), hi = e.GetBoundingMaxs()
+	local f = e.GetForwardVector(), u = e.GetUpVector(), l = SoloCross(u, f)   // model +X, +Z, +Y
+	local mins = Vector(999999.0, 999999.0, 999999.0), maxs = Vector(-999999.0, -999999.0, -999999.0)
+	foreach (x in [lo.x, hi.x]) foreach (y in [lo.y, hi.y]) foreach (z in [lo.z, hi.z]) {
+		local p = o + f * x + l * y + u * z
+		if (p.x < mins.x) mins.x = p.x; if (p.x > maxs.x) maxs.x = p.x
+		if (p.y < mins.y) mins.y = p.y; if (p.y > maxs.y) maxs.y = p.y
+		if (p.z < mins.z) mins.z = p.z; if (p.z > maxs.z) maxs.z = p.z
+	}
+	return { mins = mins, maxs = maxs }
+}
 
 // pitch/yaw (degrees) -> unit forward vector (Source convention: +pitch looks down)
 ::SoloAngVec <- function(pitch, yaw) {
