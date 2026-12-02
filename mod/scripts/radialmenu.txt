@@ -67,12 +67,12 @@
 		"South"
 		{
 			"command"	"move_here"
-			"icon"		"hud/commands/move_here"
+			"icon"		"solo/cmd_floor_stand"
 		}	
 		"West"
 		{
 			"command"	"button_press"
-			"icon"		"solo/cmd_floor_stand"
+			"icon"		"solo/cmd_floor_put"
 		}	
 	}
 	//--------------------------------------------------------------
@@ -115,12 +115,12 @@
 		"South"
 		{
 			"command"	"move_here"
-			"icon"		"hud/commands/move_here"
+			"icon"		"solo/cmd_floor_stand"
 		}
 		"West"
 		{
 			"command"	"button_press"
-			"icon"		"solo/cmd_floor_stand"
+			"icon"		"solo/cmd_floor_put"
 		}	
 	}
 	//--------------------------------------------------------------
@@ -163,12 +163,12 @@
 		"South"
 		{
 			"command"	"move_here"
-			"icon"		"hud/commands/move_here"
+			"icon"		"solo/cmd_floor_stand"
 		}
 		"West"
 		{
 			"command"	"button_press"
-			"icon"		"solo/cmd_floor_stand"
+			"icon"		"solo/cmd_floor_put"
 		}
 	}
 	//--------------------------------------------------------------
