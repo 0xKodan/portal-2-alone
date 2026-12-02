@@ -105,38 +105,6 @@ def keycap():
     ss.material("stack_key", im.resize((64, 64), Image.LANCZOS), True)
 
 
-def lever_icon():
-    """"pull the lever" for the stack box (a look ping at a lever), drawn like the game's own
-    command icons (vgui/hud/commands/*: a light diamond with a dark rim, a black pictogram)"""
-    from PIL import Image, ImageDraw
-    S = 4
-    W = 128 * S
-    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    c = W // 2
-    def diamond(r, fill):
-        d.polygon([(c, c - r), (c + r, c), (c, c + r), (c - r, c)], fill=fill)
-    diamond(62 * S, (40, 40, 44, 255))          # rim
-    diamond(58 * S, (250, 250, 250, 255))       # white edge
-    # soft light-grey body, brighter in the middle (the game's icons have a radial shine)
-    body = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(body)
-    for k in range(54, 0, -2):
-        g = int(150 + (54 - k) * 1.9)
-        bd.polygon([(c, c - k * S), (c + k * S, c), (c, c + k * S), (c - k * S, c)], fill=(g, g, g, 255))
-    im.alpha_composite(body)
-    ink = (14, 14, 16, 255)
-    # the lever: a housing box, a slot, and the handle pulled down to the right
-    d.rounded_rectangle([c - 22 * S, c - 6 * S, c + 22 * S, c + 26 * S], radius=4 * S, fill=ink)
-    d.rectangle([c - 3 * S, c - 2 * S, c + 3 * S, c + 20 * S], fill=(200, 200, 200, 255))
-    d.line([(c, c + 4 * S), (c + 24 * S, c - 30 * S)], fill=ink, width=8 * S)
-    d.ellipse([c + 16 * S, c - 40 * S, c + 34 * S, c - 22 * S], fill=ink)
-    # the pull arrow (down), like the button icon's
-    d.polygon([(c - 26 * S, c - 34 * S), (c - 10 * S, c - 34 * S), (c - 10 * S, c - 22 * S), (c - 4 * S, c - 22 * S),
-               (c - 18 * S, c - 10 * S), (c - 32 * S, c - 22 * S), (c - 26 * S, c - 22 * S)], fill=ink)
-    ss.material("cmd_lever", im.resize((128, 128), Image.LANCZOS), True)
-
-
 CORNER = 7   # the diamond's corner radius (128-pixel icon units), rounded like the game's command icons
 
 
@@ -225,12 +193,14 @@ def sign_icons():
         ss.material(material, im.resize((128, 128), Image.LANCZOS), True)
 
 
-# Drawn pictograms (generated in the game's command-icon style, then their black ink kept as a 512-pixel mask in
-# assets/<name>_art.png, the drawing's diamond edge at a half-diagonal of 256): -> material
+# Drawn pictograms (generated in the game's command-icon style, then their ink kept as a 512-pixel mask in
+# assets/<name>_art.png, the drawing's diamond edge at a half-diagonal of 256; a grey part, like the lever's ghosted
+# old place, is kept as partial ink by how far it goes from the drawing's own background toward black): -> material
 ART_ICONS = {
     "floor_put_art": "cmd_floor_put",       # a floor button while the bot carries a cube: the cube goes down onto it
     "floor_stand_art": "cmd_floor_stand",   # a floor button with empty hands: the figure stands on it
     "catapult_ride_art": "cmd_catapult",    # ride the faith plate (catapult_ride): flung off the tilted plate
+    "lever_pull_art": "cmd_lever",          # pull the lever (lever_pull): its stick swung over, the old place ghosted
 }
 
 
@@ -275,7 +245,6 @@ def countdown_icons():
 def main():
     keycap()
     countdown_icons()
-    lever_icon()
     portal_icon(1)
     portal_icon(2)
     sign_icons()
