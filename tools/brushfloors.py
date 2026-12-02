@@ -250,7 +250,175 @@ def extract(src):
         clips.append(bplanes)
     result["__clips"] = clips
     result["__clipfloors"] = clip_floors
+    result["__statics"] = static_walls(src)
     return result
+
+
+# ---------------------------------------------------------------- solid static props (railings)
+# VScript's TraceLine does not hit static props either. Railings (props_bts/handrail_*, props_underground/railing_*,
+# the rails built into walkway models) are thin upright slabs in their .phy: the planner walked right past a handrail's
+# end, the body (half width 16) caught on it 13.8u off the centre and stopped (mp_coop_start). Every convex piece of a
+# solid static prop that is thin across and tall is a wall: its box (model space, grown across by STATIC_PAD) becomes a
+# world-space convex brush next to the clip walls. Bulkier pieces are left out - their boxes would cover the air above
+# ramps and walkways.
+LUMP_GAME = 35
+STATIC_THIN = 12.0    # a piece at most this thick in one horizontal axis...
+STATIC_TALL = 24.0    # ...and at least this tall is an upright slab
+STATIC_PAD = 5.0      # grown sideways: the path's narrow check keeps the centre SOLO_HALF - 2 = 11u off, the body is 16
+_VPKS = None
+_PHY = {}
+
+
+def _vpks():
+    global _VPKS
+    if _VPKS is None:
+        _VPKS = []
+        for r in ("portal2_dlc2", "portal2_dlc1", "portal2"):
+            p = os.path.join(GAME, r, "pak01_dir.vpk")
+            if os.path.isfile(p):
+                _VPKS.append(cs.Vpk(p))
+    return _VPKS
+
+
+def _read_game_file(name):
+    name = name.lower().replace("\\", "/")
+    for r in ("portal2_dlc2", "portal2_dlc1", "portal2"):
+        p = os.path.join(GAME, r, name)
+        if os.path.isfile(p):
+            with open(p, "rb") as f:
+                return f.read()
+    for v in _vpks():
+        e = v.entries.get(name)
+        if e:
+            s = cs.Source("vpk", v.dir_path, e, v)
+            return s.read(0, s.size())
+    return None
+
+
+def phy_pieces(model):
+    """Model-space boxes (lo, hi) of the convex pieces of a model's collision (.phy), or [] when there is none."""
+    if model in _PHY:
+        return _PHY[model]
+    out = []
+    d = _read_game_file(model[:-4] + ".phy") if model.lower().endswith(".mdl") else None
+    try:
+        if d is not None:
+            hsize, _, nsolid, _ = struct.unpack_from("<iiii", d, 0)
+            p = hsize
+            for _ in range(nsolid):
+                ssize, = struct.unpack_from("<i", d, p)
+                base = p + 4
+                p = base + ssize
+                if d[base:base + 4] != b"VPHY":
+                    out = []
+                    break
+                surf = base + 28                       # IVP compact surface
+                root, = struct.unpack_from("<i", d, surf + 32)
+                stack, ledges = [surf + root], []
+                while stack:                           # ledge tree: leaves point at the convex pieces
+                    nd = stack.pop()
+                    right, lofs = struct.unpack_from("<ii", d, nd)
+                    if right == 0:
+                        ledges.append(nd + lofs)
+                    else:
+                        stack += [nd + 28, nd + right]
+                for q in ledges:
+                    pofs, _, _, ntri = struct.unpack_from("<iiIh", d, q)
+                    idx = set()
+                    for t in range(ntri):
+                        for k in range(3):
+                            idx.add(struct.unpack_from("<I", d, q + 16 + t * 16 + 4 + k * 4)[0] & 0xFFFF)
+                    # IVP points: metres, y down -> inches (x, z, -y)
+                    pts = [struct.unpack_from("<3f", d, q + pofs + i * 16) for i in sorted(idx)]
+                    pts = [(x / 0.0254, z / 0.0254, -y / 0.0254) for (x, y, z) in pts]
+                    if pts:
+                        out.append(([min(c[i] for c in pts) for i in range(3)], [max(c[i] for c in pts) for i in range(3)]))
+    except struct.error:
+        out = []
+    _PHY[model] = out
+    return out
+
+
+def static_props(src):
+    """(model, origin, angles, solid) of every static prop in the BSP."""
+    head = src.read(0, 8 + 64 * 16)
+    ofs, ln, _, _ = struct.unpack_from("<iiii", head, 8 + LUMP_GAME * 16)
+    gl = src.read(ofs, ln)
+    n, = struct.unpack_from("<i", gl, 0)
+    for i in range(n):
+        gid, _, ver, gofs, glen = struct.unpack_from("<4sHHii", gl, 4 + i * 16)
+        if gid[::-1] != b"sprp":
+            continue
+        d = src.read(gofs, glen)
+        if d[:4] == b"LZMA":
+            actual, lsize = struct.unpack_from("<II", d, 4)
+            dec = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[
+                lzma._decode_filter_properties(lzma.FILTER_LZMA1, d[12:17])])
+            d = dec.decompress(d[17:17 + lsize], actual)
+        p = 0
+        nd, = struct.unpack_from("<i", d, p); p += 4
+        names = [d[p + k * 128:p + (k + 1) * 128].split(b"\0")[0].decode("utf-8", "replace") for k in range(nd)]
+        p += 128 * nd
+        nl, = struct.unpack_from("<i", d, p); p += 4 + 2 * nl
+        npr, = struct.unpack_from("<i", d, p); p += 4
+        if npr <= 0:
+            return
+        size = (len(d) - p) // npr
+        for k in range(npr):
+            q = p + k * size
+            o = struct.unpack_from("<3f", d, q)
+            a = struct.unpack_from("<3f", d, q + 12)
+            mi, = struct.unpack_from("<H", d, q + 24)
+            yield names[mi], o, a, d[q + 30]
+
+
+def angle_axes(a):
+    """Source angles (pitch, yaw, roll) -> forward, left, up."""
+    import math
+    sp, cp = math.sin(math.radians(a[0])), math.cos(math.radians(a[0]))
+    sy, cy = math.sin(math.radians(a[1])), math.cos(math.radians(a[1]))
+    sr, cr = math.sin(math.radians(a[2])), math.cos(math.radians(a[2]))
+    f = (cp * cy, cp * sy, -sp)
+    right = (-sr * sp * cy + cr * sy, -sr * sp * sy - cr * cy, -sr * cp)
+    u = (cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp)
+    return f, tuple(-c for c in right), u
+
+
+def static_walls(src):
+    out = []
+    for model, o, a, solid in static_props(src):
+        if solid != 6:          # 6 = vphysics (.phy); 0 = not solid
+            continue
+        f, l, u = angle_axes(a)
+        if u[2] < 0.95:         # tilted: the slab's box would no longer stand upright
+            continue
+        for lo, hi in phy_pieces(model):
+            ex = [hi[i] - lo[i] for i in range(3)]
+            if min(ex[0], ex[1]) > STATIC_THIN or ex[2] < STATIC_TALL:
+                continue
+            lo = [lo[0] - STATIC_PAD, lo[1] - STATIC_PAD, lo[2]]
+            hi = [hi[0] + STATIC_PAD, hi[1] + STATIC_PAD, hi[2]]
+            dot = lambda n, c: n[0] * c[0] + n[1] * c[1] + n[2] * c[2]
+            planes = []
+            for ax, k in ((f, 0), (l, 1), (u, 2)):
+                planes.append((ax[0], ax[1], ax[2], dot(ax, o) + hi[k]))
+                planes.append((-ax[0], -ax[1], -ax[2], -(dot(ax, o) + lo[k])))
+            # axial bounds as well (entfloor.nut indexes the brush by its axial planes; a slanted one would get none)
+            corners = [tuple(o[i] + f[i] * x + l[i] * y + u[i] * z for i in range(3))
+                       for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+            for i in range(3):
+                n = [0.0, 0.0, 0.0]
+                n[i] = 1.0
+                if not any(abs(pl[i] - 1.0) < 1e-4 for pl in planes):
+                    planes.append((n[0], n[1], n[2], max(c[i] for c in corners)))
+                n[i] = -1.0
+                if not any(abs(pl[i] + 1.0) < 1e-4 for pl in planes):
+                    planes.append((n[0], n[1], n[2], -min(c[i] for c in corners)))
+            # tidy -0.0 / near-axial noise so axial planes are recognised as such
+            planes = [tuple(0.0 if abs(c) < 1e-5 else (round(c) if abs(abs(c) - 1.0) < 1e-5 else c) for c in pl[:3]) + (pl[3],)
+                      for pl in planes]
+            out.append(planes)
+    return out
 
 
 def chunks(data, size):
@@ -267,6 +435,7 @@ def write_nut(mapname, data):
     cleansers = data.pop("__cleansers", [])
     clips = data.pop("__clips", [])
     clip_floors = data.pop("__clipfloors", [])
+    statics = data.pop("__statics", [])
     for model in sorted(data, key=lambda m: int(m[1:])):
         d = data[model]
         fl = []
@@ -288,6 +457,9 @@ def write_nut(mapname, data):
     lines.append("// world player clips that fill a hole in a floor (top flush with the floor beside): their top faces, world space")
     lines.append("::SoloWorldClipFloors <- [%s]" % ", ".join(
         "[" + ", ".join("%.1f, %.1f, %.1f" % p for p in w) + "]" for w in clip_floors))
+    lines.append("// thin upright pieces of solid static props (railings), grown sideways (convex brushes, world space)")
+    lines.append("::SoloStaticSolids <- [%s]" % ", ".join(
+        "[" + ", ".join("%.4f, %.4f, %.4f, %.2f" % pl for pl in bp) + "]" for bp in statics))
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     return path
@@ -304,9 +476,10 @@ def main(argv):
         ncl = len(data.get("__cleansers", []))
         nclip = len(data.get("__clips", []))
         nclipf = len(data.get("__clipfloors", []))
+        nstat = len(data.get("__statics", []))
         path = write_nut(m, data)
         print("%-32s %3d models %4d floors %4d solids %3d walls" % (m, len(data), sum(len(v["floors"]) for v in data.values()),
-              sum(len(v["solids"]) for v in data.values()), sum(1 for v in data.values() if v["wall"])) + "  %d static fizzlers  %d clip walls  %d clip floors" % (ncl, nclip, nclipf))
+              sum(len(v["solids"]) for v in data.values()), sum(1 for v in data.values() if v["wall"])) + "  %d static fizzlers  %d clip walls  %d clip floors  %d prop walls" % (ncl, nclip, nclipf, nstat))
 
 
 if __name__ == "__main__":

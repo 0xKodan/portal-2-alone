@@ -27,6 +27,7 @@
 ::SoloBrushFloorData <- {}
 ::SoloWorldClips <- []   // world player-clip walls (tools/brushfloors.py): convex brushes in world space
 ::SoloWorldClipFloors <- []   // world player clips filling a hole in a floor: their top polygons (world space)
+::SoloStaticSolids <- []   // thin upright pieces of solid static props (railings), grown sideways: convex brushes in world space
 try { IncludeScript("solo/maps/" + GetMapName()) } catch (e) { printl("[SOLO] no brush floor data for " + GetMapName()) }
 printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 
@@ -220,11 +221,12 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 
 // World player-clip walls as entity-solid records (one per brush, world space; built once). TraceLine passes through
 // them, so without these the bot plans along a railing's invisible clip and scrapes it (mp_coop_bridge_catch).
+// Static prop railings go in the same way: TraceLine does not see static props (mp_coop_start: a handrail's end).
 ::SoloWorldClipCache <- null
 ::SoloWorldClipRecs <- function() {
 	if (SoloWorldClipCache != null) return SoloWorldClipCache
 	local out = [], o = Vector(0, 0, 0), f = Vector(1, 0, 0), l = Vector(0, 1, 0), u = Vector(0, 0, 1)
-	foreach (b in SoloWorldClips) {
+	foreach (src in [SoloWorldClips, SoloStaticSolids]) foreach (b in src) {
 		local lo = [-99999.0, -99999.0, -99999.0], hi = [99999.0, 99999.0, 99999.0]
 		for (local i = 0; i + 3 < b.len(); i += 4) {
 			for (local axis = 0; axis < 3; axis++) {
