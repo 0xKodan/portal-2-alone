@@ -74,6 +74,13 @@
 // lines and script errors from the last map start (the console log itself also holds chat and the rest of the console).
 // The end line carries an id so the plugin waits for this dump to reach the log, not an earlier one.
 ::SoloCmd_Report <- function() {
+	// the client's copy of each open portal (team = the outline's colour) - the plugin logs it, before the end line
+	local e = null
+	while ((e = Entities.FindByClassname(e, "prop_portal")) != null)
+		if (e.GetOrigin().Length() > 1) SoloServerCmd("cmd1 solo_clientportal " + SoloEntIndex(e))
+	SoloLater(0.1, SoloReportFinish)
+}
+::SoloReportFinish <- function() {
 	SoloReportState()
 	local id = (Time() * 1000).tointeger()
 	printl("[SOLO-REPORT] end " + id)
@@ -99,7 +106,10 @@
 	if (search != null) printl(format("[SOLO-REPORT] path search goal=%s expanded=%d elapsed=%.2fs",
 		SoloVecStr(search.goal), search.expanded, Time() - search.t0))
 	foreach (portal, k in SoloPortal.info)
-		printl("[SOLO-REPORT] portal " + portal + " group=" + k.group + " #" + k.idx + " firer=" + k.firer + " open=" + k.open + " at " + SoloVecStr(portal.GetOrigin()) + " normal " + SoloVecStr(portal.GetForwardVector()))
+		printl("[SOLO-REPORT] portal " + portal + " group=" + k.group + " #" + k.idx + " firer=" + k.firer + " team=" + portal.GetTeam() + " open=" + k.open + " at " + SoloVecStr(portal.GetOrigin()) + " normal " + SoloVecStr(portal.GetForwardVector()))
+	local g = null
+	while ((g = Entities.FindByClassname(g, "weapon_portalgun")) != null)
+		printl("[SOLO-REPORT] gun " + g + " name=" + g.GetName() + " holder=" + SoloOwnerOfGun(g) + " team=" + g.GetTeam())
 	// light bridges: the entity, the floor face built from it, and whether the floor search finds it along the beam
 	local e = null
 	while ((e = Entities.FindByClassname(e, "projected_wall_entity")) != null) {
