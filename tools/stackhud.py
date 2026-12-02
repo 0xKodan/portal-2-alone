@@ -195,106 +195,58 @@ def portal_icon(n):
     ss.material("cmd_portal%d" % n, im.resize((128, 128), Image.LANCZOS), True)
 
 
-# The test chambers' own signs (the board at a chamber's start: materials/vgui/screens/p2_lightboard_vgui, a 5 by 5
-# sheet of them), their ink as masks in assets/: the pictogram -> (material, room). The room is the half-diagonal the
-# fit keeps the (thickened) ink in: 54 keeps all of it inside the diamond (its inside is 55); the faith plate has a wide
-# flat base whose ends would hold the picture small, so its is 60 and the base's tips are cut at the diamond's inside,
-# as the game's own portal_place_floor cuts its portal. (The floor button's two are made of the game's icons:
-# button_icons())
+# The test chambers' own sign (the board at a chamber's start: materials/vgui/screens/p2_lightboard_vgui, a 5 by 5
+# sheet of them), its ink as a mask in assets/: the pictogram -> (material, height, centre x, centre y) in 128-pixel
+# icon units
 SIGN_ICONS = {
-    "catapult_sign": ("cmd_catapult", 60),        # ride the faith plate (catapult_ride)
-    "laser_cube_sign": ("cmd_laser_cube", 54),    # look while the bot carries a reflection cube: bend the laser
+    "laser_cube_sign": ("cmd_laser_cube", 60, -2, -6),   # look while the bot carries a reflection cube: bend the laser
 }
-SIGN_MAX = 78      # and its longer side at most this long: the game's own command icons' pictures span 70..89
-SIGN_GROW = 0.5    # the signs' thin strokes thickened by this much (128-pixel units) to weigh like the game's icons
 
 
 def sign_icons():
     """the ping menu's, the pings' and the stack box's icons made of the test chambers' signs: the game's command-icon
-    look (rounded_base) with the sign's pictogram as large as the diamond takes it. The fit is in the diamond's own
-    axes (u = x + y, v = x - y): the pictogram's ink spans a range in each, the diamond holds a half-range of
-    the room in both, so the scale is the room over the larger half-range and the centre the middle of both ranges.
-    The strokes are thickened (SIGN_GROW), then the edges made crisp again"""
-    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    look (rounded_base) with the sign's pictogram, enlarged with the edges made crisp again; whatever would cross the
+    diamond's inside (a half-diagonal of 55) is cut there"""
+    from PIL import Image, ImageChops, ImageDraw
     S = 4
-    for asset, (material, room) in SIGN_ICONS.items():
+    R = 55
+    for asset, (material, H, DX, DY) in SIGN_ICONS.items():
         im = rounded_base(S)
         W = im.size[0]
         c = W / 2
         sign = Image.open(os.path.join(ss.ROOT, "tools", "assets", asset + ".png")).convert("L")
-        bb = sign.point(lambda v: 255 if v >= 128 else 0).getbbox()
-        sign = sign.crop(bb)
-        ink = [(x, y) for y in range(sign.size[1]) for x in range(sign.size[0]) if sign.getpixel((x, y)) >= 128]
-        us = [x + y for x, y in ink]
-        vs = [x - y for x, y in ink]
-        half = max(max(us) - min(us), max(vs) - min(vs)) / 2 + 1
-        k = min((room - SIGN_GROW) / half, SIGN_MAX / max(sign.size))   # 128-pixel units per sign pixel
-        u0, v0 = (max(us) + min(us)) / 2, (max(vs) + min(vs)) / 2
-        x0, y0 = (u0 + v0) / 2, (u0 - v0) / 2                                 # the sign's own centre, sign pixels
-        w, h = round(sign.size[0] * k * S), round(sign.size[1] * k * S)
-        g = round(SIGN_GROW * S)
-        big = Image.new("L", (w + 4 * g, h + 4 * g), 0)                         # room for the strokes to grow
-        big.paste(sign.resize((w, h), Image.LANCZOS), (2 * g, 2 * g))
-        big = big.filter(ImageFilter.MaxFilter(2 * g + 1)).filter(ImageFilter.GaussianBlur(g / 2))
-        big = big.point(lambda v: max(0, min(255, (v - 128) * 2 + 128)))       # crisp again
+        w, h = round(sign.size[0] * H / sign.size[1] * S), round(H * S)
+        big = sign.resize((w, h), Image.LANCZOS).point(lambda v: max(0, min(255, (v - 128) * 2 + 128)))
         mask = Image.new("L", (W, W), 0)
-        mask.paste(big, (round(c - (x0 + 0.5) * k * S) - 2 * g, round(c - (y0 + 0.5) * k * S) - 2 * g))
+        mask.paste(big, (round(c + DX * S - w / 2), round(c + DY * S - h / 2)))
         room = Image.new("L", (W, W), 0)
-        R = 55
         ImageDraw.Draw(room).polygon([(c, c - R * S), (c + R * S, c), (c, c + R * S), (c - R * S, c)], fill=255)
         im.paste(Image.new("RGBA", (W, W), (14, 14, 16, 255)), (0, 0), ImageChops.multiply(mask, room))
         ss.material(material, im.resize((128, 128), Image.LANCZOS), True)
 
 
-def game_part(name, box, keep):
-    """a piece of one of the game's command icons (assets/<name>.png, 128 pixels): the pixels of box (128-pixel units)
-    not reachable from its edges over background, where keep(grey) says what is the piece's own (its ink)"""
-    from PIL import Image, ImageDraw
-    src = Image.open(os.path.join(ss.ROOT, "tools", "assets", name + ".png")).convert("RGBA").crop(box)
-    m = src.convert("L").point(lambda v: 255 if keep(v) else 0)
-    w, h = m.size
-    for p in [(x, y) for x in range(w) for y in (0, h - 1)] + [(x, y) for y in range(h) for x in (0, w - 1)]:
-        if m.getpixel(p) == 0:
-            ImageDraw.floodfill(m, p, 128)
-    src.putalpha(m.point(lambda v: 0 if v == 128 else 255))
-    return src
+# Drawn pictograms (generated in the game's command-icon style, then their black ink kept as a 512-pixel mask in
+# assets/<name>_art.png, the drawing's diamond edge at a half-diagonal of 256): -> material
+ART_ICONS = {
+    "floor_put_art": "cmd_floor_put",       # a floor button while the bot carries a cube: the cube goes down onto it
+    "floor_stand_art": "cmd_floor_stand",   # a floor button with empty hands: the figure stands on it
+    "catapult_ride_art": "cmd_catapult",    # ride the faith plate (catapult_ride): flung off the tilted plate
+}
 
 
-def game_cube():
-    """box_pickup's cube: inside its white outline (35..70 x 62..95, corners rounded 4), the outline drawn again over
-    the left side where the carrying hand covers it"""
-    from PIL import Image, ImageDraw
-    S = 4
-    src = Image.open(os.path.join(ss.ROOT, "tools", "assets", "box_pickup.png")).convert("RGBA")
-    src = src.crop((34, 61, 72, 97)).resize((38 * S, 36 * S), Image.LANCZOS)
-    box = [S, S, 37 * S - 1, 35 * S - 1]
-    m = Image.new("L", src.size, 0)
-    ImageDraw.Draw(m).rounded_rectangle(box, radius=4 * S, fill=255)
-    src.putalpha(m)
-    ImageDraw.Draw(src).rounded_rectangle(box, radius=4 * S, outline=(255, 255, 255, 255), width=round(1.6 * S))
-    return src.resize((38, 36), Image.LANCZOS)
-
-
-def button_icons():
-    """the floor button's two icons, put together from the game's own command icons so they read as the same set:
-    button_press's button (its arrow left out) with box_pickup's cube over it (the bot carries a cube: put it on) or
-    move_here's figure standing on it (empty hands: stand on it)"""
+def art_icons():
+    """the drawn pictograms' ink on rounded_base, so the diamond, its edge and its grey are the set's own: the mask is
+    scaled so the drawing's diamond edge lands on rounded_base's (a half-diagonal of 62)"""
     from PIL import Image
     S = 4
-    dark = lambda v: v < 90
-    button = game_part("button_press", (22, 47, 107, 96), dark)
-    figure = game_part("move_here", (44, 14, 81, 80), dark)   # down to its feet, above the target rings
-    cube = game_cube()
-
-    def place(im, p, cx, cy, k):   # p's centre at (cx, cy), scaled k; 128-pixel units
-        w, h = round(p.width * k * S), round(p.height * k * S)
-        im.alpha_composite(p.resize((w, h), Image.LANCZOS), (round(cx * S - w / 2), round(cy * S - h / 2)))
-
-    for material, parts in (("cmd_floor_put", ((button, 64, 80, 0.86), (cube, 64, 40, 1.05))),
-                            ("cmd_floor_stand", ((button, 64, 84, 0.8), (figure, 64, 45, 0.86)))):
+    for asset, material in ART_ICONS.items():
         im = rounded_base(S)
-        for p in parts:
-            place(im, *p)
+        W = im.size[0]
+        art = Image.open(os.path.join(ss.ROOT, "tools", "assets", asset + ".png")).convert("L")
+        w = round(art.size[0] * (62 * S) / (art.size[0] / 2))
+        mask = Image.new("L", (W, W), 0)
+        mask.paste(art.resize((w, w), Image.LANCZOS), (round((W - w) / 2),) * 2)
+        im.paste(Image.new("RGBA", (W, W), (14, 14, 16, 255)), (0, 0), mask)
         ss.material(material, im.resize((128, 128), Image.LANCZOS), True)
 
 
@@ -327,7 +279,7 @@ def main():
     portal_icon(1)
     portal_icon(2)
     sign_icons()
-    button_icons()
+    art_icons()
     out = []
     # the element itself: the bottom strip of the screen, no background (the boxes paint their own)
     out.append('\t"ChallengeStats"\n\t{\n\t\t"fieldName"\t\t"ChallengeStats"\n\t\t"xpos"\t\t"0"\n\t\t"ypos"\t\t"r%d"\n'
