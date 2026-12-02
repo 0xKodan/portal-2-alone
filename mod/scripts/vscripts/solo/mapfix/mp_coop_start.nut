@@ -99,7 +99,12 @@
 	if (tank == null) return false   // gun already taken: normal handling
 	EntFireByHandle(tank, "Activate", "", 0, null, null)
 	EntFireByHandle(tank, "SetTargetPosition", format("%.1f %.1f %.1f", sig.pos.x, sig.pos.y, sig.pos.z), 0, null, null)
-	EntFire("branch_portalgun_" + color, "ToggleTest", "", 0.6)
+	// branch_portalgun_<colour> (logic_branch): true -> FirePortal1, false -> FirePortal2 (with the matching sprite
+	// colour and muzzle flash). A portal-place ping sets the value to the pinged portal (portal_place_wall = 1,
+	// portal_place_floor = 2, as in SoloSigSlot); a normal ping has no portal of its own, so it keeps alternating.
+	if (sig.cmd == "portal_place_wall") EntFire("branch_portalgun_" + color, "SetValueTest", "1", 0.6)
+	else if (sig.cmd == "portal_place_floor") EntFire("branch_portalgun_" + color, "SetValueTest", "0", 0.6)
+	else EntFire("branch_portalgun_" + color, "ToggleTest", "", 0.6)
 	SoloLog("gun room: " + sig.cmd + " -> " + color + " gun at " + SoloVecStr(sig.pos))
 	return true
 }
