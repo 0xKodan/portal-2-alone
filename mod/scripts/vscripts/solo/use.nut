@@ -193,7 +193,9 @@
 		::SoloReplanBudget = 1
 		SoloBot.ledgeTries <- 0
 		SoloUse.chase = { cube = cube, until = Time() + SOLO_CHASE_SECS, tryT = 0.0, planT = 0.0, goal = null,
-			searching = false, searchT = 0.0, fails = 0, failPos = null }
+			searching = false, searchT = 0.0, fails = 0, failPos = null,
+			name = cube.GetName(), cls = cube.GetClassname(), respawns = 0,
+			lastC = cube.GetCenter(), lastT = Time(), vel = Vector(0, 0, 0), catching = false }
 	}
 	if (SoloUse.held != null) SoloBotDrop(function(ok) : (go) { go() }, null)
 	else go()
@@ -212,15 +214,21 @@
 
 // Floor point where a cube is going to be: under it if it rests or rolls, where its fall comes down if it flies
 // (the floor under the landing point, gravity 600). Null when that floor is a hazard or there is none.
-::SoloChaseLanding <- function(cube) {
-	local o = cube.GetCenter(), v = cube.GetVelocity()
+// v: the cube's velocity as measured by the chase (SoloChaseVel) - a physics prop's GetVelocity() is always 0.
+// A rolling cube / ball is led by about the time the bot needs to get there.
+::SoloChaseLanding <- function(cube, v) {
+	local o = cube.GetCenter()
 	local f0 = SoloFindFloor(o.x, o.y, o.z, o.z - 2000)
 	local fz = f0 != null ? f0.z : o.z - 64
 	local h = o.z - fz - 16, tl = 0.0
 	if (h > 8.0 || v.z > 40.0) {
 		local disc = v.z * v.z + 2.0 * SOLO_GRAVITY * (h > 0 ? h : 0)
 		tl = (v.z + sqrt(disc)) / SOLO_GRAVITY
-	} else tl = 0.25   // rolling / sliding: a little ahead
+	} else {   // rolling / sliding: ahead by the bot's walk time to it
+		tl = SoloFlat(o - Solo.bot.GetOrigin()).Length() / 220.0
+		if (tl < 0.25) tl = 0.25
+		if (tl > 1.2) tl = 1.2
+	}
 	if (tl > 2.0) tl = 2.0
 	local p = o + Vector(v.x, v.y, 0) * tl
 	local f = SoloFindFloor(p.x, p.y, o.z + 8, fz - 256)
@@ -229,11 +237,69 @@
 	return f
 }
 
+// The cube's velocity from its own movement (smoothed): VScript's GetVelocity() on a physics prop is always 0, so every
+// cube looked "at rest" - the chase never led a rolling ball and aimed where it had been.
+::SoloChaseVel <- function(c, cube, t) {
+	local cc = cube.GetCenter(), dt = t - c.lastT
+	if (dt < 0.03) return
+	local vi = (cc - c.lastC) * (1.0 / dt)
+	if (vi.Length() > 3000.0) vi = Vector(0, 0, 0)   // teleported (through a portal, set down): start over
+	c.vel = c.vel * 0.4 + vi * 0.6
+	c.lastC = cc
+	c.lastT = t
+}
+
+// A dropper's cube that fizzles (or is dissolved by the next drop / a catch-fail trigger) comes back as a NEW entity
+// of the same name - the chase follows that one instead of ending with "cube gone" (mp_coop_start's catch room: the
+// cube fell past, dissolved in the pit and the next one waited in the dropper while the bot stood idle).
+::SOLO_CHASE_RESPAWNS <- 6
+::SoloChaseReplacement <- function(c) {
+	if (c.name == "" || c.respawns >= SOLO_CHASE_RESPAWNS) return null
+	local e = null, best = null
+	while ((e = Entities.FindByName(e, c.name)) != null)
+		if (e.IsValid() && e.GetClassname() == c.cls && SoloCubeHeldBy(Solo.human) != e) { best = e; break }
+	return best
+}
+
+// Floor spot beside the column a cube is falling (or about to fall) down, at the bot's level: stand there and grab it
+// as it passes instead of running to where it lands (a pit, a dissolve trigger). Null when there is none.
+::SoloChaseCatchSpot <- function(cc) {
+	local from = SoloBotFloor(), o = Solo.bot.GetOrigin(), best = null, bestD = 999999.0
+	foreach (dist in [44.0, 60.0, 76.0, 92.0]) {
+		for (local i = 0; i < 16; i++) {
+			local a = i * 3.14159265 / 8.0, p = Vector(cc.x + cos(a) * dist, cc.y + sin(a) * dist, from.z)
+			local f = SoloFindFloor(p.x, p.y, from.z + 48, from.z - 48)
+			if (f == null || SoloInHazard(f)) continue
+			if (cc.z < f.z + 24) continue   // the cube is already below this floor
+			if (SoloInEntSolid(f + Vector(0, 0, SOLO_KNEE), SOLO_HALF)) continue
+			// a clear line from the chest and the eyes to the column (glass, railings in between)
+			if (SoloTrace(f + Vector(0, 0, 40), Vector(cc.x, cc.y, f.z + 40), SoloIgnore()).hit) continue
+			if (SoloTrace(f + Vector(0, 0, 64), Vector(cc.x, cc.y, f.z + 64), SoloIgnore()).hit) continue
+			local d = (f - o).Length()
+			if (d < bestD) { bestD = d; best = f }
+		}
+		if (best != null) return best
+	}
+	return null
+}
+
 ::SoloUseChaseTick <- function(t) {
 	local c = SoloUse.chase
 	if (c == null || !Solo.ready) return
+	if (!("vel" in c)) { SoloChaseEnd(null, "old chase (script reload)"); return }
 	local cube = c.cube
-	if (cube == null || !cube.IsValid()) { SoloChaseEnd(null, "cube gone"); return }
+	if (cube == null || !cube.IsValid()) {
+		local nc = SoloChaseReplacement(c)
+		if (nc == null) { SoloChaseEnd("큐브가 사라짐", "cube gone"); return }
+		c.respawns++
+		c.cube = nc; cube = nc
+		c.lastC = nc.GetCenter(); c.lastT = t; c.vel = Vector(0, 0, 0)
+		c.until = t + SOLO_CHASE_SECS
+		c.fails = 0; c.failPos = null; c.planT = 0.0
+		SoloLog("chase: cube replaced by " + nc + " at " + SoloVecStr(nc.GetCenter()) + " - following it")
+		SoloHud("봇: 새 큐브를 기다림", 1.0)
+	}
+	SoloChaseVel(c, cube, t)
 	if (SoloHolding(cube)) {
 		SoloUse.held = cube
 		SoloChaseEnd("봇: 큐브 집음", "bot holds " + cube)
@@ -251,7 +317,7 @@
 		if (!tr.hit || (tr.pos - cc).Length() < 32) {
 			c.tryT = t + 0.6
 			EntFireByHandle(cube, "Use", "", 0, Solo.bot, Solo.bot)
-			SoloLog(format("chase: Use at %.0fu, cube v %s", d, SoloVecStr(cube.GetVelocity())))
+			SoloLog(format("chase: Use at %.0fu, cube v %s", d, SoloVecStr(c.vel)))
 			return
 		}
 	}
@@ -261,15 +327,30 @@
 	if (SoloPath.search != null || c.searching) return
 	if (!SoloSettled() || ::SoloBotFlung != 0.0) return
 	if (t < c.planT) return
-	local land = SoloChaseLanding(cube)
+	// Falling, or hanging still above a floor it does not rest on (held in a dropper, on a prop): wait beside its
+	// column at the bot's level and grab it as it passes. Without such a spot a hanging cube is waited for (where it
+	// would land may be a pit), a falling one chased to its landing.
+	local v = c.vel, land = null
+	local f0 = SoloFindFloor(cc.x, cc.y, cc.z, cc.z - 2000)
+	local falling = v.z < -120.0
+	local hanging = !falling && v.Length() < 40.0 && (f0 == null || cc.z - f0.z > 44.0)
+	local was = c.catching
+	c.catching = false
+	if (falling || hanging) {
+		land = SoloChaseCatchSpot(cc)
+		if (land != null) c.catching = true
+		else if (hanging) { c.planT = t + 0.3; return }
+	}
+	if (c.catching && !was) SoloLog("chase: catch beside its column at " + SoloVecStr(land) + (falling ? " (falling)" : " (hanging)"))
+	if (land == null) land = SoloChaseLanding(cube, v)
 	if (land == null) { c.planT = t + 0.3; return }   // over a pit / hazard right now: wait for it to come back
 	local o = Solo.bot.GetOrigin()
-	local moving = cube.GetVelocity().Length() > 60.0
-	// right under it already: stand still and let it come
+	local moving = v.Length() > 60.0
+	// right under it already (or at the catch spot): stand still and let it come
 	if (SoloFlat(land - o).Length() < 24.0) {
 		if (SoloBot.move != null && SoloBot.move.goal == c.goal) { SoloBot.move = null; SoloBotBrake() }
 		c.planT = t + 0.1
-		if (!moving && d >= SOLO_CHASE_REACH) {   // resting out of reach right above the bot (on a ledge)
+		if (!c.catching && !moving && d >= SOLO_CHASE_REACH) {   // resting out of reach right above the bot (on a ledge)
 			c.fails++
 			if (c.fails > 20) SoloChaseEnd("큐브가 너무 멀리 있음", "rests out of reach above")
 		}
