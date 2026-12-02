@@ -61,13 +61,25 @@
 	SoloGunOwner[gun] <- o
 	if (o in SoloGunGroup) delete SoloGunGroup[o]
 	SoloServerCmd((o == Solo.human ? "cmd1" : "cmd2") + " change_portalgun_linkage_id " + SoloLinkageOf(o))
-	SoloLog("gun " + gun + " now held by " + o + ": linkage set to its colour, group " + SoloLinkageOf(o))
+	SoloLog("gun " + gun + " now held by " + o + ": linkage set to its colour, group " + SoloLinkageOf(o) + ", gun team " + gun.GetTeam() + " owner team " + o.GetTeam())
+}
+// A shot stamps the portal with the GUN's team (the outline's colour), and changing a gun's team re-stamps the portals
+// it made. A gun keeps whatever team it had when picked up - the calibration pedestal guns are lent the other team for
+// their room shots - so a held gun is kept on its holder's team.
+::SoloGunTeamCheck <- function(gun, o) {
+	if (gun.GetTeam() == o.GetTeam()) return
+	SoloLog("gun " + gun + " team " + gun.GetTeam() + " -> " + o.GetTeam() + " (holder " + o + ")")
+	gun.SetTeam(o.GetTeam())
 }
 
 ::SoloPortalsScan <- function() {
 	local e = null
 	while ((e = Entities.FindByClassname(e, "weapon_portalgun")) != null) {
-		if (Solo.human != null && Solo.bot != null) SoloGunOwnerCheck(e)
+		if (Solo.human != null && Solo.bot != null) {
+			SoloGunOwnerCheck(e)
+			local o = SoloOwnerOfGun(e)
+			if (o == Solo.human || o == Solo.bot) SoloGunTeamCheck(e, o)
+		}
 		if (e in SoloPortal.hooked) continue
 		SoloPortal.hooked[e] <- true
 		EntFireByHandle(e, "AddOutput", "OnFiredPortal1 !self:RunScriptCode:SoloOnGunFired0(self):0:-1", 0, null, null)
@@ -213,7 +225,13 @@
 }
 
 ::SoloPortalsTick <- function(t) {
-	if (t - SoloPortal.lastScan > 0.1) { SoloPortal.lastScan = t; SoloPortalsScan() }
+	if (t - SoloPortal.lastScan > 0.1) {
+		SoloPortal.lastScan = t; SoloPortalsScan()
+		// the team checked once at placement could still change afterwards (a bot portal outlined in the other colour,
+		// calibration): keep every open portal on its owner's team
+		if (Solo.human != null && Solo.bot != null)
+			foreach (p, k in SoloPortal.info) if (k.open && p.IsValid()) SoloEnsureTeam(p)
+	}
 	foreach (portal, key in SoloPortal.last) {
 		if (!portal.IsValid()) continue
 		local k = SoloPortalKey(portal)
