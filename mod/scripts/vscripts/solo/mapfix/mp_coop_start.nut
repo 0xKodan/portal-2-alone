@@ -215,9 +215,12 @@
 // Two-button rooms: in room 1 (y -2300..-1500) Atlas stands on the button in the glass cell (it opens P-body's door,
 // orange_door_2), in room 2 (y -1500..-900) P-body stands on its button (it opens Atlas's door, blue_door_2).
 // The human sees "ping the bot onto the button" when the bot has to stand (nothing when it is their own turn).
+// yMin..yMax: where the walker waits for its door (both doors are at y about -1500: orange_door_2 for room 1,
+// blue_door_2 at x -9880 for room 2). In room 2 Atlas still waits in room 1 while P-body (already through its door,
+// sMin) stands on the button - the hint goes once Atlas walks through.
 ::SOLO_CALIB_STAND <- [
-	{ btn = Vector(-10136, -2008, 144), stander = "blue", walker = "orange", yMin = -2350, yMax = -1500 },
-	{ btn = Vector(-10136, -1144, 144), stander = "orange", walker = "blue", yMin = -1500, yMax = -900 }
+	{ btn = Vector(-10136, -2008, 144), stander = "blue", walker = "orange", yMin = -2350, yMax = -1500, sMin = -99999 },
+	{ btn = Vector(-10136, -1144, 144), stander = "orange", walker = "blue", yMin = -2350, yMax = -1500, sMin = -1500 }
 ]
 // Cube room (y 40..900, one lane each, split at x -10008): the pedestal button drops the lane's cube, which goes on the
 // lane's cube button. Hints walk the human through the bot's lane: press -> pick up the cube -> put it on the button.
@@ -235,7 +238,7 @@
 	// two-button rooms: the walker is still in the room and the stand ping has not been used yet
 	foreach (r in SOLO_CALIB_STAND) {
 		local w = of(r.walker).GetOrigin()
-		if (w.y < r.yMin || w.y > r.yMax || h.y < -2350 || h.y > -900) continue
+		if (w.y < r.yMin || w.y > r.yMax || h.y < -2350 || h.y > -900 || of(r.stander).GetOrigin().y < r.sMin) continue
 		// (not "somebody is on the button": the bot can step on it by a walk ping - only the stand ping ends the hint)
 		return me == r.stander || SoloCalib.stood ? "" : "stand_ping"
 	}
