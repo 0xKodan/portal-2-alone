@@ -110,11 +110,18 @@
 	local now = Time(), shooter = SoloOwnerOfGun(gun)
 	if (shooter == null) return
 	local group = SoloLinkageOf(shooter)
+	// the event can come before this tick's poll has seen the move: look first, or the shooter's own portal looks
+	// unmoved and the other player's portal placed just before is taken for it (calibration: the bot's portal 2 landed,
+	// the human's portal 2 shot came in the same moment and "taught" that the human's gun moves Atlas's pair - Atlas's
+	// portals were then the human's: outlined in P-body's colours and fizzled with the human)
+	SoloPortalsPoll()
 	// the known portal of this slot moved just now?
 	local known = SoloPortalOf(shooter, idx)
 	if (known != null && now - SoloPortal.info[known].placedAt < 0.6) { SoloPortal.info[known].firer = shooter; return }
 	foreach (portal, k in SoloPortal.info) {
 		if (k.idx != idx || k.group == group || now - k.placedAt >= 0.6) continue
+		// placed by a shot of the other player's that we fired ourselves: not this shooter's
+		if ("shotBy" in k && k.shotBy != shooter && now - k.shotAt < 0.6) continue
 		SoloGunGroupLearn(shooter, k.group); k.firer = shooter; return
 	}
 	for (local i = SoloPortal.unmatched.len() - 1; i >= 0; i--) {
@@ -145,7 +152,7 @@
 			local p = SoloPortal.pending[i]
 			if (p.idx != k.idx || now - p.t > 1.0) continue
 			if (p.group != k.group) SoloGunGroupLearn(p.player, k.group)
-			k.firer = p.player; SoloPortal.pending.remove(i)
+			k.firer = p.player; k.shotBy <- p.player; k.shotAt <- now; SoloPortal.pending.remove(i)
 		}
 		SoloLog("portal " + portal + " = group " + k.group + " #" + k.idx + " at " + SoloVecStr(portal.GetOrigin()))
 		SoloEnsureFirer(portal)
@@ -158,7 +165,7 @@
 	}
 	if (best != null) {
 		SoloPortal.pending.remove(bi)
-		SoloPortal.info[portal] <- { group = best.group, idx = best.idx, open = true, placedAt = now, firer = best.player }
+		SoloPortal.info[portal] <- { group = best.group, idx = best.idx, open = true, placedAt = now, firer = best.player, shotBy = best.player, shotAt = now }
 		SoloLog("portal " + portal + " = group " + best.group + " #" + best.idx + " (our shot) at " + SoloVecStr(portal.GetOrigin()))
 		SoloEnsureTeam(portal)
 		return
@@ -224,14 +231,8 @@
 	return out
 }
 
-::SoloPortalsTick <- function(t) {
-	if (t - SoloPortal.lastScan > 0.1) {
-		SoloPortal.lastScan = t; SoloPortalsScan()
-		// the team checked once at placement could still change afterwards (a bot portal outlined in the other colour,
-		// calibration): keep every open portal on its owner's team
-		if (Solo.human != null && Solo.bot != null)
-			foreach (p, k in SoloPortal.info) if (k.open && p.IsValid()) SoloEnsureTeam(p)
-	}
+// portal entities that moved since the last look -> placed
+::SoloPortalsPoll <- function() {
 	foreach (portal, key in SoloPortal.last) {
 		if (!portal.IsValid()) continue
 		local k = SoloPortalKey(portal)
@@ -240,6 +241,16 @@
 			if (portal.GetOrigin().Length() > 1) SoloOnPortalPlaced(portal)
 		}
 	}
+}
+::SoloPortalsTick <- function(t) {
+	if (t - SoloPortal.lastScan > 0.1) {
+		SoloPortal.lastScan = t; SoloPortalsScan()
+		// the team checked once at placement could still change afterwards (a bot portal outlined in the other colour,
+		// calibration): keep every open portal on its owner's team
+		if (Solo.human != null && Solo.bot != null)
+			foreach (p, k in SoloPortal.info) if (k.open && p.IsValid()) SoloEnsureTeam(p)
+	}
+	SoloPortalsPoll()
 	for (local i = SoloPortal.pending.len() - 1; i >= 0; i--)
 		if (t - SoloPortal.pending[i].t > 2.0) SoloPortal.pending.remove(i)
 	for (local i = SoloPortal.shots.len() - 1; i >= 0; i--)
