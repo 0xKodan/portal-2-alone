@@ -22,7 +22,29 @@
 ::SoloCalibNeed <- function(n) {
 	SoloCalib.need = n
 	SoloLog("calibration: ping turn " + n)
-	if (n == 0) ::SoloSwapBlock = null
+	if (n == 0) {
+		::SoloSwapBlock = null
+		SoloCalib.panel = 0
+		SoloCalib.wrongIn = 0
+		SoloCalibNativeHint("")
+	}
+}
+
+// The panel turns' own hints: each cell's trigger_once (trigger_<colour>_ping_hint_<n>) shows its toucher the map's
+// hint once - the pinging colour gets ping_instructor_hint_A_<n> ("ping" with the key), the other one B_<n> ("wait").
+// A human who starts as the waiting colour gets "wait" (and the mod's swap hint) while the bot's touch spent the ping
+// hint; after the swap the human gets the map's ping hint here instead (the map ends both with a global EndHint).
+::SoloCalib.panel <- 0     // the panel turn running (1 blue, 2 orange; the ping practice room's turn is not one)
+::SoloCalib.wrongIn <- 0   // the panel turn in which the human has stood as the waiting colour
+::SoloCalib.native <- ""   // the map's hint the mod put up for the human
+::SoloCalibNativeHint <- function(name) {
+	if (SoloCalib.native == name) return
+	local e = SoloCalib.native != "" ? Entities.FindByName(null, SoloCalib.native) : null
+	if (e != null) EntFireByHandle(e, "EndHint", "", 0, Solo.human, Solo.human)
+	SoloCalib.native = name
+	e = name != "" ? Entities.FindByName(null, name) : null
+	if (e != null) EntFireByHandle(e, "ShowHint", "", 0, Solo.human, Solo.human)
+	if (name != "") SoloLog("calibration: map hint " + name + " for the human")
 }
 
 ::SoloCalibHook <- function() {
@@ -33,7 +55,7 @@
 			if (!(pair[0] in sc)) continue
 			local orig = sc[pair[0]], n = pair[1]
 			// SelectChoicesXStart() take no argument, SelectChoiceX(nChoice) one
-			if (n != 0) sc[pair[0]] <- function() : (orig, n, sc) { orig.call(sc); SoloCalibNeed(n) }
+			if (n != 0) sc[pair[0]] <- function() : (orig, n, sc) { orig.call(sc); SoloCalibNeed(n); SoloCalib.panel = n }
 			else sc[pair[0]] <- function(c) : (orig, n, sc) { orig.call(sc, c); SoloCalibNeed(n) }
 		}
 	}
@@ -230,7 +252,19 @@
 		return
 	}
 	local want = n == 2 ? "orange" : "blue", me = SoloPlayerColor(Solo.human)
-	if (want != me) { ::SoloSwapBlock = null; SoloCalibShow("swap"); return }
+	local panel = SoloCalib.panel == n
+	if (want != me) {
+		::SoloSwapBlock = null
+		if (panel) { SoloCalib.wrongIn = n; SoloCalibNativeHint("") }
+		SoloCalibShow("swap")
+		return
+	}
 	SoloCalibShow("")
+	if (panel && SoloCalib.wrongIn == n && SoloCalib.native == "") {
+		// swapped in: the "wait" hint the human got as the other colour goes, the ping hint comes
+		local w = Entities.FindByName(null, "ping_instructor_hint_B_" + n)
+		if (w != null) EntFireByHandle(w, "EndHint", "", 0, Solo.human, Solo.human)
+		SoloCalibNativeHint("ping_instructor_hint_A_" + n)
+	}
 }
 Solo.tickFns.append(SoloCalibTick)
