@@ -169,25 +169,37 @@
 // FirePortal body at 0x10401f60): the FIRST player, by entity index, whose team is the GUN's team - the gun's linkage
 // becomes that player's entity index. Unswapped that is right (Atlas = entity 1 = set 1), but with the human swapped to
 // P-body the blue gun found the bot (entity 2, now blue) and fired set 2 - P-body's portals (F8 report 2026-12-02).
-// So for the shot the gun takes the team of the player whose entity index is the owner's set, then gets its own back;
-// the portal it stamps with that team and the firer it gets are set back to the owner once it lands.
+// So for the shot the player whose entity index is the owner's set takes the GUN's team (and the other player the other
+// team) - the gun keeps its own. Lending the gun the player's team instead picked the right set too, but the portal
+// opened with the lent team, and its flames keep the team it opened with: P-body's red portal burned purple (Atlas's
+// portal 2), mended team or not (tests/calib_gun_fx: flipping the players instead opens it red). The shot is serviced in
+// the same frame (the branch and the gun's FirePortal are 0-delay I/O), so the teams go back on the next script tick;
+// meanwhile nothing mends portal or gun teams from the players' (SoloTeamsFlipped, portals.nut).
 ::SoloCalibGunFire <- function(color, first, owner) {
 	local gun = Entities.FindByName(null, "portalgun_" + color)
 	if (gun == null || owner == null || !owner.IsValid()) return
 	local idx = first ? 0 : 1, want = SoloLinkageOf(owner), lend = null
 	foreach (p in [Solo.human, Solo.bot]) if (SoloEntIndex(p) == want) lend = p
 	local team = gun.GetTeam()
-	if (lend != null && lend.GetTeam() != team) {
-		gun.SetTeam(lend.GetTeam())
-		SoloLater(0.3, function() : (gun, team) { if (gun.IsValid() && gun.GetOwner() == null) gun.SetTeam(team) })
+	SoloPortalExpect(owner, idx)   // (before the flip: the set is read from the owner's team)
+	if (lend != null && lend.GetTeam() != team && !::SoloTeamsFlipped) {
+		local h = Solo.human, b = Solo.bot, th = h.GetTeam(), tb = b.GetTeam()
+		local other = lend == h ? b : h
+		::SoloTeamsFlipped = true
+		lend.SetTeam(team); other.SetTeam(team == 2 ? 3 : 2)
+		SoloLater(0.01, function() : (h, b, th, tb) {
+			if (h.IsValid()) h.SetTeam(th)
+			if (b.IsValid()) b.SetTeam(tb)
+			::SoloTeamsFlipped = false
+			foreach (p, k in SoloPortal.info) if (k.open && p.IsValid()) SoloEnsureTeam(p)
+		})
 	}
-	SoloPortalExpect(owner, idx)
 	EntFire("branch_portalgun_" + color, "SetValueTest", first ? "1" : "0", 0)
 	SoloLater(0.5, function() : (owner, idx) {
 		local p = SoloPortalOf(owner, idx)
 		if (p != null) SoloEnsureFirer(p)
 	})
-	SoloLog("gun room: " + color + " gun fires portal " + (idx + 1) + " of set " + want + " (team for the shot " + (lend != null ? lend.GetTeam() : team) + ")")
+	SoloLog("gun room: " + color + " gun fires portal " + (idx + 1) + " of set " + want + " (players flipped for the shot: " + ::SoloTeamsFlipped + ")")
 }
 
 // (SoloHint / SoloHintEnd: hud.nut)
