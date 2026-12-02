@@ -101,12 +101,43 @@
 	EntFireByHandle(tank, "SetTargetPosition", format("%.1f %.1f %.1f", sig.pos.x, sig.pos.y, sig.pos.z), 0, null, null)
 	// branch_portalgun_<colour> (logic_branch): true -> FirePortal1, false -> FirePortal2 (with the matching sprite
 	// colour and muzzle flash). A portal-place ping sets the value to the pinged portal (portal_place_wall = 1,
-	// portal_place_floor = 2, as in SoloSigSlot); a normal ping has no portal of its own, so it keeps alternating.
-	if (sig.cmd == "portal_place_wall") EntFire("branch_portalgun_" + color, "SetValueTest", "1", 0.6)
-	else if (sig.cmd == "portal_place_floor") EntFire("branch_portalgun_" + color, "SetValueTest", "0", 0.6)
-	else EntFire("branch_portalgun_" + color, "ToggleTest", "", 0.6)
+	// portal_place_floor = 2, as in SoloSigSlot); a normal ping has no portal of its own, so it keeps alternating
+	// (kept here rather than with ToggleTest, so the slot of every shot is known).
+	local first = false
+	if (sig.cmd == "portal_place_wall") first = true
+	else if (sig.cmd == "portal_place_floor") first = false
+	else first = !(color in SoloCalib.flip && SoloCalib.flip[color])
+	SoloCalib.flip[color] <- first
+	local owner = color == mine ? Solo.human : Solo.bot
+	SoloLater(0.6, function() : (color, first, owner) { SoloCalibGunFire(color, first, owner) })
 	SoloLog("gun room: " + sig.cmd + " -> " + color + " gun at " + SoloVecStr(sig.pos))
 	return true
+}
+::SoloCalib.flip <- {}   // colour -> the last shot was portal 1
+
+// A pedestal gun has no owner, and FirePortal on an ownerless gun picks its portal set itself (server.dll, the
+// FirePortal body at 0x10401f60): the FIRST player, by entity index, whose team is the GUN's team - the gun's linkage
+// becomes that player's entity index. Unswapped that is right (Atlas = entity 1 = set 1), but with the human swapped to
+// P-body the blue gun found the bot (entity 2, now blue) and fired set 2 - P-body's portals (F8 report 2026-12-02).
+// So for the shot the gun takes the team of the player whose entity index is the owner's set, then gets its own back;
+// the portal it stamps with that team and the firer it gets are set back to the owner once it lands.
+::SoloCalibGunFire <- function(color, first, owner) {
+	local gun = Entities.FindByName(null, "portalgun_" + color)
+	if (gun == null || owner == null || !owner.IsValid()) return
+	local idx = first ? 0 : 1, want = SoloLinkageOf(owner), lend = null
+	foreach (p in [Solo.human, Solo.bot]) if (SoloEntIndex(p) == want) lend = p
+	local team = gun.GetTeam()
+	if (lend != null && lend.GetTeam() != team) {
+		gun.SetTeam(lend.GetTeam())
+		SoloLater(0.3, function() : (gun, team) { if (gun.IsValid() && gun.GetOwner() == null) gun.SetTeam(team) })
+	}
+	SoloPortalExpect(owner, idx)
+	EntFire("branch_portalgun_" + color, "SetValueTest", first ? "1" : "0", 0)
+	SoloLater(0.5, function() : (owner, idx) {
+		local p = SoloPortalOf(owner, idx)
+		if (p != null) SoloEnsureFirer(p)
+	})
+	SoloLog("gun room: " + color + " gun fires portal " + (idx + 1) + " of set " + want + " (team for the shot " + (lend != null ? lend.GetTeam() : team) + ")")
 }
 
 // (SoloHint / SoloHintEnd: hud.nut)
@@ -181,6 +212,8 @@
 	if (!SoloCalib.hooked) { SoloCalib.hooked = true; SoloCalibHook() }
 	if (!Solo.ready) return
 	if (SoloCalib.gunRoom) {
+		// a script reload keeps the hook as the old function (it is running state): put the current one back
+		if (::SoloRadialOverride != SoloCalibGunPing) ::SoloRadialOverride = SoloCalibGunPing
 		local botGun = SoloPlayerColor(Solo.human) == "blue" ? "orange" : "blue"
 		local botTaken = botGun in SoloCalib.taken
 		::SoloSwapBlock = botTaken ? "지금은 스왑할 수 없어요 - 핑으로 내 방의 포탈건을 쏘세요" : "지금은 스왑할 수 없어요 - 포탈 배치 핑으로 봇 방의 포탈건을 쏘세요"
