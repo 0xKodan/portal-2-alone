@@ -198,7 +198,8 @@ def sign_icons():
 # old place, is kept as partial ink by how far it goes from the drawing's own background toward black): -> material
 ART_ICONS = {
     "floor_put_art": "cmd_floor_put",       # a floor button while the bot carries a cube: the cube goes down onto it
-    "floor_stand_art": "cmd_floor_stand",   # a floor button with empty hands: the figure stands on it
+    "floor_stand_art": "cmd_floor_stand",   # a floor button with empty hands: the figure stands on it (floor_put's
+                                            # button with the game's move_here figure, 0.92 times, on its top)
     "catapult_ride_art": "cmd_catapult",    # ride the faith plate (catapult_ride): flung off the tilted plate
     "lever_pull_art": "cmd_lever",          # pull the lever (lever_pull): its stick swung over, the old place ghosted
     "funnel_ride_art": "cmd_funnel_ride",   # ride the excursion funnel: floating up through its rings (its chamber sign)
