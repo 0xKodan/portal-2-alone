@@ -201,6 +201,7 @@ ART_ICONS = {
     "floor_stand_art": "cmd_floor_stand",   # a floor button with empty hands: the figure stands on it
     "catapult_ride_art": "cmd_catapult",    # ride the faith plate (catapult_ride): flung off the tilted plate
     "lever_pull_art": "cmd_lever",          # pull the lever (lever_pull): its stick swung over, the old place ghosted
+    "funnel_ride_art": "cmd_funnel_ride",   # ride the excursion funnel: floating up through its rings (its chamber sign)
 }
 
 
