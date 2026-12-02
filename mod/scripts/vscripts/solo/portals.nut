@@ -64,10 +64,12 @@
 	SoloLog("gun " + gun + " now held by " + o + ": linkage set to its colour, group " + SoloLinkageOf(o) + ", gun team " + gun.GetTeam() + " owner team " + o.GetTeam())
 }
 // A shot stamps the portal with the GUN's team (the outline's colour), and changing a gun's team re-stamps the portals
-// it made. A gun keeps whatever team it had when picked up - the calibration pedestal guns are lent the other team for
-// their room shots - so a held gun is kept on its holder's team.
+// it made. A gun keeps whatever team it had when picked up, so a held gun is kept on its holder's team.
+// SoloTeamsFlipped: the two players' teams are swapped for a moment (a calibration pedestal gun's shot, mp_coop_start):
+// owners read from the teams are wrong then, so neither guns nor portals are mended meanwhile.
+::SoloTeamsFlipped <- false
 ::SoloGunTeamCheck <- function(gun, o) {
-	if (gun.GetTeam() == o.GetTeam()) return
+	if (::SoloTeamsFlipped || gun.GetTeam() == o.GetTeam()) return
 	SoloLog("gun " + gun + " team " + gun.GetTeam() + " -> " + o.GetTeam() + " (holder " + o + ")")
 	gun.SetTeam(o.GetTeam())
 }
@@ -191,7 +193,7 @@
 // GUN's team (not the player's): stamped with the other character's colour, it showed reversed (mp_coop_tbeam_polarity3).
 // The swap now moves the guns' team too; this mends any portal that still came out with the wrong one.
 ::SoloEnsureTeam <- function(portal) {
-	if (!(portal in SoloPortal.info)) return
+	if (::SoloTeamsFlipped || !(portal in SoloPortal.info)) return
 	local owner = SoloPlayerOfGroup(SoloPortal.info[portal].group)
 	if (owner == null || !owner.IsValid() || portal.GetTeam() == owner.GetTeam()) return
 	SoloLog("portal " + portal + " team " + portal.GetTeam() + " -> " + owner.GetTeam())
@@ -199,7 +201,7 @@
 }
 ::SoloEnsureFirer <- function(portal) {
 	SoloEnsureTeam(portal)
-	if (::SoloSetFirerOK == false || !(portal in SoloPortal.info)) return
+	if (::SoloTeamsFlipped || ::SoloSetFirerOK == false || !(portal in SoloPortal.info)) return
 	local k = SoloPortal.info[portal], owner = SoloPlayerOfGroup(k.group)
 	if (owner == null || !owner.IsValid()) return
 	SoloServerCmd(format("cmd1 solo_setfirer %d %d 0", SoloEntIndex(portal), SoloEntIndex(owner)))
