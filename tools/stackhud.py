@@ -196,33 +196,52 @@ def portal_icon(n):
 
 
 # The test chambers' own signs (the board at a chamber's start: materials/vgui/screens/p2_lightboard_vgui, a 5 by 5
-# sheet of them), their ink as masks in assets/: the pictogram -> (material, height, centre x, centre y) in 128-pixel
-# icon units
+# sheet of them), their ink as masks in assets/: the pictogram -> (material, room). The room is the half-diagonal the
+# fit keeps the (thickened) ink in: 54 keeps all of it inside the diamond (its inside is 55); the faith plate and the
+# cube over its button have a wide flat base whose ends would hold the picture small, so theirs is 60 and the base's
+# tips are cut at the diamond's inside, as the game's own portal_place_floor cuts its portal
 SIGN_ICONS = {
-    "catapult_sign": ("cmd_catapult", 72, 6, -5),        # ride the faith plate (catapult_ride)
-    "floor_put_sign": ("cmd_floor_put", 56, 0, -2),      # a floor button while the bot carries a cube: put it on
-    "floor_stand_sign": ("cmd_floor_stand", 54, 0, 1),   # a floor button with empty hands: stand on it
-    "laser_cube_sign": ("cmd_laser_cube", 60, -2, -6),   # look while the bot carries a reflection cube: bend the laser
+    "catapult_sign": ("cmd_catapult", 60),        # ride the faith plate (catapult_ride)
+    "floor_put_sign": ("cmd_floor_put", 60),      # a floor button while the bot carries a cube: put it on
+    "floor_stand_sign": ("cmd_floor_stand", 54),  # a floor button with empty hands: stand on it
+    "laser_cube_sign": ("cmd_laser_cube", 54),    # look while the bot carries a reflection cube: bend the laser
 }
+SIGN_MAX = 78      # and its longer side at most this long: the game's own command icons' pictures span 70..89
+SIGN_GROW = 0.5    # the signs' thin strokes thickened by this much (128-pixel units) to weigh like the game's icons
 
 
 def sign_icons():
     """the ping menu's, the pings' and the stack box's icons made of the test chambers' signs: the game's command-icon
-    look (rounded_base) with the sign's pictogram, enlarged with the edges made crisp again; whatever would cross the
-    diamond's inside (a half-diagonal of 55) is cut there"""
-    from PIL import Image, ImageChops, ImageDraw
+    look (rounded_base) with the sign's pictogram as large as the diamond takes it. The fit is in the diamond's own
+    axes (u = x + y, v = x - y): the pictogram's ink spans a range in each, the diamond holds a half-range of
+    the room in both, so the scale is the room over the larger half-range and the centre the middle of both ranges.
+    The strokes are thickened (SIGN_GROW), then the edges made crisp again"""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
     S = 4
-    R = 55
-    for asset, (material, H, DX, DY) in SIGN_ICONS.items():
+    for asset, (material, room) in SIGN_ICONS.items():
         im = rounded_base(S)
         W = im.size[0]
         c = W / 2
         sign = Image.open(os.path.join(ss.ROOT, "tools", "assets", asset + ".png")).convert("L")
-        w, h = round(sign.size[0] * H / sign.size[1] * S), round(H * S)
-        big = sign.resize((w, h), Image.LANCZOS).point(lambda v: max(0, min(255, (v - 128) * 2 + 128)))
+        bb = sign.point(lambda v: 255 if v >= 128 else 0).getbbox()
+        sign = sign.crop(bb)
+        ink = [(x, y) for y in range(sign.size[1]) for x in range(sign.size[0]) if sign.getpixel((x, y)) >= 128]
+        us = [x + y for x, y in ink]
+        vs = [x - y for x, y in ink]
+        half = max(max(us) - min(us), max(vs) - min(vs)) / 2 + 1
+        k = min((room - SIGN_GROW) / half, SIGN_MAX / max(sign.size))   # 128-pixel units per sign pixel
+        u0, v0 = (max(us) + min(us)) / 2, (max(vs) + min(vs)) / 2
+        x0, y0 = (u0 + v0) / 2, (u0 - v0) / 2                                 # the sign's own centre, sign pixels
+        w, h = round(sign.size[0] * k * S), round(sign.size[1] * k * S)
+        g = round(SIGN_GROW * S)
+        big = Image.new("L", (w + 4 * g, h + 4 * g), 0)                         # room for the strokes to grow
+        big.paste(sign.resize((w, h), Image.LANCZOS), (2 * g, 2 * g))
+        big = big.filter(ImageFilter.MaxFilter(2 * g + 1)).filter(ImageFilter.GaussianBlur(g / 2))
+        big = big.point(lambda v: max(0, min(255, (v - 128) * 2 + 128)))       # crisp again
         mask = Image.new("L", (W, W), 0)
-        mask.paste(big, (round(c + DX * S - w / 2), round(c + DY * S - h / 2)))
+        mask.paste(big, (round(c - (x0 + 0.5) * k * S) - 2 * g, round(c - (y0 + 0.5) * k * S) - 2 * g))
         room = Image.new("L", (W, W), 0)
+        R = 55
         ImageDraw.Draw(room).polygon([(c, c - R * S), (c + R * S, c), (c, c + R * S), (c - R * S, c)], fill=255)
         im.paste(Image.new("RGBA", (W, W), (14, 14, 16, 255)), (0, 0), ImageChops.multiply(mask, room))
         ss.material(material, im.resize((128, 128), Image.LANCZOS), True)
