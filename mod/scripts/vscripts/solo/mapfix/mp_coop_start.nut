@@ -118,11 +118,13 @@
 	SoloCalib.walked = true
 	SoloLog("gun room: walk ping used - walk hint done")
 }
-// The two-button rooms' "stand on the button" hint ends for good once the human has used the stand ping (floor button
-// ping menu: button_press) once - not when the bot only stepped on the button, which a walk ping can do by accident.
+// The two-button rooms' "stand on the button" hint ends for good once the human has used the stand ping once - not
+// when the bot only stepped on the button, which a walk ping can do by accident. The stand ping comes as move_here with
+// the floor button as its entity (the same test radial.nut uses to send the bot to the button's centre).
 ::SoloCalib.stood <- false
 ::SoloCalibNoteStand <- function(sig) {
-	if (sig.cmd != "button_press" || SoloCalib.stood) return
+	if (SoloCalib.stood) return
+	if (sig.cmd != "button_press" && !(sig.cmd == "move_here" && SoloSigEntity(sig, SOLO_FLOOR_BUTTON_CLASSES, 48) != null)) return
 	SoloCalib.stood = true
 	SoloLog("calibration: stand ping used - stand hint done")
 }
