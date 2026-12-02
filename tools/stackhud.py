@@ -197,13 +197,12 @@ def portal_icon(n):
 
 # The test chambers' own signs (the board at a chamber's start: materials/vgui/screens/p2_lightboard_vgui, a 5 by 5
 # sheet of them), their ink as masks in assets/: the pictogram -> (material, room). The room is the half-diagonal the
-# fit keeps the (thickened) ink in: 54 keeps all of it inside the diamond (its inside is 55); the faith plate and the
-# cube over its button have a wide flat base whose ends would hold the picture small, so theirs is 60 and the base's
-# tips are cut at the diamond's inside, as the game's own portal_place_floor cuts its portal
+# fit keeps the (thickened) ink in: 54 keeps all of it inside the diamond (its inside is 55); the faith plate has a wide
+# flat base whose ends would hold the picture small, so its is 60 and the base's tips are cut at the diamond's inside,
+# as the game's own portal_place_floor cuts its portal. (The floor button's two are made of the game's icons:
+# button_icons())
 SIGN_ICONS = {
     "catapult_sign": ("cmd_catapult", 60),        # ride the faith plate (catapult_ride)
-    "floor_put_sign": ("cmd_floor_put", 60),      # a floor button while the bot carries a cube: put it on
-    "floor_stand_sign": ("cmd_floor_stand", 54),  # a floor button with empty hands: stand on it
     "laser_cube_sign": ("cmd_laser_cube", 54),    # look while the bot carries a reflection cube: bend the laser
 }
 SIGN_MAX = 78      # and its longer side at most this long: the game's own command icons' pictures span 70..89
@@ -247,6 +246,58 @@ def sign_icons():
         ss.material(material, im.resize((128, 128), Image.LANCZOS), True)
 
 
+def game_part(name, box, keep):
+    """a piece of one of the game's command icons (assets/<name>.png, 128 pixels): the pixels of box (128-pixel units)
+    not reachable from its edges over background, where keep(grey) says what is the piece's own (its ink)"""
+    from PIL import Image, ImageDraw
+    src = Image.open(os.path.join(ss.ROOT, "tools", "assets", name + ".png")).convert("RGBA").crop(box)
+    m = src.convert("L").point(lambda v: 255 if keep(v) else 0)
+    w, h = m.size
+    for p in [(x, y) for x in range(w) for y in (0, h - 1)] + [(x, y) for y in range(h) for x in (0, w - 1)]:
+        if m.getpixel(p) == 0:
+            ImageDraw.floodfill(m, p, 128)
+    src.putalpha(m.point(lambda v: 0 if v == 128 else 255))
+    return src
+
+
+def game_cube():
+    """box_pickup's cube: inside its white outline (35..70 x 62..95, corners rounded 4), the outline drawn again over
+    the left side where the carrying hand covers it"""
+    from PIL import Image, ImageDraw
+    S = 4
+    src = Image.open(os.path.join(ss.ROOT, "tools", "assets", "box_pickup.png")).convert("RGBA")
+    src = src.crop((34, 61, 72, 97)).resize((38 * S, 36 * S), Image.LANCZOS)
+    box = [S, S, 37 * S - 1, 35 * S - 1]
+    m = Image.new("L", src.size, 0)
+    ImageDraw.Draw(m).rounded_rectangle(box, radius=4 * S, fill=255)
+    src.putalpha(m)
+    ImageDraw.Draw(src).rounded_rectangle(box, radius=4 * S, outline=(255, 255, 255, 255), width=round(1.6 * S))
+    return src.resize((38, 36), Image.LANCZOS)
+
+
+def button_icons():
+    """the floor button's two icons, put together from the game's own command icons so they read as the same set:
+    button_press's button (its arrow left out) with box_pickup's cube over it (the bot carries a cube: put it on) or
+    move_here's figure standing on it (empty hands: stand on it)"""
+    from PIL import Image
+    S = 4
+    dark = lambda v: v < 90
+    button = game_part("button_press", (22, 47, 107, 96), dark)
+    figure = game_part("move_here", (44, 14, 81, 80), dark)   # down to its feet, above the target rings
+    cube = game_cube()
+
+    def place(im, p, cx, cy, k):   # p's centre at (cx, cy), scaled k; 128-pixel units
+        w, h = round(p.width * k * S), round(p.height * k * S)
+        im.alpha_composite(p.resize((w, h), Image.LANCZOS), (round(cx * S - w / 2), round(cy * S - h / 2)))
+
+    for material, parts in (("cmd_floor_put", ((button, 64, 80, 0.86), (cube, 64, 40, 1.05))),
+                            ("cmd_floor_stand", ((button, 64, 84, 0.8), (figure, 64, 45, 0.86)))):
+        im = rounded_base(S)
+        for p in parts:
+            place(im, *p)
+        ss.material(material, im.resize((128, 128), Image.LANCZOS), True)
+
+
 def countdown_icons():
     """the ping menu's n-second wait for n = 4..9, like the game's countdown_1..3: the game's stopwatch with the digit
     erased (assets/countdown_face.png, from vgui/hud/commands/countdown_3) and the digit in Arial Black, which matches
@@ -276,6 +327,7 @@ def main():
     portal_icon(1)
     portal_icon(2)
     sign_icons()
+    button_icons()
     out = []
     # the element itself: the bottom strip of the screen, no background (the boxes paint their own)
     out.append('\t"ChallengeStats"\n\t{\n\t\t"fieldName"\t\t"ChallengeStats"\n\t\t"xpos"\t\t"0"\n\t\t"ypos"\t\t"r%d"\n'
