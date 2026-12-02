@@ -279,7 +279,11 @@ Solo.tickFns.append(SoloPortalsTick)
 	local c = who.GetCenter(), h = (who.GetBoundingMaxs() - who.GetBoundingMins()) * 0.5 + Vector(4, 4, 4)
 	local list = (who in SoloCleansers.watch) ? SoloCleansers.watch[who] : []
 	foreach (cl in SoloCleansers.thin) {
-		if (!cl.ent.IsValid() || list.find(cl) != null) continue
+		if (!cl.ent.IsValid()) continue
+		// (this Squirrel's arrays have no find())
+		local seen = false
+		foreach (w in list) if (w == cl) { seen = true; break }
+		if (seen) continue
 		if (c.x + h.x < cl.mins.x || c.x - h.x > cl.maxs.x || c.y + h.y < cl.mins.y || c.y - h.y > cl.maxs.y
 			|| c.z + h.z < cl.mins.z || c.z - h.z > cl.maxs.z) continue
 		list.append(cl)
