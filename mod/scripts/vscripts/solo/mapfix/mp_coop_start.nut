@@ -118,15 +118,26 @@
 	SoloCalib.walked = true
 	SoloLog("gun room: walk ping used - walk hint done")
 }
-// the radial override after the gun room, only while the walk hint is pending: it notes the ping and lets it through
+// The two-button rooms' "stand on the button" hint ends for good once the human has used the stand ping (floor button
+// ping menu: button_press) once - not when the bot only stepped on the button, which a walk ping can do by accident.
+::SoloCalib.stood <- false
+::SoloCalibNoteStand <- function(sig) {
+	if (sig.cmd != "button_press" || SoloCalib.stood) return
+	SoloCalib.stood = true
+	SoloLog("calibration: stand ping used - stand hint done")
+}
+::SoloCalibWatchPending <- function() { return SoloCalibWalkPending() || !SoloCalib.stood }
+// the radial override outside the gun room, while a ping hint is pending: it notes the ping and lets it through
 ::SoloCalibWalkWatch <- function(sig) {
 	SoloCalibNoteWalk(sig)
+	SoloCalibNoteStand(sig)
 	return false
 }
 
 // normal ping ("look") -> the human's colour's gun, portal-place ping -> the bot's colour's gun
 ::SoloCalibGunPing <- function(sig) {
 	SoloCalibNoteWalk(sig)
+	SoloCalibNoteStand(sig)
 	local mine = SoloPlayerColor(Solo.human), other = mine == "blue" ? "orange" : "blue", color = null
 	if (sig.cmd == "look") color = mine
 	else if (sig.cmd.find("portal_place") == 0) color = other
@@ -224,7 +235,7 @@
 		local w = of(r.walker).GetOrigin()
 		if (w.y < r.yMin || w.y > r.yMax || h.y < -2350 || h.y > -900) continue
 		if (SoloOnSpot(Solo.human, r.btn, 40) || SoloOnSpot(Solo.bot, r.btn, 40)) return ""
-		return me == r.stander ? "" : "stand_ping"
+		return me == r.stander || SoloCalib.stood ? "" : "stand_ping"
 	}
 	// cube room: the bot's lane
 	// (the human alone in the room is enough: the bot's lane is the other one, wherever the bot is yet)
@@ -258,8 +269,8 @@
 		SoloCalibShow(SoloCalibWalkPending() ? "walk_ping" : step)
 		return
 	}
-	// after the gun room: watch for the walk ping while its hint is still pending (a reload keeps the old function)
-	local watch = SoloCalibWalkPending()
+	// outside the gun room: watch for the walk / stand ping while its hint is still pending (a reload keeps the old function)
+	local watch = SoloCalibWatchPending()
 	if (watch && ::SoloRadialOverride != SoloCalibWalkWatch) ::SoloRadialOverride = SoloCalibWalkWatch
 	else if (!watch && ::SoloRadialOverride != null && ::SoloRadialOverride == SoloCalibWalkWatch) ::SoloRadialOverride = null
 	local n = SoloCalib.need
