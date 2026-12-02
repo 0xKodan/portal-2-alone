@@ -977,10 +977,19 @@ static bool g_stackTall = false;       // the taller box (a second icon row, SkU
 // What the bot holds (the script: use.nut SoloBotHandsTick, solo_bothands): 0 nothing, 1 a cube, 2 a reflection cube -
 // while stacking, what it will hold once the stacked actions are done
 static int g_botHands = 0;
+// The ping menu last opened on a floor button (its section "Entity.prop_floor_button" ..., set in SetupFunnelRadial):
+// the human's move_here ping from it is "stand on the button" and shows that icon (ShowPing). The floor button
+// sections' own icons (radialmenu.txt) are fixed: West button_press puts a cube on it, South move_here stands on it.
+static bool g_menuOnFloorButton = false;
+static bool g_pingOwn = false;   // ShowPing is drawing the human's own ping (OwnPing)
+static bool FloorButtonContext(const char* context) {
+    return context && (strcmp(context, "Entity.prop_floor_button") == 0 || strcmp(context, "Entity.prop_floor_cube_button") == 0 ||
+                       strcmp(context, "Entity.prop_under_floor_button") == 0 || strcmp(context, "Entity.prop_floor_ball_button") == 0);
+}
 
-// The ping menu's icons that hang on what the bot holds, set on the menu's buttons right after the menu takes its
-// section (radialmenu.txt gives the empty-handed ones): the floor button wedge (button_press) - put the carried cube on
-// the button, or stand on it - and the look wedge with a reflection cube in hand (the bot bends the laser).
+// The ping menu's icon that hangs on what the bot holds, set on the menu's buttons right after the menu takes its
+// section (radialmenu.txt gives the empty-handed one): the look wedge with a reflection cube in hand (the bot bends the
+// laser).
 // The menu as client 0x3C1A80 finds it: CHud for the active slot (0x12CCB0, -1), FindElement("CRadialMenu") (0x12D4C0);
 // its 9 CRadialButton* at +0x1C4, a button's command (vfunc 0x3F8 -> KeyValues, GetString 0x62FAD0), its icon
 // CRadialButton::SetImage 0x3BE0A0 (as the wait wheel, further down).
@@ -1004,8 +1013,7 @@ static void RadialHandIcons() {
             if (!kv) continue;
             const char* c = reinterpret_cast<GetString>(client + 0x62FAD0)(kv, "command", "");
             const char* icon = nullptr;
-            if (c && strcmp(c, "button_press") == 0) icon = g_botHands > 0 ? "solo/cmd_floor_put" : "solo/cmd_floor_stand";
-            else if (c && strcmp(c, "look") == 0) icon = g_botHands == 2 ? "solo/cmd_laser_cube" : "hud/commands/generic_look";
+            if (c && strcmp(c, "look") == 0) icon = g_botHands == 2 ? "solo/cmd_laser_cube" : "hud/commands/generic_look";
             if (icon) reinterpret_cast<SetImage>(client + 0x3BE0A0)(button, icon);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: hand icons fault"); }
@@ -1038,7 +1046,10 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
     typedef void(__cdecl* SetupRadial)(const char*, unsigned, const float*, const float*, int);
     const auto setup = reinterpret_cast<SetupRadial>(g_funnelClient + 0x3C1A80);
     setup(context, handle, pos, normal, mode);
-    if (g_coopView && mode == 0) RadialHandIcons();
+    if (g_coopView && mode == 0) {
+        g_menuOnFloorButton = FloorButtonContext(context);
+        RadialHandIcons();
+    }
 }
 
 static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* command) {
@@ -1107,9 +1118,10 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
     const char* icon = nullptr;
     for (const auto& own : kOwnPingIcons)
         if (command && strcmp(command, own.command) == 0) icon = own.icon;
-    // by what the bot holds (solo_bothands): a floor button ping puts the cube on it or stands on it, a look ping with a
-    // reflection cube bends the laser
-    if (command && strcmp(command, "button_press") == 0) icon = g_botHands > 0 ? "icon_floor_put" : "icon_floor_stand";
+    // a floor button: its press wedge puts a cube on it, the human's move_here from its menu stands on it; by what the bot
+    // holds (solo_bothands): a look ping with a reflection cube bends the laser
+    if (command && strcmp(command, "button_press") == 0) icon = "icon_floor_put";
+    if (command && strcmp(command, "move_here") == 0 && g_pingOwn && g_menuOnFloorButton) icon = "icon_floor_stand";
     if (command && strcmp(command, "look") == 0 && g_botHands == 2) icon = "icon_laser_cube";
     if (icon) {
         char* imm = g_funnelClient + kLookIconPush + 1;
@@ -1186,11 +1198,15 @@ static void __cdecl OwnPing(void* target, const float* pos, const float* normal,
             g_pingFix.on = true;
             for (int i = 0; i < 3; i++) { g_pingFix.from[i] = pos[i]; g_pingFix.to[i] = floor[i]; }
             g_pingFix.at = GetTickCount();
+            g_pingOwn = true;
             ShowPing(nullptr, floor, up, pinger, command, t);
+            g_pingOwn = false;
             return;
         }
     }
+    g_pingOwn = true;
     ShowPing(target, pos, normal, pinger, command, t);
+    g_pingOwn = false;
 }
 
 // "signify move_here <ent> <f> x y z nx ny nz" whose point is the one OwnPing moved: the corrected point and an up normal

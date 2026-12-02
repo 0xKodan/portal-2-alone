@@ -331,7 +331,8 @@ Solo.tickFns.append(SoloStackTick)
 	if (SoloSigPullsLever(sig)) return 9   // (the lever, tools/stackhud.py)
 	if (c == "countdown") return 10 + SoloWaitSecs(sig).tointeger()   // 11..19: the n-second wait
 	local hands = ("hands" in sig) ? sig.hands : SoloBotHandsNow()
-	if (c == "button_press") return hands > 0 ? 21 : 22   // a floor button: put the cube on it / stand on it
+	if (c == "button_press") return 21   // a floor button's press wedge: put a cube on it
+	if (c == "move_here" && sig.ent >= 0 && SoloSigEntity(sig, SOLO_FLOOR_BUTTON_CLASSES, 0) != null) return 22   // stand on it
 	if (c == "look" && hands == 2) return 23              // bend the laser with the reflection cube
 	if (c.find("button") == 0) return 0
 	local m = { move_here = 1, funnel_walk = 1, funnel_ride = 1, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,

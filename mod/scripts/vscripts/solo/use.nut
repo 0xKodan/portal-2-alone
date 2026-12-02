@@ -1050,10 +1050,9 @@ Solo.tickFns.append(SoloUseTick)
 	SoloServerCmd("cmd1 solo_heldskip " + idx)
 }
 
-// What the bot has in its hands, for the ping icons: 0 nothing, 1 a cube, 2 a reflection cube. A floor button ping
-// puts a carried cube on the button, else the bot stands on it (SoloBotPressButton); a look ping with a reflection cube
-// bends the laser (radial.nut "look"). The plugin (solo_bothands) shows the floor button wedge and the look wedge of
-// the ping menu, and those pings on screen, as that will be. While stacking it is what the bot will hold once the
+// What the bot has in its hands, for the ping icons: 0 nothing, 1 a cube, 2 a reflection cube. A look ping with a
+// reflection cube bends the laser (radial.nut "look"); the plugin (solo_bothands) shows the look wedge of the ping
+// menu, and that ping on screen, as that will be. (The floor button wedges' icons are fixed: radialmenu.txt.) While stacking it is what the bot will hold once the
 // stacked actions are done (SoloStackHandsAfter): the next ping goes after them.
 ::SoloBotHandsNow <- function() {
 	local held = (SoloUse.held != null && SoloUse.held.IsValid() && SoloHolding(SoloUse.held)) ? SoloUse.held : SoloCubeHeldBy(Solo.bot)
