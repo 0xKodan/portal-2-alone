@@ -109,9 +109,24 @@
 	SoloCalib.botLast = b
 	return ["gun", "enter_ping", "walk_ping"][SoloCalib.gunStep]
 }
+// The walk hint, once the bot went through a portal, stays up until the human has used a walk (move) ping once - also
+// after the bot's gun is picked up and after the gun room ends.
+::SoloCalib.walked <- false
+::SoloCalibWalkPending <- function() { return SoloCalib.gunStep == 2 && !SoloCalib.walked }
+::SoloCalibNoteWalk <- function(sig) {
+	if (sig.cmd != "move_here" || !SoloCalibWalkPending()) return
+	SoloCalib.walked = true
+	SoloLog("gun room: walk ping used - walk hint done")
+}
+// the radial override after the gun room, only while the walk hint is pending: it notes the ping and lets it through
+::SoloCalibWalkWatch <- function(sig) {
+	SoloCalibNoteWalk(sig)
+	return false
+}
 
 // normal ping ("look") -> the human's colour's gun, portal-place ping -> the bot's colour's gun
 ::SoloCalibGunPing <- function(sig) {
+	SoloCalibNoteWalk(sig)
 	local mine = SoloPlayerColor(Solo.human), other = mine == "blue" ? "orange" : "blue", color = null
 	if (sig.cmd == "look") color = mine
 	else if (sig.cmd.find("portal_place") == 0) color = other
@@ -239,16 +254,21 @@
 		local botGun = SoloPlayerColor(Solo.human) == "blue" ? "orange" : "blue"
 		local botTaken = botGun in SoloCalib.taken
 		::SoloSwapBlock = botTaken ? "지금은 스왑할 수 없어요 - 핑으로 내 방의 포탈건을 쏘세요" : "지금은 스왑할 수 없어요 - 포탈 배치 핑으로 봇 방의 포탈건을 쏘세요"
-		SoloCalibShow(botTaken ? "" : SoloCalibGunStep())
+		local step = botTaken ? "" : SoloCalibGunStep()
+		SoloCalibShow(SoloCalibWalkPending() ? "walk_ping" : step)
 		return
 	}
+	// after the gun room: watch for the walk ping while its hint is still pending (a reload keeps the old function)
+	local watch = SoloCalibWalkPending()
+	if (watch && ::SoloRadialOverride != SoloCalibWalkWatch) ::SoloRadialOverride = SoloCalibWalkWatch
+	else if (!watch && ::SoloRadialOverride != null && ::SoloRadialOverride == SoloCalibWalkWatch) ::SoloRadialOverride = null
 	local n = SoloCalib.need
 	if (n == 0) {
 		// rooms where only the other colour can go on (a swap is forced there): the same swap hint
 		local me = SoloPlayerColor(Solo.human), o = Solo.human.GetOrigin(), z = null
 		foreach (zone in SOLO_CALIB_SWAP_ZONES)
 			if (zone.want != me && (o - zone.centre).Length() < zone.radius) { z = zone; break }
-		SoloCalibShow(z != null ? "swap" : SoloCalibTutorial())
+		SoloCalibShow(z != null ? "swap" : (SoloCalibWalkPending() ? "walk_ping" : SoloCalibTutorial()))
 		return
 	}
 	local want = n == 2 ? "orange" : "blue", me = SoloPlayerColor(Solo.human)
