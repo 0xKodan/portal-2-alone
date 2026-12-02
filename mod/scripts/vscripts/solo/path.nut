@@ -257,6 +257,17 @@ Solo.tickFns.append(SoloPropDoorPoll)
 				mins = Vector(-18.4 - g, y0 - g, 0), maxs = Vector(18.4 + g, y1 + g, 110.0) })
 		}
 	}
+	// Pedestal buttons (prop_button / prop_under_button) are props, invisible to TraceLine: a path from the press spot
+	// went straight over the pedestal and the bot caught on it and had to jump (mp_coop_start, the tall button before
+	// the exit). A column 10u either side of the origin, 64u high (the button head sits 64u up), grown by the body
+	// width: 23u stays inside the 36u press spot (SoloSpotNear), so the walk to the button still ends outside it.
+	foreach (cls in SOLO_PEDESTAL_CLASSES) {
+		while ((e = Entities.FindByClassname(e, cls)) != null) {
+			local g = 10.0 + SOLO_HALF
+			boxes.append({ o = e.GetOrigin(), f = Vector(1, 0, 0), l = Vector(0, 1, 0), u = Vector(0, 0, 1),
+				mins = Vector(-g, -g, 0), maxs = Vector(g, g, 64.0) })
+		}
+	}
 	if (GetMapName() == "mp_coop_tbeam_maze") {
 		// The exit hall's player clips are invisible to TraceLine. Include player width and extend the
 		// boxes to the door frame so the bot lines up with the opening while it is still on the stairs.
