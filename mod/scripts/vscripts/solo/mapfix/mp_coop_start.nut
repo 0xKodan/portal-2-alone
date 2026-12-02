@@ -230,11 +230,11 @@
 ::SoloCalibTutorial <- function() {
 	local me = SoloPlayerColor(Solo.human), h = Solo.human.GetOrigin(), b = Solo.bot.GetOrigin()
 	local of = function(c) { return SoloPlayerColor(Solo.human) == c ? Solo.human : Solo.bot }
-	// two-button rooms: the walker is still in the room and nobody stands on the button yet
+	// two-button rooms: the walker is still in the room and the stand ping has not been used yet
 	foreach (r in SOLO_CALIB_STAND) {
 		local w = of(r.walker).GetOrigin()
 		if (w.y < r.yMin || w.y > r.yMax || h.y < -2350 || h.y > -900) continue
-		if (SoloOnSpot(Solo.human, r.btn, 40) || SoloOnSpot(Solo.bot, r.btn, 40)) return ""
+		// (not "somebody is on the button": the bot can step on it by a walk ping - only the stand ping ends the hint)
 		return me == r.stander || SoloCalib.stood ? "" : "stand_ping"
 	}
 	// cube room: the bot's lane
