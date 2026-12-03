@@ -62,6 +62,14 @@
 	if (o in SoloGunGroup) delete SoloGunGroup[o]
 	SoloServerCmd((o == Solo.human ? "cmd1" : "cmd2") + " change_portalgun_linkage_id " + SoloLinkageOf(o))
 	SoloLog("gun " + gun + " now held by " + o + ": linkage set to its colour, group " + SoloLinkageOf(o) + ", gun team " + gun.GetTeam() + " owner team " + o.GetTeam())
+	// Each linkage change also stamps the open portals of that set with the gun's holder as firer: the pickup's own
+	// linkage (the holder's entity index) and then ours. Calibration, human swapped to P-body (entity 1): picking up the
+	// orange gun stamped Atlas's open portal 1 (set 1) with the human as firer - its team was mended but the client drew
+	// it in its firer's colours, P-body's yellow (F8 report 2026-12-03). So once both commands are through, every open
+	// portal's firer is made its set's owner again (its field now holds a player, so the plugin also learns the offset).
+	SoloLater(0.2, function() {
+		foreach (p, k in SoloPortal.info) if (k.open && p.IsValid()) SoloEnsureFirer(p)
+	})
 }
 // A shot stamps the portal with the GUN's team (the outline's colour), and changing a gun's team re-stamps the portals
 // it made. A gun keeps whatever team it had when picked up, so a held gun is kept on its holder's team.
