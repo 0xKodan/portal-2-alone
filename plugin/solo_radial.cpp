@@ -515,6 +515,16 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
             for (int i = 0; i < n && g_firerOff < 0; i++) {
                 unsigned int v = *reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + c[i]);                if (v == hOld || v == hNew) g_firerOff = c[i];
             }
+            // a portal nobody fired yet (a calibration pedestal gun's) holds an empty handle: take the one candidate
+            // that is empty, when "whoever it is now, or none" was asked (else the offset was never learned on that map)
+            if (g_firerOff < 0 && anyOld) {
+                int empty = -1, nEmpty = 0;
+                for (int i = 0; i < n; i++) {
+                    if (*reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + c[i]) != 0xFFFFFFFF) continue;
+                    if (empty != c[i]) { empty = c[i]; nEmpty++; }
+                }
+                if (nEmpty == 1) g_firerOff = empty;
+            }
             char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "setfirer: %d candidate offsets, m_hFiredByPlayer at 0x%X", n, g_firerOff); Log(m);
             if (g_firerOff < 0) return false;
         }
