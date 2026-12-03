@@ -449,7 +449,8 @@
 // bot and closest to the ping first; each with its own aim point
 ::SoloFireSpotsThrough <- function(ping, awayFrom) {
 	local from = SoloBotFloor(), eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
-	local hf = SoloFindFloor(ping.eye.x, ping.eye.y, ping.eye.z, ping.eye.z - 200)
+	// (a ping without the human's eye - SoloThroughFind left `through` empty for it - has no human-side spots)
+	local hf = "eye" in ping ? SoloFindFloor(ping.eye.x, ping.eye.y, ping.eye.z, ping.eye.z - 200) : null
 	local cs = [], out = []
 	foreach (base in [hf, from]) {
 		if (base == null) continue

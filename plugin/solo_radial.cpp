@@ -1232,23 +1232,34 @@ static bool PingBodyFloor(const float* pos, float* out) {
     float eyeBuf[3];
     const float* eye = reinterpret_cast<EyeFn>((*reinterpret_cast<void***>(player))[0x27C / 4])(player, eyeBuf);
     float d[3] = { pos[0] - eye[0], pos[1] - eye[1], pos[2] - eye[2] };
-    if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 64.0f * 64.0f) return false;
-    SoloRay ray = {};
-    for (int i = 0; i < 3; i++) { ray.start[i] = eye[i]; ray.delta[i] = d[i]; }
-    ray.isRay = ray.isSwept = true;
+    const float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (len < 64.0f) return false;
+    const float dir[3] = { d[0] / len, d[1] / len, d[2] / len };
     SoloSkipFilter filter;
     if (g_edictBase) filter.skip = EdictEnt(g_edictBase + g_edictSize);   // the human (player 1)
     filter.held = HeldSkipEnt();   // and the cube in the human's hands
-    alignas(16) char tr[256] = {};
     typedef void(__thiscall * TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
-    reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5])(g_enginetrace, ray, SOLO_PING_BODY_MASK, &filter, tr);
-    const float* end = reinterpret_cast<const float*>(tr + 12);
-    const float* normal = reinterpret_cast<const float*>(tr + 24);
-    const float frac = *reinterpret_cast<const float*>(tr + 44);
-    const float e[3] = { pos[0] - end[0], pos[1] - end[1], pos[2] - end[2] };
-    if (normal[2] <= 0.7f || frac >= 0.999f || e[0] * e[0] + e[1] * e[1] + e[2] * e[2] <= 24.0f * 24.0f) return false;
-    for (int i = 0; i < 3; i++) out[i] = end[i];
-    return true;
+    // Something standing on the way that the ping ray went through (a glass pane in front of a grating: mp_coop_start's
+    // goo room behind its window) is no floor, and the ping went on past it: look on from just behind it.
+    float start[3] = { eye[0], eye[1], eye[2] };
+    for (int pass = 0; pass < 4; pass++) {
+        SoloRay ray = {};
+        for (int i = 0; i < 3; i++) { ray.start[i] = start[i]; ray.delta[i] = pos[i] - start[i]; }
+        ray.isRay = ray.isSwept = true;
+        alignas(16) char tr[256] = {};
+        reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5])(g_enginetrace, ray, SOLO_PING_BODY_MASK, &filter, tr);
+        const float* end = reinterpret_cast<const float*>(tr + 12);
+        const float* normal = reinterpret_cast<const float*>(tr + 24);
+        const float frac = *reinterpret_cast<const float*>(tr + 44);
+        const float e[3] = { pos[0] - end[0], pos[1] - end[1], pos[2] - end[2] };
+        if (frac >= 0.999f || e[0] * e[0] + e[1] * e[1] + e[2] * e[2] <= 24.0f * 24.0f) return false;
+        if (normal[2] > 0.7f) {
+            for (int i = 0; i < 3; i++) out[i] = end[i];
+            return true;
+        }
+        for (int i = 0; i < 3; i++) start[i] = end[i] + dir[i] * 2.0f;
+    }
+    return false;
 }
 // The menu sent the ping's signify (with the point behind the catwalk) just before this draw; the game makes the floor
 // mark from it on the server. The corrected point is kept here and put into that signify when it arrives
