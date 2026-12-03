@@ -188,19 +188,15 @@
 		local h = Solo.human, b = Solo.bot, th = h.GetTeam(), tb = b.GetTeam()
 		local other = lend == h ? b : h
 		::SoloTeamsFlipped = true
-		lend.SetTeam(team); other.SetTeam(team == 2 ? 3 : 2)
+		// Write m_iTeamNum via the "teamnumber" keyfield instead of SetTeam() so ChangeTeam() / player_team
+		// never fires (which would make C_GameInstructor close and flicker open tutorial hints).
+		lend.__KeyValueFromInt("teamnumber", team); other.__KeyValueFromInt("teamnumber", team == 2 ? 3 : 2)
+		if (lend.GetTeam() != team) { lend.SetTeam(team); other.SetTeam(team == 2 ? 3 : 2) }
 		SoloLater(0.01, function() : (h, b, th, tb) {
-			if (h.IsValid()) h.SetTeam(th)
-			if (b.IsValid()) b.SetTeam(tb)
+			if (h.IsValid()) { h.__KeyValueFromInt("teamnumber", th); if (h.GetTeam() != th) h.SetTeam(th) }
+			if (b.IsValid()) { b.__KeyValueFromInt("teamnumber", tb); if (b.GetTeam() != tb) b.SetTeam(tb) }
 			::SoloTeamsFlipped = false
 			foreach (p, k in SoloPortal.info) if (k.open && p.IsValid()) SoloEnsureTeam(p)
-			// C_GameInstructor closes all open hints on player_team; re-show once the client has processed the flip
-			SoloLater(0.2, function() {
-				if (::SoloTeamsFlipped || SoloCalib.shown == "") return
-				local w = SoloCalib.shown
-				SoloCalib.shown = ""
-				SoloCalibShow(w)
-			})
 		})
 	}
 	EntFire("branch_portalgun_" + color, "SetValueTest", first ? "1" : "0", 0)
