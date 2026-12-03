@@ -214,6 +214,14 @@
 	if (owner == null || !owner.IsValid()) return
 	SoloServerCmd(format("cmd1 solo_setfirer %d %d 0", SoloEntIndex(portal), SoloEntIndex(owner)))
 	k.firer = owner
+	// The edge flames take their colour on the client from the firer's team when they are made - when the portal
+	// opens, and again on the partner when its pair opens - so a portal opened with the other player as firer (a
+	// calibration pedestal shot) burned in the other character's colour around its own (blue aura on P-body's yellow
+	// portal). The plugin rebuilds the edge of this portal and of its partner once the client has the owner as firer.
+	local partner = SoloPortalOfGroup(k.group, 1 - k.idx)
+	foreach (p in [portal, partner])
+		if (p != null && p.IsValid() && SoloPortal.info[p].open)
+			SoloServerCmd(format("cmd1 solo_portaledge %d 2 %d", SoloEntIndex(p), SoloEntIndex(owner)))
 }
 ::SoloOnPortalFizzled <- function(portal) {
 	if (portal in SoloPortal.info) SoloPortal.info[portal].open = false

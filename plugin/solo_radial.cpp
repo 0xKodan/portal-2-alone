@@ -472,6 +472,66 @@ static void FindFirerOffsets(int* out, int* n, int max) {
 // client's outline colour reads its own copy of the firer; a raw write with the edict flagged changed never got
 // there). Found by its opening: push ebp; mov ebp,esp; push esi; push edi; mov edi,[ebp+8]; mov esi,ecx; push edi;
 // lea ecx,[esi+<firer offset>].
+// The portal's edge flames (particle "portal_edge") are coloured on the CLIENT once, when the portal activates
+// (client.dll C_Prop_Portal, 0x10288310 -> 0x10288130): the portal's team, overridden by its firer's current team when
+// it has a firer, then never again while it stays open. A calibration pedestal gun's portal opens with the other
+// player as firer (the players' teams are flipped for the shot), so after a swap the flames kept the other character's
+// colour (an extra blue aura on P-body's yellow portal, yellow on Atlas's) though team and firer were mended.
+// After a firer change, once the client has the new firer, the edge is rebuilt: 0x10288130(this, NULL) stops the old
+// particle (this+0x3528) and makes a new one in the current colour. Only for an edge that exists (an open portal).
+struct EdgeRefresh { int idx; int firer; int ticks; };   // firer: entity index (client and server handles differ in their serial bits)
+static EdgeRefresh g_edgeRefresh[16];
+static int g_edgeRefreshN = 0;
+static void QueueEdgeRefresh(int idx, int firer) {
+    for (int i = 0; i < g_edgeRefreshN; i++) if (g_edgeRefresh[i].idx == idx) { g_edgeRefresh[i].firer = firer; g_edgeRefresh[i].ticks = 6; return; }
+    if (g_edgeRefreshN < 16) g_edgeRefresh[g_edgeRefreshN++] = { idx, firer, 6 };
+}
+static void* ClientEnt(int idx) {
+    static void* list = nullptr;
+    if (!list) {
+        HMODULE cl = GetModuleHandleA("client.dll");
+        CreateInterfaceFn ci = cl ? (CreateInterfaceFn)GetProcAddress(cl, "CreateInterface") : nullptr;
+        list = ci ? ci("VClientEntityList003", nullptr) : nullptr;
+        if (!list) return nullptr;
+    }
+    typedef void*(__thiscall * GetEnt)(void*, int);
+    return (*reinterpret_cast<GetEnt**>(list))[3](list, idx);
+}
+static void EdgeRefreshFrame() {
+    if (!g_edgeRefreshN) return;
+    static int build = -1;   // client.dll bytes of the edge function checked once: 1 known, 0 differs
+    static char* client = nullptr;
+    if (build < 0) {
+        client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+        static const unsigned char want[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x56, 0x8B, 0xF1, 0x8B, 0x86, 0x28, 0x35, 0x00, 0x00, 0x57 };
+        build = 0;
+        if (client) __try { build = memcmp(client + 0x288130, want, sizeof(want)) == 0 ? 1 : 0; } __except (EXCEPTION_EXECUTE_HANDLER) {}
+        if (!build) Log("portal edge: client.dll bytes differ, edge colour not refreshed");
+    }
+    for (int i = g_edgeRefreshN - 1; i >= 0; i--) {
+        EdgeRefresh& r = g_edgeRefresh[i];
+        if (--r.ticks > 0) continue;
+        bool done = true;
+        if (build == 1) __try {
+            char* e = static_cast<char*>(ClientEnt(r.idx));
+            // wait (up to 10 s) until the client has the new firer and the edge exists: a portal without its partner
+            // has no edge yet, it is made when the pair links (with whatever firer the client has then)
+            unsigned int cf = e ? *reinterpret_cast<unsigned int*>(e + 0x351c) : 0xFFFFFFFF;
+            bool ready = e && cf != 0xFFFFFFFF && (int)(cf & 0xFFF) == r.firer && *reinterpret_cast<void**>(e + 0x3528);
+            if (!ready && r.ticks > -600) done = false;
+            else if (ready) {
+                typedef void(__thiscall * EdgeFn)(void*, void*);
+                reinterpret_cast<EdgeFn>(client + 0x288130)(e, nullptr);
+                char m[64]; _snprintf_s(m, sizeof(m), _TRUNCATE, "portal edge %d: recoloured", r.idx); Log(m);
+            } else {
+                char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "portal edge %d: not refreshed (client firer 0x%X, edge %d)", r.idx,
+                    cf, e && *reinterpret_cast<void**>(e + 0x3528) ? 1 : 0); Log(m);
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) { Log("portal edge: fault"); }
+        if (done) g_edgeRefresh[i] = g_edgeRefresh[--g_edgeRefreshN];
+    }
+}
+
 typedef void(__thiscall* SetFiredByFn)(void* portal, void* player);
 static SetFiredByFn g_setFiredBy = nullptr;
 static bool g_setFiredBySearched = false;
@@ -530,7 +590,8 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
         }
         unsigned int* f = reinterpret_cast<unsigned int*>(reinterpret_cast<char*>(portal) + g_firerOff);
         if (*f != hOld && *f != hNew && !(anyOld && *f == 0xFFFFFFFF)) { Log("setfirer: field does not hold the old firer"); return false; }
-        if (*f != hNew) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "setfirer: portal %d firer %d -> %d", portalIdx, oldIdx, newIdx); Log(m); }
+        bool changed = *f != hNew;
+        if (changed) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "setfirer: portal %d firer %d -> %d", portalIdx, oldIdx, newIdx); Log(m); }
         if (!g_setFiredBySearched) { g_setFiredBySearched = true; g_setFiredBy = FindSetFiredBy(g_firerOff); }
         if (g_setFiredBy) {
             if (*f == hNew) *f = 0xFFFFFFFF;   // a raw write earlier left the client behind: assign it again for real
@@ -540,6 +601,7 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
             *f = hNew;
             *reinterpret_cast<int*>(pe) |= (1 << 0) | (1 << 8);   // FL_EDICT_CHANGED | FL_FULL_EDICT_CHANGED
         }
+        if (changed) QueueEdgeRefresh(portalIdx, newIdx);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("setfirer: fault"); return false; }
 }
@@ -2269,7 +2331,7 @@ public:
         }
     }
     virtual void ServerActivate(void*, int, int) {}                                // 6
-    virtual void GameFrame(bool simulating) { PerfFrame(); ReportFrame(); if (simulating) ++g_serverTicks; }   // 7
+    virtual void GameFrame(bool simulating) { PerfFrame(); ReportFrame(); EdgeRefreshFrame(); if (simulating) ++g_serverTicks; }   // 7
     virtual void LevelShutdown() { g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
@@ -2331,6 +2393,28 @@ public:
             char line[128];
             _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloHandoverDone\" in getroottable()) SoloHandoverDone(%d, %d)\n", req, ok ? 1 : 0);
             ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        // solo_portaledge <portal> 2 <firer ent>: rebuild its edge once the client has that firer (the script sends it
+        // for a portal and its partner after setfirer: a partner opening recolours the edge of the one already open)
+        if (_stricmp(args.argv[0], "solo_portaledge") == 0 && args.argc >= 4 && atoi(args.argv[2]) == 2) {
+            int idx = atoi(args.argv[1]), firer = atoi(args.argv[3]);
+            if (idx > 0 && idx < 2048 && (firer == 1 || firer == 2)) QueueEdgeRefresh(idx, firer);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_portaledge") == 0 && args.argc >= 3) {   // debug: 0 stop / 1 rebuild a portal's edge
+            int idx = atoi(args.argv[1]), mode = atoi(args.argv[2]);
+            char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+            char m[96] = "portaledge: fault";
+            __try {
+                char* e = static_cast<char*>(ClientEnt(idx));
+                typedef void(__thiscall * Fn0)(void*);
+                typedef void(__thiscall * Fn1)(void*, void*);
+                if (e && mode == 0) reinterpret_cast<Fn0>(client + 0x287E30)(e);
+                if (e && mode == 1) reinterpret_cast<Fn1>(client + 0x288130)(e, nullptr);
+                _snprintf_s(m, sizeof(m), _TRUNCATE, "portaledge %d mode %d: edge now %d", idx, mode, e && *reinterpret_cast<void**>(e + 0x3528) ? 1 : 0);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {}
+            Log(m);
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_clientportal") == 0 && args.argc >= 2) {   // debug: the client's copy of a portal
