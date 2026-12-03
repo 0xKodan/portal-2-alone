@@ -306,7 +306,8 @@
 		local me = SoloPlayerColor(Solo.human), o = Solo.human.GetOrigin(), z = null
 		foreach (zone in SOLO_CALIB_SWAP_ZONES)
 			if (zone.want != me && (o - zone.centre).Length() < zone.radius) { z = zone; break }
-		SoloCalibShow(z != null ? "swap" : (SoloCalibWalkPending() ? "walk_ping" : SoloCalibTutorial()))
+		local tut = SoloCalibTutorial()
+		SoloCalibShow(z != null ? "swap" : (tut != "" ? tut : (SoloCalibWalkPending() ? "walk_ping" : "")))
 		return
 	}
 	local want = n == 2 ? "orange" : "blue", me = SoloPlayerColor(Solo.human)
