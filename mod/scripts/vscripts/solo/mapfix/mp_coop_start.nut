@@ -194,6 +194,13 @@
 			if (b.IsValid()) b.SetTeam(tb)
 			::SoloTeamsFlipped = false
 			foreach (p, k in SoloPortal.info) if (k.open && p.IsValid()) SoloEnsureTeam(p)
+			// C_GameInstructor closes all open hints on player_team; re-show once the client has processed the flip
+			SoloLater(0.2, function() {
+				if (::SoloTeamsFlipped || SoloCalib.shown == "") return
+				local w = SoloCalib.shown
+				SoloCalib.shown = ""
+				SoloCalibShow(w)
+			})
 		})
 	}
 	EntFire("branch_portalgun_" + color, "SetValueTest", first ? "1" : "0", 0)
@@ -209,7 +216,7 @@
 // hint name -> [caption, key binding (null: a plain tip)]
 ::SOLO_CALIB_HINTS <- {
 	swap = ["파트너로 전환", "solo_swap"]
-	gun = ["길게 눌러 파트너 방에 포털 생성", "+mouse_menu"]
+	gun = ["길게 누른 채 파트너 방에 포털 선택", "+mouse_menu"]
 	stand_ping = ["버튼을 보고 서 있기 지시", "+mouse_menu"]
 	press_ping = ["버튼을 보고 누르기 지시", "+mouse_menu"]
 	pickup_ping = ["큐브를 보고 집기 지시", "+mouse_menu"]
@@ -218,6 +225,7 @@
 	place_ping = ["버튼을 보고 큐브 놓기 지시", "+mouse_menu"]
 }
 ::SoloCalib.shown <- ""   // which hint is up ("" none, else a key of SOLO_CALIB_HINTS)
+::SoloCalib.wasDead <- false
 ::SoloCalibShow <- function(which) {
 	if (SoloCalib.shown == which) return
 	if (SoloCalib.shown != "") SoloHintEnd("solo_hint_" + SoloCalib.shown)
@@ -278,6 +286,9 @@
 ::SoloCalibTick <- function(t) {
 	if (!SoloCalib.hooked) { SoloCalib.hooked = true; SoloCalibHook() }
 	if (!Solo.ready) return
+	// C_GameInstructor closes all open hints on player_death; re-show after respawn
+	if (Solo.human.GetHealth() <= 0) { SoloCalib.wasDead = true; return }
+	if (SoloCalib.wasDead) { SoloCalib.wasDead = false; SoloCalib.shown = "" }
 	if (SoloCalib.gunRoom) {
 		// a script reload keeps the hook as the old function (it is running state): put the current one back
 		if (::SoloRadialOverride != SoloCalibGunPing) ::SoloRadialOverride = SoloCalibGunPing
