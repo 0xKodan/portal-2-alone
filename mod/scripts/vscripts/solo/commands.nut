@@ -14,6 +14,7 @@
 ::SoloCmd_Move <- function() {
 	if (!SoloRequireReady()) return
 	local p = SoloPingOrComplain(); if (p == null) return
+	SoloBot.lookAfterMove = null
 	SoloBotCommandMovePing(p, p.pos)
 }
 

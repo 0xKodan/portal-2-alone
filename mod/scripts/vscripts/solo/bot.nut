@@ -10,6 +10,7 @@
 	pending = null   // deferred GoTo while the bot is parented
 	doorWait = null  // { door, dest, until }: waiting at a closed door to re-plan once it opens
 	lastFaceT = 0.0
+	lookAfterMove = null   // look ping target queued while moving; faced once movement finishes
 }
 
 ::SOLO_WALK_SPEED <- 175.0
@@ -32,6 +33,7 @@
 	SoloBot.pending = null
 	SoloBot.doorWait = null
 	SoloBot.panelWait <- null
+	SoloBot.lookAfterMove = null
 	if ("SoloFling" in getroottable()) SoloFling.s = null
 	if ("SoloExitLift" in getroottable()) SoloExitLift.target = null
 	SoloBot.move = null
@@ -48,6 +50,16 @@
 ::SoloBotFace <- function(pos) {
 	local a = SoloVecAng(pos - Solo.bot.EyePosition())
 	SoloBotCmd(format("setang %.2f %.2f 0", a[0], a[1]))
+}
+
+// True while any bot movement (or movement wait/search) is in progress.
+::SoloBotMoving <- function() {
+	if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null || SoloBot.doorWait != null) return true
+	if (("panelWait" in SoloBot) && SoloBot.panelWait != null) return true
+	if (("SoloFling" in getroottable()) && SoloFling.s != null) return true
+	if (::SoloBotFlung != 0.0) return true
+	if (SoloUse.wait != null || SoloUse.chase != null) return true
+	return false
 }
 
 // Fire portal idx (0/1) at a ping. Returns immediately; result is reported via HUD.
@@ -1565,5 +1577,13 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 	if (SoloBot.move != null) SoloBotTickMove(t)
 	if (SoloBot.act != null) SoloBotTickAct(t)
+	if (("lookAfterMove" in SoloBot) && SoloBot.lookAfterMove != null && !SoloBotMoving() &&
+		SoloBot.act == null && ::SoloShotReq == null && SoloUse.laser == null &&
+		!(SoloDrive.brakeUntil > t && SoloBotInFunnel())) {
+		local target = SoloBot.lookAfterMove
+		SoloBot.lookAfterMove = null
+		SoloLog("look: facing deferred target " + SoloVecStr(target) + " after move")
+		SoloBotFace(target)
+	}
 }
 Solo.tickFns.append(SoloBotTick)
