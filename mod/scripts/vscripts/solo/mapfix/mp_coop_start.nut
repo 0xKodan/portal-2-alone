@@ -98,11 +98,13 @@
 ::SoloCalibGunStep <- function() {
 	local botWest = SoloPlayerColor(Solo.bot) == "orange"
 	if (SoloCalib.gunStep == 0) {
-		local e = null
+		local e = null, openInBotRoom = 0
 		while ((e = Entities.FindByClassname(e, "prop_portal")) != null) {
+			if ((e in SoloPortal.info) && !SoloPortal.info[e].open) continue
 			local o = e.GetOrigin()
-			if ((o.x < -10011) == botWest && o.y > -4900 && o.y < -2900 && fabs(o.x + 10011) < 700) { SoloCalib.gunStep = 1; SoloLog("gun room: a portal is open in the bot's room"); break }
+			if ((o.x < -10011) == botWest && o.y > -4900 && o.y < -2900 && fabs(o.x + 10011) < 700) openInBotRoom++
 		}
+		if (openInBotRoom >= 2) { SoloCalib.gunStep = 1; SoloLog("gun room: both portals are open in the bot's room") }
 	}
 	local b = Solo.bot.GetOrigin()
 	if (SoloCalib.gunStep == 1 && SoloCalib.botLast != null && (b - SoloCalib.botLast).Length() > 96) { SoloCalib.gunStep = 2; SoloLog("gun room: the bot went through a portal") }
@@ -279,6 +281,7 @@
 	if (SoloCalib.gunRoom) {
 		// a script reload keeps the hook as the old function (it is running state): put the current one back
 		if (::SoloRadialOverride != SoloCalibGunPing) ::SoloRadialOverride = SoloCalibGunPing
+		if (::SoloTeamsFlipped) return
 		local botGun = SoloPlayerColor(Solo.human) == "blue" ? "orange" : "blue"
 		local botTaken = botGun in SoloCalib.taken
 		::SoloSwapBlock = botTaken ? "지금은 스왑할 수 없어요 - 핑으로 내 방의 포탈건을 쏘세요" : "지금은 스왑할 수 없어요 - 포탈 배치 핑으로 봇 방의 포탈건을 쏘세요"
