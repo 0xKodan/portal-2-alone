@@ -73,10 +73,8 @@
 	local eye = Solo.human.EyePosition()
 	if ((pos - eye).Length() < 64) { cb(null); return }
 	if (::SoloShotEngine == false) { cb(SoloPingBodyFloorScript(pos)); return }
-	local req = { kind = "floor", aimAt = pos, t = Time(), cb = cb, done = false }
-	::SoloShotReq = req
-	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.human.entindex(), eye.x, eye.y, eye.z,
-		pos.x, pos.y, pos.z, SOLO_PING_BODY_MASK))
+	local req = { kind = "floor", aimAt = pos, t = Time(), cb = cb, done = false, dir = SoloNorm(pos - eye), pass = 0 }
+	SoloPingBodyFloorAsk(req, eye)
 	SoloLater(0.6, function() : (req, pos) {
 		if (req.done) return
 		req.done = true
@@ -84,6 +82,12 @@
 		SoloLog("move ping: no engine trace answer - script floor check")
 		req.cb(SoloPingBodyFloorScript(pos))
 	})
+}
+::SoloPingBodyFloorAsk <- function(req, from) {
+	local pos = req.aimAt
+	::SoloShotReq = req
+	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.human.entindex(), from.x, from.y, from.z,
+		pos.x, pos.y, pos.z, SOLO_PING_BODY_MASK))
 }
 // (The human's move ping icon is put on the same floor by the plugin, as the ping menu draws it: OwnPing.)
 // The signify text with another point and normal (a stacked ping is shown later from it: SoloStackPing)
@@ -101,6 +105,15 @@
 	if (r.done) return
 	r.done = true
 	if (!ok) { r.cb(SoloPingBodyFloorScript(r.aimAt)); return }
+	// a standing surface on the way that the ping ray went through (glass in front of a grating: mp_coop_start's goo
+	// room behind its window) is no floor, and the ping went on past it: look on from just behind it (as OwnPing)
+	if ("pass" in r && nz <= 0.7 && frac < 0.999 && (hit - r.aimAt).Length() > 24 && r.pass < 3) {
+		r.pass++
+		r.done = false
+		SoloLog(format("move ping: the ray passes a standing surface at %s (surface %s) - looking on behind it", SoloVecStr(hit), surface))
+		SoloPingBodyFloorAsk(r, hit + r.dir * 2.0)
+		return
+	}
 	local f = null
 	if (nz > 0.7 && frac < 0.999 && (hit - r.aimAt).Length() > 24) {
 		f = SoloFindFloor(hit.x, hit.y, hit.z + 8, hit.z - 8)
