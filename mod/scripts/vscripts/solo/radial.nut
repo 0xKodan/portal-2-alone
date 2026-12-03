@@ -284,10 +284,6 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	if (SoloBotMoving()) {
 		SoloBot.lookAfterMove = target
 		SoloLog("look: queued " + SoloVecStr(target) + " for after move")
-		if (!SoloDrive.holdFwd && !SoloBotInFunnel()) {
-			SoloBot.lastFaceT = Time()
-			SoloBotFace(target)
-		}
 		return
 	}
 	SoloBot.lookAfterMove = null
