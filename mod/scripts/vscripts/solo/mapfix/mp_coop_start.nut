@@ -117,6 +117,7 @@
 ::SoloCalibWalkPending <- function() { return SoloCalib.gunStep == 2 && !SoloCalib.walked }
 ::SoloCalibNoteWalk <- function(sig) {
 	if (sig.cmd != "move_here" || !SoloCalibWalkPending()) return
+	if (SoloSigEntity(sig, SOLO_FLOOR_BUTTON_CLASSES, 48) != null) return
 	SoloCalib.walked = true
 	SoloLog("gun room: walk ping used - walk hint done")
 }
