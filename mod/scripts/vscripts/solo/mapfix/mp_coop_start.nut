@@ -121,15 +121,38 @@
 	SoloCalib.walked = true
 	SoloLog("gun room: walk ping used - walk hint done")
 }
-// The two-button rooms' "stand on the button" hint ends for good once the human has used the stand ping once - not
-// when the bot only stepped on the button, which a walk ping can do by accident. The stand ping comes as move_here with
-// the floor button as its entity (the same test radial.nut uses to send the bot to the button's centre).
+// The two-button rooms' "stand on the button" hint stays up until the button is actually pressed (not the moment the
+// ping is placed). Once the human has used the stand ping and a button is pressed, the hint ends for good.
 ::SoloCalib.stood <- false
+::SoloCalib.standDone <- false
+::SoloCalib.btnHooked <- false
+::SoloCalib.btnDown <- [false, false]
+::SoloCalibBtnPress <- function(i) {
+	if (i < 0 || i >= SoloCalib.btnDown.len()) return
+	SoloCalib.btnDown[i] = true
+	if (SoloCalib.stood && !SoloCalib.standDone) {
+		SoloCalib.standDone = true
+		SoloLog("calibration: stand button " + i + " pressed - stand hint done")
+	}
+}
+::SoloCalibBtnRelease <- function(i) {
+	if (i < 0 || i >= SoloCalib.btnDown.len()) return
+	SoloCalib.btnDown[i] = false
+}
+::SoloCalibHookButtons <- function() {
+	foreach (i, r in SOLO_CALIB_STAND) {
+		local e = Entities.FindByClassnameNearest("prop_floor_button", r.btn, 32)
+		if (e == null) continue
+		EntFireByHandle(e, "AddOutput", "OnPressed @glados:RunScriptCode:SoloCalibBtnPress(" + i + "):0:-1", 0, null, null)
+		EntFireByHandle(e, "AddOutput", "OnUnPressed @glados:RunScriptCode:SoloCalibBtnRelease(" + i + "):0:-1", 0, null, null)
+	}
+}
 ::SoloCalibNoteStand <- function(sig) {
 	if (SoloCalib.stood) return
 	if (sig.cmd != "button_press" && !(sig.cmd == "move_here" && SoloSigEntity(sig, SOLO_FLOOR_BUTTON_CLASSES, 48) != null)) return
 	SoloCalib.stood = true
-	SoloLog("calibration: stand ping used - stand hint done")
+	if (SoloCalib.btnDown[0] || SoloCalib.btnDown[1]) SoloCalib.standDone = true
+	SoloLog("calibration: stand ping used" + (SoloCalib.standDone ? " - stand hint done" : " (waiting for button press)"))
 }
 ::SoloCalibWatchPending <- function() { return SoloCalibWalkPending() || !SoloCalib.stood }
 // the radial override outside the gun room, while a ping hint is pending: it notes the ping and lets it through
@@ -254,12 +277,11 @@
 ::SoloCalibTutorial <- function() {
 	local me = SoloPlayerColor(Solo.human), h = Solo.human.GetOrigin(), b = Solo.bot.GetOrigin()
 	local of = function(c) { return SoloPlayerColor(Solo.human) == c ? Solo.human : Solo.bot }
-	// two-button rooms: the walker is still in the room and the stand ping has not been used yet
-	foreach (r in SOLO_CALIB_STAND) {
+	// two-button rooms: hide while the button is pressed, and end for good once pressed after a stand ping
+	foreach (i, r in SOLO_CALIB_STAND) {
 		local w = of(r.walker).GetOrigin()
 		if (w.y < r.yMin || w.y > r.yMax || h.y < -2350 || h.y > -900 || of(r.stander).GetOrigin().y < r.sMin) continue
-		// (not "somebody is on the button": the bot can step on it by a walk ping - only the stand ping ends the hint)
-		return me == r.stander || SoloCalib.stood ? "" : "stand_ping"
+		return me == r.stander || SoloCalib.standDone || SoloCalib.btnDown[i] ? "" : "stand_ping"
 	}
 	// cube room: the bot's lane
 	// (the human alone in the room is enough: the bot's lane is the other one, wherever the bot is yet)
@@ -282,6 +304,7 @@
 
 ::SoloCalibTick <- function(t) {
 	if (!SoloCalib.hooked) { SoloCalib.hooked = true; SoloCalibHook() }
+	if (!SoloCalib.btnHooked) { SoloCalib.btnHooked = true; SoloCalibHookButtons() }
 	if (!Solo.ready) return
 	// C_GameInstructor closes all open hints on player_death; re-show after respawn
 	if (Solo.human.GetHealth() <= 0) { SoloCalib.wasDead = true; return }
