@@ -206,14 +206,14 @@
 
 // hint name -> [caption, key binding (null: a plain tip)]
 ::SOLO_CALIB_HINTS <- {
-	swap = ["캐릭터 스왑", "solo_swap"]
-	gun = ["포탈 배치 핑: 봇 방의 포탈건이 쏩니다", "+mouse_menu"]
-	stand_ping = ["버튼 보고 서 있기 핑: 버튼 위에 서 있기", "+mouse_menu"]
-	press_ping = ["버튼 보고 누르기 핑: 버튼 누르기", "+mouse_menu"]
-	pickup_ping = ["큐브 보고 집기 핑: 큐브 집기", "+mouse_menu"]
-	enter_ping = ["포탈 보고 들어가기 핑: 포탈 들어가기", "+mouse_menu"]
-	walk_ping = ["바닥 보고 걷기 핑: 그곳으로 걸어가기", "+mouse_menu"]
-	place_ping = ["버튼 보고 누르기 핑: 버튼 위에 큐브 놓기", "+mouse_menu"]
+	swap = ["파트너로 전환", "solo_swap"]
+	gun = ["길게 눌러 파트너 방에 포털 생성", "+mouse_menu"]
+	stand_ping = ["버튼을 보고 서 있기 지시", "+mouse_menu"]
+	press_ping = ["버튼을 보고 누르기 지시", "+mouse_menu"]
+	pickup_ping = ["큐브를 보고 집기 지시", "+mouse_menu"]
+	enter_ping = ["포털을 보고 통과 지시", "+mouse_menu"]
+	walk_ping = ["바닥을 보고 이동 지시", "+mouse_menu"]
+	place_ping = ["버튼을 보고 큐브 놓기 지시", "+mouse_menu"]
 }
 ::SoloCalib.shown <- ""   // which hint is up ("" none, else a key of SOLO_CALIB_HINTS)
 ::SoloCalibShow <- function(which) {
