@@ -280,7 +280,17 @@ Solo.tickFns.append(SoloPanelWaitTick)
 ::SoloLookAt <- function(sig, target) {
 	// The ping menu can't target a lever directly: its trace hits the wall behind it.
 	local lever = SoloSigLever(sig)
-	if (lever != null) { SoloUseCancel(); SoloUse.reach = null; SoloLog("look ping on a lever -> pull it"); SoloBotPullLever(lever); return }
+	if (lever != null) { SoloBot.lookAfterMove = null; SoloUseCancel(); SoloUse.reach = null; SoloLog("look ping on a lever -> pull it"); SoloBotPullLever(lever); return }
+	if (SoloBotMoving()) {
+		SoloBot.lookAfterMove = target
+		SoloLog("look: queued " + SoloVecStr(target) + " for after move")
+		if (!SoloDrive.holdFwd && !SoloBotInFunnel()) {
+			SoloBot.lastFaceT = Time()
+			SoloBotFace(target)
+		}
+		return
+	}
+	SoloBot.lookAfterMove = null
 	SoloBotFace(target)
 }
 
@@ -296,6 +306,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	local ping = SoloSigPing(sig)
 	if (sig.cmd != "look") { SoloUseCancel(); SoloBot.panelWait <- null }
 	if (sig.cmd != "look" && sig.cmd.find("portal") != 0) SoloUse.reach = null   // a button ping re-arms below
+	if (sig.cmd != "look" && sig.cmd.find("portal_place") != 0) SoloBot.lookAfterMove = null
 	if (sig.cmd == "lever_pull") {   // the lever's own ping menu (radialmenu.txt "Entity.SoloLever", the plugin)
 		local lever = SoloSigLever(sig)
 		if (lever == null) { SoloHud("가리킨 레버를 찾지 못함", 1.2); return }
@@ -432,6 +443,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		local old = SoloUse.laser
 		if (old != null && old.move != null && old.move == SoloBot.move) SoloBotStop()
 		SoloUse.laser = null
+		SoloBot.lookAfterMove = null
 		local held = SoloUse.held
 		if (SoloIsReflectCube(held) && SoloHolding(held)) {
 			local look = clone sig
