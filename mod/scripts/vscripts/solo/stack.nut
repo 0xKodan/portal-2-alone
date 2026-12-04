@@ -108,7 +108,7 @@
 	local m = SoloBot.move, landing = m != null && ("portalRun" in m) ? m : null
 	SoloStack.on = false
 	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, deadline = 0.0, started = false, cdUntil = 0.0, landing = landing,
-		cdRaw = null, cdShown = 0, cdNext = null, flight = -1, flown = false, air = null }
+		cdRaw = null, cdShown = 0, cdNext = null, cdMerged = false, flight = -1, flown = false, air = null }
 	SoloLog("stack: run " + items.len() + " action(s)")
 	if (landing == null) SoloStackDo()
 	else SoloLog("stack: waiting for propulsion landing")
@@ -164,6 +164,7 @@
 	r.cdUntil = Time() + secs
 	r.cdRaw = ("raw" in it) && it.raw.find("signify ") == 0 ? it.raw : null
 	r.cdShown = 0
+	r.cdMerged <- false   // the next action is folded into the wait (r.i moved on): the HUD still shows the wait until zero
 	local next = r.i + 1 < r.items.len() ? r.items[r.i + 1] : null
 	r.cdNext = next != null && next.cmd != "countdown" ? next : null
 	SoloStackCountdownPings(Time())
@@ -174,10 +175,11 @@
 		if ((next.cmd.find("button") == 0 || lever != null) && nearButton) {
 			::SoloCountdownForce = lever != null ? lever : SoloSigEntity(next, SOLO_PEDESTAL_CLASSES, 96)
 			r.i++   // the press is part of the wait now (its ping: on zero, cdNext)
+			r.cdMerged = true
 			SoloBotCountdown(next, secs); SoloStackDispatched(0.6 + secs)
 			return
 		}
-		if (next.cmd.find("portal_place") == 0) { r.i++; SoloBotCountdownFire(next, secs); SoloStackDispatched(0.5 + secs); return }
+		if (next.cmd.find("portal_place") == 0) { r.i++; r.cdMerged = true; SoloBotCountdownFire(next, secs); SoloStackDispatched(0.5 + secs); return }
 	}
 	SoloStackDispatched(secs)
 }
@@ -380,11 +382,14 @@ Solo.tickFns.append(SoloStackTick)
 			local left = r.cdUntil - Time()
 			if (left > 0) { local n = ceil(left).tointeger(); parts.append(u + "Cd" + (n < 1 ? 1 : (n > 9 ? 9 : n)) + "=1") }
 		}
+		// the action being done: while a wait with the next action folded into it counts down, still the wait
+		local cur = r == null ? -1 : r.i
+		if (r != null && ("cdMerged" in r) && r.cdMerged && r.cdUntil > Time()) cur = r.i - 1
 		foreach (i, it in items) {
 			if (i >= SOLO_STACK_MAX) break
 			local k = SoloStackSlot(i, items.len())
 			// the icon's colour (tools/stackhud.py): grey still to come, orange being done, blue done
-			local state = r == null || i > r.i ? "" : (i == r.i ? "R" : "D")
+			local state = r == null || i > cur ? "" : (i == cur ? "R" : "D")
 			parts.append("Sk" + k + "_" + SoloStackIcon(it) + state + "=1")
 		}
 	}
