@@ -179,6 +179,16 @@
 // Hold +duck for `secs`, then let go. The release is not a SoloLater: a new order (SoloBotStop -> SoloUseCancel) clears
 // those, and a crouch-jump interrupted by a move ping left the bot crouching for good.
 ::SoloBotDuckUntil <- 0.0
+// A step up to this far above the feet is cleared by a plain native jump (feet ~43u up at the top, tests/drive_measure);
+// only a higher one needs the crouch-jump (feet ~60u). Was 30 by guess - mp_coop_catapult_1's 34u floor-portal step,
+// an easy plain jump, got a crouch-jump.
+::SOLO_DUCKJUMP_ABOVE <- 38.0
+// A new order from the human (move ping, stop): stand up at once instead of waiting out the crouch-jump's timer
+// (always sent: a duck left held some other way - before this fix, a move ping cancelled the release - is let go too)
+::SoloBotDuckRelease <- function() {
+	::SoloBotDuckUntil = 0.0
+	SoloBotCmd("-duck")
+}
 ::SoloBotDuckFor <- function(secs) {
 	SoloBotCmd("+duck")
 	local until = Time() + secs

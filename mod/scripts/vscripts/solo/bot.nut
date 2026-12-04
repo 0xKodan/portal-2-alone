@@ -38,6 +38,7 @@
 	if ("SoloExitLift" in getroottable()) SoloExitLift.target = null
 	SoloBot.move = null
 	SoloBot.act = null
+	SoloBotDuckRelease()
 	SoloBotBrake()
 }
 
@@ -568,7 +569,7 @@
 ::SoloReplanBudget <- 1
 ::SoloBotGoTo <- function(dest) { SoloBotGoToThen(dest, null, null) }
 // user-issued move: fresh re-plan budget
-::SoloBotCommandGoTo <- function(dest) { ::SoloReplanBudget = 1; SoloBot.ledgeTries <- 0; SoloFireClearResume(); SoloBotGoTo(dest) }
+::SoloBotCommandGoTo <- function(dest) { SoloBotDuckRelease(); ::SoloReplanBudget = 1; SoloBot.ledgeTries <- 0; SoloFireClearResume(); SoloBotGoTo(dest) }
 
 // `tail` = extra waypoints appended after reaching dest (e.g. a portal entry); onDone(ok) when finished
 ::SoloBotGoToThen <- function(dest, tail, onDone) {
@@ -1033,7 +1034,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		}
 		// native: a crouch-jump (feet up ~60u at the top), started where the feet reach the edge at the wall
 		if (SOLO_NATIVE_MOVE && need > SOLO_STEP_UP) {
-			local duck = need > 30.0
+			local duck = need > SOLO_DUCKJUMP_ABOVE
 			local h = need + 6.0 - (duck ? 18.0 : 0.0), vz = SOLO_NATIVE_JUMP_SPEED
 			local disc = vz * vz - 2.0 * SOLO_GRAVITY * (h > 0 ? h : 0.0)
 			local tr = disc > 0 ? (vz - sqrt(disc)) / SOLO_GRAVITY : vz / SOLO_GRAVITY
@@ -1070,7 +1071,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 				if (SoloFindFloor(c.x, c.y, po.z + 8, po.z - 8) != null) { edge = s; break }
 			}
 			if (edge == null) edge = flat
-			local duck = need > 30.0
+			local duck = need > SOLO_DUCKJUMP_ABOVE
 			local h = need + 6.0 - (duck ? 18.0 : 0.0), vz = SOLO_NATIVE_JUMP_SPEED
 			local disc = vz * vz - 2.0 * SOLO_GRAVITY * (h > 0 ? h : 0.0)
 			local tr = disc > 0 ? (vz - sqrt(disc)) / SOLO_GRAVITY : vz / SOLO_GRAVITY
@@ -1430,8 +1431,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		m.jumped = true
 		// something low overhead (a light bridge: an entity floor 40-140u above us): jump crouched (36u hull)
 		local low = SoloEntFloorZ(o.x, o.y, o.z + 140, o.z + 40) != null || SoloEntFloorZ(wp.pos.x, wp.pos.y, wp.pos.z + 120, wp.pos.z + 30) != null
-		// a native jump lifts the feet ~43u: a step up near SOLO_JUMP_UP (44) needs the legs pulled up (crouch-jump)
-		if (low || (SOLO_NATIVE_MOVE && wp.pos.z - o.z > 30.0)) SoloBotDuckJump(); else SoloBotJump()
+		// a native jump lifts the feet ~43u (tests/drive_measure): only a step up close to that needs the legs pulled up (crouch-jump)
+		if (low || (SOLO_NATIVE_MOVE && wp.pos.z - o.z > SOLO_DUCKJUMP_ABOVE)) SoloBotDuckJump(); else SoloBotJump()
 		v = bot.GetVelocity()   // keep the jump: the steering below writes v.z back
 	}
 
