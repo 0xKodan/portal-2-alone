@@ -1883,15 +1883,28 @@ static bool RadialOnWait(char* menu) {
     const char* c = RadialArmedCommand(menu);
     return c && strcmp(c, "countdown") == 0;
 }
-// the armed wait wedge shows its seconds (the game's countdown_1..3, ours 4..9: tools/stackhud.py)
+// a button's command ("" when it has none)
+static const char* RadialButtonCommand(char* button) {
+    if (!button) return "";
+    typedef void*(__thiscall * GetCommand)(void*);
+    void* kv = (*reinterpret_cast<GetCommand**>(button))[0x3F8 / 4](button);
+    if (!kv) return "";
+    typedef const char*(__thiscall * GetString)(void*, const char*, const char*);
+    const char* c = reinterpret_cast<GetString>(g_waitClient + 0x62FAD0)(kv, "command", "");
+    return c ? c : "";
+}
+// while stacking the wait wedge shows its seconds (the game's countdown_1..3, ours 4..9: tools/stackhud.py) - armed
+// or not, so the menu opens with countdown_3 already up rather than the stopwatch until the cursor gets there
 static void RadialShowWait(char* menu) {
-    int armed = *reinterpret_cast<int*>(menu + 0x1E8);
-    char* button = *reinterpret_cast<char**>(menu + 0x1C4 + 4 * armed);
     char icon[64];
     if (g_waitSecs <= 3) _snprintf_s(icon, sizeof(icon), _TRUNCATE, "hud/commands/countdown_%d", g_waitSecs);
     else _snprintf_s(icon, sizeof(icon), _TRUNCATE, "solo/countdown_%d", g_waitSecs);
     typedef void(__thiscall * SetImage)(void*, const char*);
-    reinterpret_cast<SetImage>(g_waitClient + 0x3BE0A0)(button, icon);
+    for (int i = 0; i < 9; i++) {
+        char* button = *reinterpret_cast<char**>(menu + 0x1C4 + 4 * i);
+        if (button && strcmp(RadialButtonCommand(button), "countdown") == 0)
+            reinterpret_cast<SetImage>(g_waitClient + 0x3BE0A0)(button, icon);
+    }
 }
 static void WheelHint(bool on) {
     if (on == g_wheelHint) return;
@@ -1907,9 +1920,8 @@ static void __fastcall RadialArmHook(char* menu, void*, int dir) {
     reinterpret_cast<void(__thiscall*)(void*, int)>(g_armTramp)(menu, dir);
     __try {
         g_radialMenu = menu;
-        bool on = RadialOnWait(menu);
-        if (on) RadialShowWait(menu);
-        WheelHint(on);
+        if (g_stackStacking) RadialShowWait(menu);
+        WheelHint(RadialOnWait(menu));
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("wait wheel: arm fault"); }
 }
 // the menu is up: its panel, found by name under the client root (kept while the name still matches - the HUD is
