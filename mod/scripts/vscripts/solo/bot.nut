@@ -530,9 +530,8 @@
 ::SoloBotDuckJump <- function() {
 	if (!SoloOnGround(Solo.bot)) return
 	SoloLog("bot crouch-jump at " + SoloVecStr(Solo.bot.GetOrigin()))
-	SoloBotCmd("+duck")
+	SoloBotDuckFor(0.9)
 	SoloBotNativeJump(true)
-	SoloLater(0.9, function() { SoloBotCmd("-duck") })
 }
 
 ::SoloBotJump <- function() {
@@ -956,7 +955,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		SoloLog(format("portal laser X-jump takeoff: spd %.0f, sIn %.0f, sOut %.0f (air reach %.0f), lat %.1f, gap %.0f%s",
 			hspd, span == null ? -1.0 : span.sIn, span == null ? -1.0 : span.sOut, hspd * (t2 - t1), latErr, gap,
 			plan.duck ? " (crouch)" : ""))
-		if (plan.duck) { SoloBotCmd("+duck"); SoloLater(0.95, function() { SoloBotCmd("-duck") }) }
+		if (plan.duck) { SoloBotDuckFor(0.95) }
 		SoloBotVel(Vector(dir.x * SOLO_WALK_SPEED, dir.y * SOLO_WALK_SPEED, SOLO_NATIVE_JUMP_SPEED))
 		return true
 	}
@@ -1041,7 +1040,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			if (gap < speed * tr * 0.9 + 16.0) {
 				m.pjT <- t
 				SoloLog(format("portal jump: edge %.0f above feet, native%s, gap %.0f", need, duck ? " crouch-jump" : " jump", gap))
-				if (duck) { SoloBotCmd("+duck"); SoloLater(0.9, function() { SoloBotCmd("-duck") }) }
+				if (duck) { SoloBotDuckFor(0.9) }
 				SoloBotVel(Vector(want.x, want.y, vz))
 				return
 			}
@@ -1078,7 +1077,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			if (edge - SOLO_HALF < speed * tr * 0.9 + 16.0) {
 				m.pjT <- t
 				SoloLog(format("portal jump: floor portal %.0f above feet, native%s, edge %.0f out", need, duck ? " crouch-jump" : " jump", edge))
-				if (duck) { SoloBotCmd("+duck"); SoloLater(0.9, function() { SoloBotCmd("-duck") }) }
+				if (duck) { SoloBotDuckFor(0.9) }
 				SoloBotVel(Vector(want.x, want.y, vz))
 				return
 			}
