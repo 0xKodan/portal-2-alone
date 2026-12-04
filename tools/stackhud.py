@@ -251,10 +251,10 @@ def main():
         out.append(image("SkUCd%d" % n, tx + 64, ROW_TITLE2 - 4, 22, 22, img=CD_ICONS[n - 1], z=2))
     # over the box while the ping menu points at the wait (the plugin shows it): the wheel sets its seconds
     out.append(image("SkWheelBg", BOX_X, BOX_Y - 24, BOX_W, 20, fill=BG, z=0))
-    out.append(label("SkWheel", tx, BOX_Y - 21, BOX_W - 2 * PAD, 15, "휠: 대기 시간",
+    out.append(label("SkWheel", tx, BOX_Y - 21, BOX_W - 2 * PAD, 15, "휠을 사용해 대기 시간 조절",
                      color="255 220 120 255", z=2))
     out.append(image("SkUWheelBg", BOX_X, BOX_Y2 - 24, BOX_W, 20, fill=BG, z=0))
-    out.append(label("SkUWheel", tx, BOX_Y2 - 21, BOX_W - 2 * PAD, 15, "휠: 대기 시간",
+    out.append(label("SkUWheel", tx, BOX_Y2 - 21, BOX_W - 2 * PAD, 15, "휠을 사용해 대기 시간 조절",
                      color="255 220 120 255", z=2))
     out.append(label("SkEmpty", tx, ROW_ICONS + 4, BOX_W - 2 * PAD, 15, "핑으로 행동을 추가", color="170 176 184 255", z=2))
     for i in range(SLOTS):
