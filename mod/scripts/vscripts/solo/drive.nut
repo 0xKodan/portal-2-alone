@@ -176,8 +176,18 @@
 	else SoloServerCmd("cmd1 solo_botdrive " + key + " " + SOLO_DRIVE_HOLD)
 }
 
+// Hold +duck for `secs`, then let go. The release is not a SoloLater: a new order (SoloBotStop -> SoloUseCancel) clears
+// those, and a crouch-jump interrupted by a move ping left the bot crouching for good.
+::SoloBotDuckUntil <- 0.0
+::SoloBotDuckFor <- function(secs) {
+	SoloBotCmd("+duck")
+	local until = Time() + secs
+	if (until > ::SoloBotDuckUntil) ::SoloBotDuckUntil = until
+}
+
 // First in the tick list: a tick that did not drive lets go (the previous tick's request is cleared here).
 ::SoloDriveTick <- function(t) {
+	if (::SoloBotDuckUntil > 0.0 && t >= ::SoloBotDuckUntil) { ::SoloBotDuckUntil = 0.0; SoloBotCmd("-duck") }
 	local d = SoloDrive
 	if (!d.asked && t < d.holdUntil && d.holdOver != null && Solo.bot != null && Solo.bot.IsValid()) {
 		local o = Solo.bot.GetOrigin(), v = Solo.bot.GetVelocity(), vdes = SoloFlat(d.holdOver - o) * 5.0
