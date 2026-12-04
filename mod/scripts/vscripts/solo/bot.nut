@@ -1059,6 +1059,31 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			}
 		}
 	}
+	// raised floor portal (on a step/platform up to SOLO_JUMP_UP above our floor - the search links it straight from
+	// the low floor, mp_coop_catapult_1): walking in only bumps the step, so jump onto the platform from its edge
+	if (!wall && SOLO_NATIVE_MOVE && SoloOnGround(bot) && (!("pjT" in m) || t - m.pjT > 0.8)) {
+		local need = po.z - o.z
+		if (need > SOLO_STEP_UP) {
+			// the platform's edge along the way in: the first spot with floor at the portal's height
+			local flat = SoloFlat(po - o).Length(), edge = null
+			for (local s = 8.0; s <= flat; s += 8.0) {
+				local c = o + dir * s
+				if (SoloFindFloor(c.x, c.y, po.z + 8, po.z - 8) != null) { edge = s; break }
+			}
+			if (edge == null) edge = flat
+			local duck = need > 30.0
+			local h = need + 6.0 - (duck ? 18.0 : 0.0), vz = SOLO_NATIVE_JUMP_SPEED
+			local disc = vz * vz - 2.0 * SOLO_GRAVITY * (h > 0 ? h : 0.0)
+			local tr = disc > 0 ? (vz - sqrt(disc)) / SOLO_GRAVITY : vz / SOLO_GRAVITY
+			if (edge - SOLO_HALF < speed * tr * 0.9 + 16.0) {
+				m.pjT <- t
+				SoloLog(format("portal jump: floor portal %.0f above feet, native%s, edge %.0f out", need, duck ? " crouch-jump" : " jump", edge))
+				if (duck) { SoloBotCmd("+duck"); SoloLater(0.9, function() { SoloBotCmd("-duck") }) }
+				SoloBotVel(Vector(want.x, want.y, vz))
+				return
+			}
+		}
+	}
 	SoloBotVel(Vector(want.x, want.y, v.z))
 }
 
