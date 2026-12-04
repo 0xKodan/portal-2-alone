@@ -234,7 +234,7 @@ Solo.tickFns.append(SoloExitLiftTick)
 
 ::SoloMapPingFloor <- null
 ::SoloBotCommandMovePing <- function(ping, raw) {
-	::SoloFireWalkPing <- null   // (a move order: no shot's walk to drop later)
+	SoloFireClearResume()   // (a move order: no shot's walk/resume to keep)
 	local dest = SoloPingFloorPoint(ping)
 	local floor = SoloMapPingFloor != null ? SoloMapPingFloor(ping, dest) : null
 	if (floor != null) {
@@ -248,6 +248,7 @@ Solo.tickFns.append(SoloExitLiftTick)
 
 // Entry point for a floor destination: exit-aware SoloBotCommandGoTo
 ::SoloBotCommandMove <- function(dest, raw) {
+	SoloFireClearResume()
 	if (SoloBotMoveGate(dest, null)) return   // a floor on the way comes up later (radial.nut)
 	::SoloReplanBudget = 1
 	SoloBot.ledgeTries <- 0

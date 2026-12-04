@@ -23,6 +23,7 @@
 	unmatched = []  // { portal, t }               moves waiting for a human shot event
 	shots = []      // { shooter, group, idx, t }  human shot events waiting for a move (event order is not guaranteed)
 	hooked = {}
+	placedHooked = {}
 	last = {}       // portal -> transform snapshot string
 	lastScan = -100.0
 }
@@ -97,6 +98,10 @@
 	}
 	e = null
 	while ((e = Entities.FindByClassname(e, "prop_portal")) != null) {
+		if (!(e in SoloPortal.placedHooked)) {
+			SoloPortal.placedHooked[e] <- true
+			EntFireByHandle(e, "AddOutput", "OnPlacedSuccessfully !self:RunScriptCode:SoloOnPortalPlacedEvent(self):0:-1", 0, null, null)
+		}
 		if (e in SoloPortal.hooked) continue
 		SoloPortal.hooked[e] <- true
 		SoloPortal.last[e] <- SoloPortalKey(e)
@@ -247,6 +252,21 @@
 	while ((e = Entities.FindByClassname(e, "prop_portal")) != null)
 		if (e.GetOrigin().Length() > 1 && !(e in SoloPortal.info)) out.append(e)
 	return out
+}
+
+// Real placement confirmation from prop_portal's OnPlacedSuccessfully output: catches a fizzled portal reopened at
+// the exact same origin/angles (where SoloPortalsPoll sees no transform change and left open=false).
+::SoloOnPortalPlacedEvent <- function(portal) {
+	if (portal == null || !portal.IsValid() || portal.GetOrigin().Length() <= 1) return
+	local now = Time()
+	SoloPortal.last[portal] <- SoloPortalKey(portal)
+	if (portal in SoloPortal.info) {
+		local k = SoloPortal.info[portal]
+		if (k.open && now - k.placedAt < 0.05) return   // already handled by SoloPortalsPoll on this tick
+	}
+	foreach (u in SoloPortal.unmatched)
+		if (u.portal == portal && now - u.t < 0.05) return
+	SoloOnPortalPlaced(portal)
 }
 
 // portal entities that moved since the last look -> placed

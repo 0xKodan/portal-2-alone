@@ -35,6 +35,8 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 // the body really stands on; the folding panels drawn over them and the "collision_stairs" mover gave floors 100u off
 // (one sloped the wrong way) - the stairs looked like a wall and the bot stopped at the bottom.
 ::SOLO_ENTFLOOR_SKIP <- {
+	// Sinking grate trap over goo in the cube-catch room: stepping on it triggers trigger_box_kill and sinks into goo.
+	mp_coop_start = ["move_box_kill"]
 	mp_coop_tbeam_maze = ["collision_stairs", "robo_rampa_01_panel"]
 	// Use the continuous move_stairs collision ramp instead of the separate animated panels.
 	mp_coop_tbeam_laser_1 = ["robo_rampa_01_panel"]

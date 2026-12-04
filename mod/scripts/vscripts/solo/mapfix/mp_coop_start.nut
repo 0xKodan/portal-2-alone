@@ -11,6 +11,12 @@
 // While the human plays the wrong colour: on-screen hint to swap with H.
 
 ::SoloCalib <- { need = 0, hooked = false, gunRoom = false, taken = {} }   // need: 0 none, 1 blue, 2 orange
+
+// Sinking grate trap over goo in the cube-catch room (func_movelinear "move_box_kill", x -10148..-10048, y 1520..1568,
+// z 110..118): stepping on it fires trigger_box_kill and sinks into the goo below, so keep the bot off it.
+::SoloPathMapHazards = function(hazards) {
+	hazards.append({ mins = Vector(-10160, 1510, 40), maxs = Vector(-10036, 1580, 130) })
+}
 // places where the course can only go on as one colour: while the human stands there as the other one, the swap hint
 // is up (centre, radius, the colour that has to play there)
 ::SOLO_CALIB_SWAP_ZONES <- [

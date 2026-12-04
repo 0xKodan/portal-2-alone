@@ -891,6 +891,8 @@ static unsigned int ProbeGel(const CCommand& args, int count, bool wall) {
     return mask;
 }
 
+#include "solo_path.h"
+
 // ---- swap counter on the game's own challenge-mode HUD (CHUDChallengeStats: lower right, black 0 0 0 180 box) ----
 // The element only draws on challenge maps and shows the co-op game rules' portal count (+0x70). Two patches in
 // client.dll (this build; the bytes are checked first, nothing is written if they differ):
@@ -2342,8 +2344,8 @@ public:
         }
     }
     virtual void ServerActivate(void*, int, int) {}                                // 6
-    virtual void GameFrame(bool simulating) { PerfFrame(); ReportFrame(); EdgeRefreshFrame(); if (simulating) ++g_serverTicks; }   // 7
-    virtual void LevelShutdown() { g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); }      // 8
+    virtual void GameFrame(bool simulating) { PerfFrame(); ReportFrame(); EdgeRefreshFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void LevelShutdown() { g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -2354,6 +2356,7 @@ public:
     virtual PLUGIN_RESULT ClientCommand(void* edict, const CCommand& args) {      // 16
         if (args.argc <= 0 || !args.argv[0]) return PLUGIN_CONTINUE;
         LearnEdicts(edict);
+        if (solo_path::HandlePathCommand(args)) return PLUGIN_STOP;
         // a faith plate: origin, forward / left / up, entity index (solo/bot.nut SoloHookCatapults)
         if (_stricmp(args.argv[0], "solo_radial_catapult") == 0 && (args.argc == 13 || args.argc == 14)) {
             if (g_coopView && g_catapultMenuSite) {

@@ -28,7 +28,7 @@
 		SoloBotCmd(format("setang %.3f %.3f 0", a.back.ang.x, a.back.ang.y))
 	}
 	SoloPathCancel()
-	::SoloFireWalkPing <- null
+	SoloFireClearResume()
 	try { SoloUseCancel() } catch (e) {}
 	SoloBot.pending = null
 	SoloBot.doorWait = null
@@ -66,19 +66,16 @@
 ::SoloBotFire <- function(idx, ping) {
 	local bot = Solo.bot, gun = SoloGunOf(bot)
 	if (gun == null) { SoloHud("봇이 포탈건을 가지고 있지 않음", 1.5); return }
+	if (Solo.assist && !SoloSettled()) { SoloHud("보조 발사는 봇이 착지한 뒤에 가능", 1.2); return }
 	// a newer shot order drops the walk an older one is still on (mp_coop_paint_crazy_box: the second ping landed from
 	// where the bot stood, then the first one's walk went on, wandered off over the gel and gave up "hidden")
 	if (::SoloFireWalkPing != null && ::SoloFireWalkPing != ping) {
-		local old = ::SoloFireWalkPing
 		::SoloFireWalkPing = null
 		SoloLog("fire: a new shot order - dropping the walk to shoot the previous one from")
 		SoloPathCancel()
 		SoloBot.move = null
 		SoloBot.pending = null
-		if ("resumeMove" in old && old.resumeMove != null && !("resumeMove" in ping)) ping.resumeMove <- old.resumeMove
-		old.resumeMove <- null
 	}
-	if (Solo.assist && !SoloSettled()) { SoloHud("보조 발사는 봇이 착지한 뒤에 가능", 1.2); return }
 	if (Solo.assist) {
 		// Assist: the bot's real gun fires from the human's eye along the human's view, so the game's
 		// placement correction (helpers, bumping, surface checks) applies exactly as for a real shot.
@@ -218,21 +215,35 @@
 }
 
 // A shot fired on the way goes on with the move; one that has to walk to another spot first (the target hidden from
-// here) took the move over - remember the move it interrupted, and pick it up again once that shot is done (or given up)
+// here) took the move over - remember the move it interrupted, and pick it up again once the shot(s) are done (or given up).
+// Kept as bot-wide state rather than on a single ping so a second portal ping arriving during the shot's aim/verify/trace
+// window does not drop the interrupted move.
+::SoloFireResumeMove <- null
+::SoloFireClearResume <- function() {
+	::SoloFireWalkPing <- null
+	::SoloFireResumeMove <- null
+}
+::SoloFireShotBusy <- function() {
+	if (SoloBot.act != null || ::SoloFireWalkPing != null) return true
+	local r = ::SoloShotReq
+	return r != null && (!("kind" in r) || r.kind == "spot")
+}
 ::SoloFireKeepMove <- function(ping) {
-	if ("resumeMove" in ping) return   // (the first one only: later ones are the walk to the spot itself)
-	local m = SoloBot.move, p = SoloBot.pending, fn = null
+	if (::SoloFireResumeMove != null || ::SoloFireWalkPing != null) return   // (the first one only: later ones are the walk to the spot itself)
+	local m = SoloBot.move, p = SoloBot.pending, s = SoloPath.search, fn = null
 	if (m != null && "retry" in m) fn = m.retry
 	else if (m != null && "goal" in m && m.onDone == null) { local g = m.goal; fn = function() : (g) { SoloBotGoTo(g) } }
 	else if (p != null) fn = function() : (p) { SoloBotGoToThen(p.dest, p.tail, p.onDone) }
-	ping.resumeMove <- fn
+	else if (s != null && "retry" in s) fn = s.retry
+	::SoloFireResumeMove = fn
 	if (fn != null) SoloLog("fire: the walk to a spot to shoot from interrupts a move - it goes on after the shot")
 }
 ::SoloFireResume <- function(ping) {
-	if (!("resumeMove" in ping) || ping.resumeMove == null) return
-	local fn = ping.resumeMove
-	ping.resumeMove = null
-	if (SoloBot.move != null || SoloBot.pending != null || SoloBot.act != null) return   // a newer command took over meanwhile
+	if (::SoloFireResumeMove == null) return
+	if (SoloFireShotBusy()) return   // another shot order is still in flight - keep the move until it finishes
+	local fn = ::SoloFireResumeMove
+	::SoloFireResumeMove = null
+	if (SoloBot.move != null || SoloBot.pending != null || SoloPath.search != null) return   // a newer move took over meanwhile
 	SoloLog("fire: shot done - going on with the interrupted move")
 	::SoloReplanBudget = 1
 	fn()
@@ -538,7 +549,8 @@
 	// path[0] is the start cell; skip it if we're already there
 	local k = (path.len() > 1 && SoloFlat(path[0].pos - o).Length() < SOLO_CELL) ? 1 : 0
 	SoloBot.move = { path = path, k = k, goal = goal, t0 = t, wpT0 = t, lastOrg = o, lastCheckT = t, lastCheckPos = o,
-		jumped = false, stuckChecks = 0, replans = 0, onDone = onDone, target = goal, useGel = SoloGelAvailable() }
+		jumped = false, laserJumpT = -100.0, stuckChecks = 0, replans = 0, onDone = onDone, target = goal, useGel = SoloGelAvailable() }
+	if ("SoloLaserScan" in getroottable()) SoloLaserScan(true)
 }
 
 // Floor point under the bot
@@ -557,7 +569,7 @@
 ::SoloReplanBudget <- 1
 ::SoloBotGoTo <- function(dest) { SoloBotGoToThen(dest, null, null) }
 // user-issued move: fresh re-plan budget
-::SoloBotCommandGoTo <- function(dest) { ::SoloReplanBudget = 1; SoloBot.ledgeTries <- 0; ::SoloFireWalkPing <- null; SoloBotGoTo(dest) }
+::SoloBotCommandGoTo <- function(dest) { ::SoloReplanBudget = 1; SoloBot.ledgeTries <- 0; SoloFireClearResume(); SoloBotGoTo(dest) }
 
 // `tail` = extra waypoints appended after reaching dest (e.g. a portal entry); onDone(ok) when finished
 ::SoloBotGoToThen <- function(dest, tail, onDone) {
@@ -634,6 +646,7 @@
 			SoloBotFollow(partial, dest, null)
 		}
 	})
+	if (SoloPath.search != null) SoloPath.search.retry <- function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }
 }
 
 // Walk up to a closed door (the first floor outside its frame-sized box, on our side), wait there, and run
@@ -697,11 +710,20 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 
 // Walk into a portal (entity). Path to the floor in front of it, then push through it.
 ::SoloBotEnterPortal <- function(portal, onPassed = null) {
+	SoloFireClearResume()
 	SoloFling.s = null
 	local n = portal.GetForwardVector(), o = portal.GetOrigin()
 	local entry = null
+	local laserPlan = null
 	if (fabs(n.z) < 0.5) {
-		entry = SoloFindFloor(o.x + n.x * 40, o.y + n.y * 40, o.z + 8, o.z - 160)
+		if ("SoloPortalLaserPickPlan" in getroottable()) {
+			laserPlan = SoloPortalLaserPickPlan(portal, Solo.bot.GetOrigin())
+			if (laserPlan != null) {
+				entry = laserPlan.entry
+				SoloLog(format("portal enter (laser X-jump): side %s -> exit %s (h %.0f)", SoloVecStr(entry), SoloVecStr(laserPlan.exit), laserPlan.relZ))
+			}
+		}
+		if (entry == null) entry = SoloFindFloor(o.x + n.x * 40, o.y + n.y * 40, o.z + 8, o.z - 160)
 		if (entry != null && o.z - entry.z > 174) entry = null   // bottom edge out of jumping reach
 		if (entry == null) entry = SoloWallPortalSideEntry(o, n, 174.0)   // past a walkway's end: from the side
 	}
@@ -723,7 +745,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if (onPassed != null) onPassed(false)
 		return
 	}
-	SoloBotGoToThen(entry, [{ pos = o, type = "portal", portal = portal }], function(ok) : (onPassed) {
+	local pwp = { pos = o, type = "portal", portal = portal }
+	if (laserPlan != null) pwp.laserPlan <- laserPlan
+	SoloBotGoToThen(entry, [pwp], function(ok) : (onPassed) {
 		SoloHud(ok ? "봇: 포탈 통과" : "봇: 포탈 진입 실패", 1.2)
 		if (onPassed != null) onPassed(ok)
 	})
@@ -744,6 +768,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 }
 // Walk to the floor beside the plate (the bot's side), then straight onto its centre - the catapult does the rest.
 ::SoloBotOntoFaithPlate <- function(plate) {
+	SoloFireClearResume()
 	local o = plate.pos
 	local toBot = SoloNorm(SoloFlat(Solo.bot.GetOrigin() - o))
 	if (toBot.Length() < 0.5) toBot = Vector(1, 0, 0)
@@ -824,10 +849,158 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	return SoloNorm(want + push) * spd
 }
 
+// Entering a wall portal with an active laser passing through it (diagonal X-jump):
+// stand beside the laser near the portal, face the opposite side of the laser beyond the exit portal,
+// take a brief straight run-up and jump + hold W straight through (no mid-air steering).
+::SoloBotLaserPortalStep <- function(t, m, portal, o, v) {
+	local bot = Solo.bot, po = portal.GetOrigin(), pnH = SoloNorm(SoloFlat(portal.GetForwardVector()))
+	local plan = null
+	if ("laserPortal" in m && m.laserPortal.portal == portal) {
+		if (m.laserPortal.phase == "off") return false
+		plan = m.laserPortal.plan
+	}
+	else {
+		local lwp = ("path" in m && m.k < m.path.len()) ? m.path[m.k] : null
+		if (lwp != null && "laserPlan" in lwp && lwp.portal == portal) plan = lwp.laserPlan
+		else plan = SoloPortalLaserPickPlan(portal, o)
+		if (plan == null) {
+			// Head-height laser (58..72u): walk through crouched
+			local lb = SoloPortalLaser(portal)
+			if (lb != null) {
+				local relZ = lb.z - o.z
+				if (relZ > 58.0 && relZ <= 72.0) {
+					local dir = SoloNorm(SoloFlat((po - pnH * 48.0) - o))
+					SoloBotDriveWish(dir * SOLO_WALK_SPEED, SOLO_IN_DUCK)
+					return true
+				}
+			}
+			return false
+		}
+		m.laserPortal <- { portal = portal, plan = plan, phase = "align", runT = -100.0, jumpT = -100.0, tries = 0 }
+		SoloLog(format("portal laser X-jump: entry %s -> img %s -> exit %s (h %.0f, lat %.1f)",
+			SoloVecStr(plan.entry), SoloVecStr(plan.image), SoloVecStr(plan.exit), plan.relZ, plan.crossLat))
+	}
+
+	local lp = m.laserPortal
+	local onGround = SoloOnGround(bot)
+
+	if (lp.phase == "align") {
+		local ds = SoloFlat(plan.entry - o), edist = ds.Length()
+		if (!onGround) {
+			if (edist > 12.0) SoloBotVel(Vector(SoloNorm(ds).x * SOLO_WALK_SPEED, SoloNorm(ds).y * SOLO_WALK_SPEED, v.z))
+			else SoloBotVel(Vector(0, 0, v.z))
+			return true
+		}
+		if (edist > 10.0) {
+			local sdir = SoloNorm(ds), want = sdir * SOLO_WALK_SPEED
+			local ahead = SoloLaserAhead(o, sdir, edist, SoloDot(SoloFlat(v), sdir))
+			if (ahead != null && (!("laserJumpT" in m) || t - m.laserJumpT > 0.6)) {
+				m.laserJumpT <- t
+				if (ahead.relZ > 26.0) SoloBotDuckJump(); else SoloBotJump()
+				SoloLog(format("portal laser align jump (dist %.0f, h %.0f)", ahead.dist, ahead.relZ))
+				v = bot.GetVelocity()
+			}
+			SoloBotVel(Vector(want.x, want.y, v.z))
+			return true
+		}
+		// At the take-off spot: face the opposite side of the exit laser and kill sideways momentum before running
+		local a = SoloVecAng(plan.dir)
+		SoloBotCmd(format("setang 0 %.2f 0", a[1]))
+		local hv = SoloFlat(v), fwdSpd = SoloDot(hv, plan.dir)
+		local latSpd = (hv - plan.dir * fwdSpd).Length()
+		if (latSpd > 35.0 || fwdSpd < -15.0) {
+			SoloBotVel(Vector(0, 0, v.z))
+			return true
+		}
+		lp.phase = "run"; lp.runT = t; lp.jumpT = -100.0
+	}
+
+	// phase == "run": along the line entry -> image on the ground (sideways error corrected while running), jump
+	// so the feet clear the beam just as the hull reaches it, then hold W straight through (no mid-air steering)
+	local dir = plan.dir
+	if (!onGround) {
+		SoloBotDriveWish(dir * SOLO_DRIVE_KEY, plan.duck ? SOLO_IN_DUCK : 0)
+		return true
+	}
+	if (lp.jumpT > 0.0 && t - lp.jumpT > 0.25) {
+		// Landed without crossing the portal: take the plan for the side it is on now (going back over the beam
+		// to the old start cost several more jumps) and try again
+		lp.tries++
+		if (lp.tries >= 4) {
+			SoloLog("portal laser X-jump: gave up after " + lp.tries + " tries - walking in")
+			lp.plan = null; lp.phase = "off"
+			return false
+		}
+		local np = SoloPortalLaserPickPlan(portal, o)
+		if (np != null) { lp.plan = np; plan = np }
+		lp.phase = "align"; lp.jumpT = -100.0
+		SoloLog("portal laser X-jump: landed short at " + SoloVecStr(o) + " - re-aligning at " + SoloVecStr(plan.entry))
+		return true
+	}
+	local side = Vector(-dir.y, dir.x, 0)
+	local latErr = SoloDot(SoloFlat(o - plan.entry), side)
+	local hspd = SoloDot(SoloFlat(v), dir)
+	local span = SoloLaserLineSpan(plan.beamP, o, dir)
+	local gap = SoloDot(SoloFlat(o - po), pnH)
+	// feet above the beam (+3) from t1 to t2 after take-off: h(t) = vz t - g t^2 / 2
+	local clear = plan.relZ + 3.0, vz = SOLO_NATIVE_JUMP_SPEED, g = SOLO_GRAVITY
+	local disc = vz * vz - 2.0 * g * (clear > 0.0 ? clear : 0.0)
+	local t1 = disc > 0.0 ? (vz - sqrt(disc)) / g : vz / g
+	local t2 = disc > 0.0 ? (vz + sqrt(disc)) / g : vz / g
+	local go = false
+	if (span == null) go = gap <= 24.0
+	else go = span.sIn <= (hspd > 0.0 ? hspd : 0.0) * t1 + 2.0 || span.sOut <= 0.0
+	if (!go && gap <= 18.0) go = true   // about to walk into the wall beside the portal
+	if (lp.jumpT < 0.0 && go) {
+		lp.jumpT = t
+		SoloLog(format("portal laser X-jump takeoff: spd %.0f, sIn %.0f, sOut %.0f (air reach %.0f), lat %.1f, gap %.0f%s",
+			hspd, span == null ? -1.0 : span.sIn, span == null ? -1.0 : span.sOut, hspd * (t2 - t1), latErr, gap,
+			plan.duck ? " (crouch)" : ""))
+		if (plan.duck) { SoloBotCmd("+duck"); SoloLater(0.95, function() { SoloBotCmd("-duck") }) }
+		SoloBotVel(Vector(dir.x * SOLO_WALK_SPEED, dir.y * SOLO_WALK_SPEED, SOLO_NATIVE_JUMP_SPEED))
+		return true
+	}
+	// steer back onto the line while still on the ground
+	local corr = -latErr * 6.0
+	if (corr > 80.0) corr = 80.0; else if (corr < -80.0) corr = -80.0
+	local want = SoloNorm(dir * SOLO_WALK_SPEED + side * corr) * SOLO_WALK_SPEED
+	SoloBotVel(Vector(want.x, want.y, v.z))
+	return true
+}
+
+// Coasting straight out of a laser portal after an X-jump: keep holding W along the straight exit direction
+// (no mid-air steering) until landed clear on the opposite side of the exit beam.
+::SoloBotLaserCoastTick <- function(t, m, o, v) {
+	local bot = Solo.bot, lc = m.laserCoast
+	m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t
+	local onGround = SoloOnGround(bot)
+	local beamD = SoloBeamDist2D(lc.beam, o)
+	if ((onGround && t - lc.t0 >= 0.12 && beamD >= 28.0) || t - lc.t0 > 1.5) {
+		delete m.laserCoast
+		SoloLog(format("portal laser X-jump: landed clear at %s (beamD %.0f)", SoloVecStr(o), beamD))
+		if (lc.doneAfter || m.k >= m.path.len()) {
+			SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "")
+			return
+		}
+		return
+	}
+	if (!onGround || t - lc.t0 < 0.12) {
+		SoloBotDriveWish(lc.dir * SOLO_DRIVE_KEY, lc.duck ? SOLO_IN_DUCK : 0)
+		return
+	}
+	// Landed slightly close to the beam: step straight onto the safe exit point
+	local dir = SoloNorm(SoloFlat(lc.to - o))
+	SoloBotVel(Vector(dir.x * SOLO_WALK_SPEED, dir.y * SOLO_WALK_SPEED, v.z))
+}
+
 ::SoloBotPortalStep <- function(t, m, portal, o, v, boostJump = true) {
 	m.portalInVel <- v
 	local bot = Solo.bot, po = portal.GetOrigin(), pn = portal.GetForwardVector()
 	local wall = fabs(pn.z) < 0.5
+	if (wall && ("SoloPortalLaserPickPlan" in getroottable())) {
+		SoloLaserScan(false)
+		if (SoloBotLaserPortalStep(t, m, portal, o, v)) return
+	}
 	local aim = wall ? po - pn * 48 : po   // walk past the plane of a wall portal
 	local gap = wall ? SoloDot(SoloFlat(o - po), SoloNorm(SoloFlat(pn))) : 0.0
 	// planned lane (SoloPathPortalLanes): keep to the line straight out from the portal at that offset, and get back
@@ -969,6 +1142,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (bot.GetMoveParent() != null) { m.t0 = t; m.wpT0 = t; m.lastCheckT = t; m.lastOrg = bot.GetOrigin(); return }
 	if (SoloBotRideFling(t, m)) return
 	local o = bot.GetOrigin(), v = bot.GetVelocity()
+	// out of a laser portal after an X-jump: the coast ends the move itself once landed clear of the beam (with the
+	// portal as the last waypoint the move used to end mid-air here, still over the beam's line)
+	if ("laserCoast" in m && (o - m.lastOrg).Length() <= 72) { SoloBotLaserCoastTick(t, m, o, v); return }
 	if (m.k >= m.path.len()) { SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
 	local wp = m.path[m.k], last = m.k == m.path.len() - 1
 	if (wp.type == "funnel") { SoloBotFunnelTick(t, m, wp); return }   // (funnel.nut; also handles its portal hops)
@@ -983,6 +1159,10 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		SoloLog("bot teleported " + SoloVecStr(m.lastOrg) + " -> " + SoloVecStr(o) + (j < m.path.len() ? " (portal " + m.path[j].portal + ")" : " (unplanned)") +
 			inVel + " v out " + SoloVecStr(v))
 		if ("portalInVel" in m) delete m.portalInVel
+		local prevLP = ("laserPortal" in m) ? m.laserPortal : null
+		if ("laserPortal" in m) delete m.laserPortal
+		if ("laserCoast" in m) delete m.laserCoast
+		if ("laserExit" in m) delete m.laserExit
 		if (j < m.path.len() && m.path[j].type == "portal_flight") {
 			m.k = j
 			m.portalFlightT <- t
@@ -1003,6 +1183,17 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			m.hop <- { t0 = t, qz = hopExit.GetOrigin().z, to = SoloBotHopTarget(m, m.path[j], hopExit) }
 			SoloLog("hop: out of up-facing " + hopExit + " v " + SoloVecStr(v) + " -> landing " + SoloVecStr(m.hop.to))
 			SoloBotHopTick(t, m, o, v)
+			return
+		}
+		// came out of a wall portal after an X-jump over a laser: coast straight along exitDir (no mid-air steering)
+		if (prevLP != null && prevLP.plan != null) {
+			local pl = prevLP.plan
+			m.laserCoast <- { t0 = t, dir = pl.exitDir, duck = pl.duck, to = pl.exit, beam = pl.beamQ,
+				doneAfter = (j >= m.path.len() || j + 1 >= m.path.len()) }
+			if (j < m.path.len()) m.k = j + 1
+			m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t
+			SoloLog("portal laser X-jump: through portal -> coasting along " + SoloVecStr(pl.exitDir))
+			SoloBotLaserCoastTick(t, m, o, v)
 			return
 		}
 		// came out falling (a floor portal under a ceiling portal = an infinite fall): drop straight down - the
@@ -1032,6 +1223,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 
 	if ("hop" in m) { SoloBotHopTick(t, m, o, v); return }
+	if ("laserCoast" in m) { SoloBotLaserCoastTick(t, m, o, v); return }
 	// portal waypoint: aim through the portal (the teleport check above advances past it)
 	if (wp.type == "portal" || wp.type == "portal_flight") {
 		m.lastOrg = o
@@ -1219,6 +1411,23 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		v = bot.GetVelocity()   // keep the jump: the steering below writes v.z back
 	}
 
+	// jump over active laser beams on the walking path before getting hit
+	if (wp.type == "walk" && !("plate" in wp) && ("SoloLaserScan" in getroottable())) {
+		SoloLaserScan(false)
+		local ljt = ("laserJumpT" in m) ? m.laserJumpT : -100.0
+		if (SoloOnGround(bot) && t - ljt > 0.6) {
+			local dir0 = SoloNorm(d)
+			local beam = SoloLaserAhead(o, dir0, dist, SoloDot(SoloFlat(v), dir0))
+			if (beam != null) {
+				m.laserJumpT <- t
+				local low = SoloEntFloorZ(o.x, o.y, o.z + 140, o.z + 40) != null
+				if (low || beam.relZ > 26.0) SoloBotDuckJump(); else SoloBotJump()
+				SoloLog(format("bot jump over laser (dist %.0f, h %.0f)", beam.dist, beam.relZ))
+				v = bot.GetVelocity()
+			}
+		}
+	}
+
 	// stepping onto a faith plate: once it throws the bot, let go (fallback if the catapult output did not arrive)
 	// Not "off the ground" too: on the launch tick the body is still at floor height (SoloOnGround's trace hits), and
 	// writing the walking velocity then threw away the plate's sideways speed - the bot flew off along its walking
@@ -1371,7 +1580,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 				local spot = SoloFireSpot(aimAt, Solo.bot.GetOrigin())
 				if (spot != null) SoloFireGo(idx, ping, spot); else SoloFireResume(ping)
 			}
-		} else if ("ping" in a) SoloFireResume(a.ping)
+		} else SoloFireResume(null)
 	}
 }
 

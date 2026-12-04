@@ -1,0 +1,1461 @@
+// Native C++ pathfinder for Portal 2 Alone (included by plugin/solo_radial.cpp).
+// Runs grid A* + centering + reverse smoothing + portal lanes directly against IEngineTrace (MASK_PLAYERSOLID),
+// with cell floor/wall caching, integer keys, weighted heuristic, and GameFrame time slicing (<= 6ms/tick).
+
+#pragma once
+
+#include <unordered_map>
+#include <algorithm>
+#include <cstdint>
+
+namespace solo_path {
+
+static constexpr float CELL = 24.0f;
+static constexpr float STEP_UP = 18.0f;
+static constexpr float JUMP_UP = 44.0f;
+static constexpr float MAX_DROP = 1200.0f;
+static constexpr float KNEE = 20.0f;
+static constexpr float HEAD = 60.0f;
+static constexpr float HALF = 13.0f;
+static constexpr float SMOOTH_HALF = 26.0f;
+static constexpr float WALL_CLEAR = 32.0f;
+static constexpr float CENTER_PROBE = 96.0f;
+static constexpr float PORTAL_COST = 64.0f;
+static constexpr float PORTAL_HALF_H = 54.0f;
+static constexpr float PORTAL_LANE_MAX = 14.0f;
+static constexpr float WALK_SPEED = 175.0f;
+static constexpr float GRAVITY = 600.0f;
+static constexpr float FUNNEL_R = 55.0f;
+static constexpr float FUNNEL_JUMP = 36.0f + 44.0f + 55.0f - 16.0f;
+static constexpr float GEL_SPEED = 485.0f;
+static constexpr float HEURISTIC_W = 1.2f;
+static constexpr double SLICE_MS = 6.0;
+
+// CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_GRATE | CONTENTS_MOVEABLE | CONTENTS_PLAYERCLIP
+static constexpr unsigned int MASK_PATH = 0x1u | 0x2u | 0x8u | 0x4000u | 0x10000u;
+
+enum WpType : int {
+    WP_WALK = 0,
+    WP_JUMP = 1,
+    WP_DROP = 2,
+    WP_LEAP = 3,
+    WP_LEAPJUMP = 4,
+    WP_PORTAL = 5,
+    WP_PORTAL_FLIGHT = 6,
+    WP_FUNNEL = 7,
+    WP_GEL = 8
+};
+
+struct Vec {
+    float x = 0, y = 0, z = 0;
+    constexpr Vec() = default;
+    constexpr Vec(float a, float b, float c) : x(a), y(b), z(c) {}
+    Vec operator+(const Vec& o) const { return { x + o.x, y + o.y, z + o.z }; }
+    Vec operator-(const Vec& o) const { return { x - o.x, y - o.y, z - o.z }; }
+    Vec operator*(float s) const { return { x * s, y * s, z * s }; }
+};
+
+static inline float Dot(const Vec& a, const Vec& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static inline float LenSq(const Vec& v) { return v.x * v.x + v.y * v.y + v.z * v.z; }
+static inline float Len(const Vec& v) { return sqrtf(LenSq(v)); }
+static inline float FlatLenSq(const Vec& v) { return v.x * v.x + v.y * v.y; }
+static inline float FlatLen(const Vec& v) { return sqrtf(FlatLenSq(v)); }
+static inline Vec Flat(const Vec& v) { return { v.x, v.y, 0.0f }; }
+static inline Vec Norm(const Vec& v) { float l = Len(v); return l > 0.0001f ? v * (1.0f / l) : Vec{}; }
+static inline Vec FlatNorm(const Vec& v) { float l = FlatLen(v); return l > 0.0001f ? Vec{ v.x / l, v.y / l, 0.0f } : Vec{}; }
+
+static constexpr Vec DIRS[8] = {
+    { 1.0f, 0.0f, 0.0f }, { -1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, -1.0f, 0.0f },
+    { 0.70710678f, 0.70710678f, 0.0f }, { 0.70710678f, -0.70710678f, 0.0f },
+    { -0.70710678f, 0.70710678f, 0.0f }, { -0.70710678f, -0.70710678f, 0.0f }
+};
+
+static inline int64_t CellKey(const Vec& p) {
+    int64_t ix = (int64_t)floorf(p.x / CELL + 0.5f) + 32768;
+    int64_t iy = (int64_t)floorf(p.y / CELL + 0.5f) + 32768;
+    int64_t iz = (int64_t)floorf((p.z + 20.0f) / 40.0f) + 32768;
+    return (ix & 0xFFFFLL) | ((iy & 0xFFFFLL) << 16) | ((iz & 0xFFFFLL) << 32);
+}
+
+static inline uint64_t FloorCacheKey(float x, float y) {
+    int64_t qx = (int64_t)floorf(x * 0.5f + 0.5f) + 1048576;
+    int64_t qy = (int64_t)floorf(y * 0.5f + 0.5f) + 1048576;
+    return ((uint64_t)(qx & 0xFFFFFFFFULL) << 32) | (uint64_t)(qy & 0xFFFFFFFFULL);
+}
+
+static inline float FallTime(float vz, float h) {
+    float disc = vz * vz + 2.0f * GRAVITY * h;
+    if (disc < 0.0f) return -1.0f;
+    return (vz + sqrtf(disc)) / GRAVITY;
+}
+
+// ---- Engine trace filter & SEH-safe POD wrapper ----
+
+class PathSkipFilter {
+public:
+    virtual bool ShouldHitEntity(void* ent, int) {
+        for (int i = 0; i < skipCount; ++i) {
+            if (ent == skipPtrs[i]) return false;
+        }
+        return true;
+    }
+    virtual int GetTraceType() { return 0; }
+
+    void* const* skipPtrs = nullptr;
+    int skipCount = 0;
+};
+
+struct TraceRes {
+    float frac = 1.0f;
+    Vec endpos;
+    Vec normal;
+    bool hit = false;
+    bool startsolid = false;
+    bool onBridge = false;
+};
+
+static bool RawTraceRay(const Vec& a, const Vec& b, unsigned int mask, PathSkipFilter* filter, TraceRes* out) {
+    if (!g_enginetrace) return false;
+    SoloRay ray = {};
+    ray.start[0] = a.x; ray.start[1] = a.y; ray.start[2] = a.z;
+    ray.delta[0] = b.x - a.x; ray.delta[1] = b.y - a.y; ray.delta[2] = b.z - a.z;
+    ray.isRay = true;
+    ray.isSwept = (ray.delta[0] != 0.0f || ray.delta[1] != 0.0f || ray.delta[2] != 0.0f);
+    alignas(16) char tr[256] = {};
+    __try {
+        typedef void(__thiscall* TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
+        auto traceRay = reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5]);
+        traceRay(g_enginetrace, ray, mask, filter, tr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    const float* endp = reinterpret_cast<const float*>(tr + 12);
+    const float* norm = reinterpret_cast<const float*>(tr + 24);
+    out->frac = *reinterpret_cast<const float*>(tr + 44);
+    out->startsolid = (tr[55] != 0);
+    out->hit = (out->frac < 1.0f) || out->startsolid;
+    out->endpos = { endp[0], endp[1], endp[2] };
+    out->normal = { norm[0], norm[1], norm[2] };
+    out->onBridge = false;
+    if (out->hit) {
+        __try {
+            const char* surf = *reinterpret_cast<const char* const*>(tr + 60);
+            if (surf && strcmp(surf, "hard_light_bridge") == 0) out->onBridge = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    }
+    return true;
+}
+
+static const void* GetPaintWorldSafe() {
+    if (!g_engine || !g_modelInfo || !g_memAlloc || !g_enginetrace) return nullptr;
+    __try {
+        using HasPaintmapFn = bool(__thiscall*)(void*);
+        auto hasPaintmap = reinterpret_cast<HasPaintmapFn>((*reinterpret_cast<void***>(g_engine))[129]);
+        if (!hasPaintmap(g_engine)) return nullptr;
+        using GetModelFn = const void*(__thiscall*)(void*, int);
+        auto getModel = reinterpret_cast<GetModelFn>((*reinterpret_cast<void***>(g_modelInfo))[1]);
+        return getModel(g_modelInfo, 1);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+static unsigned int ProbeFloorGelSafe(const void* world, const Vec& pos, bool preferBridge, PaintPowers* powers) {
+    if (!g_enginetrace || !g_engine || !g_memAlloc) return 0;
+    const float p[3] = { pos.x, pos.y, pos.z };
+    const float axis[3] = { 0.0f, 0.0f, 1.0f };
+    __try {
+        unsigned int gel = 0;
+        if (preferBridge) {
+            gel = GelOnBridge(p, axis);
+            if (!gel && world) gel = GelOnWorld(world, p, axis, *powers);
+        } else {
+            if (world) gel = GelOnWorld(world, p, axis, *powers);
+            if (!gel) gel = GelOnBridge(p, axis);
+        }
+        return gel;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+static void FreePaintPowersSafe(PaintPowers* powers) {
+    if (!powers || !powers->data || !g_memAlloc) return;
+    __try {
+        using FreeFn = void(__thiscall*)(void*, void*);
+        auto freeMemory = reinterpret_cast<FreeFn>((*reinterpret_cast<void***>(g_memAlloc))[5]);
+        freeMemory(g_memAlloc, powers->data);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    powers->data = nullptr;
+    powers->size = 0;
+    powers->allocated = 0;
+}
+
+// ---- Scene data structures sent by VScript ----
+
+struct Aabb {
+    Vec mins, maxs;
+};
+
+struct BlockedSpot {
+    Vec pos;
+    float r = 40.0f;
+    bool column = false;
+};
+
+struct FloorHole {
+    Vec o, l, u;
+};
+
+struct ObstacleObb {
+    Vec o, f, l, u, mins, maxs;
+    Vec lo, hi; // world-space AABB
+};
+
+struct MapFace {
+    Vec c, n;
+    std::vector<Vec> pts;
+    float minx = 0, maxx = 0, miny = 0, maxy = 0, zmin = 0, zmax = 0;
+};
+
+struct PortalEdge {
+    int idx = -1;
+    Vec entry, exit;
+    bool isFloor = false;
+    bool entryOnBridge = false;
+    bool isFlight = false;
+    Vec po, nf; // portal origin and forward normal (for wall portal lanes)
+    float costToGoal = 0.0f;
+};
+
+struct FunnelSeg {
+    int entIdx = 0;
+    Vec s, f;
+    float len = 0.0f;
+};
+
+struct FunnelExit {
+    int edgeIdx = -1;
+    float along = 0.0f;
+    Vec F;
+    float qz = 0.0f;
+};
+
+struct FunnelXfer {
+    int edgeIdx = -1;
+    float fromAlong = 0.0f;
+    float toAlong = 0.0f;
+    float d = 0.0f;
+    float exitAlong = 0.0f;
+    Vec F;
+    float qz = 0.0f;
+};
+
+struct FunnelChain {
+    std::vector<FunnelSeg> segs;
+    std::vector<FunnelExit> exits;
+    std::vector<FunnelXfer> xfers;
+};
+
+struct FloorSpan {
+    float zTop = 0.0f;
+    float zBot = 0.0f;
+    float z = 0.0f;
+    bool hit = false;
+    bool onBridge = false;
+};
+
+struct PathNode {
+    int64_t key = 0;
+    Vec pos;
+    float g = 0.0f;
+    float f = 0.0f;
+    int prev = -1;
+    WpType type = WP_WALK;
+    int refIdx = -1; // portal idx or funnelEdge idx
+    bool closed = false;
+    bool onBridge = false;
+    // gel metadata (WP_GEL only)
+    Vec gelTakeoff;
+    float gelDelay = 0.0f;
+    bool gelFromBridge = false;
+};
+
+struct HeapEntry {
+    float f;
+    int nodeIdx;
+};
+
+struct OutWp {
+    WpType type = WP_WALK;
+    Vec pos;
+    int refIdx = -1;
+    bool hasLane = false;
+    float lane = 0.0f;
+    float arrive = 0.0f;
+    Vec gelTakeoff;
+    float gelDelay = 0.0f;
+    bool gelFromBridge = false;
+};
+
+struct SearchState {
+    int id = 0;
+    bool building = false;
+    bool running = false;
+    Vec from, goal;
+    int maxNodes = 3000;
+    bool enableGel = false;
+    bool nativeJump = true;
+    bool hasGuide = false;
+    Vec guidePos;
+    float guideCost = 0.0f;
+    bool keepStartOnPartial = false;
+    bool hasInFunnel = false;
+    int inFunnelChain = -1;
+    float inFunnelAlong = 0.0f;
+
+    std::vector<void*> skipPtrs;
+    std::vector<Aabb> hazards;
+    std::vector<Aabb> plates;
+    std::vector<BlockedSpot> blocked;
+    std::vector<FloorHole> holes;
+    std::vector<ObstacleObb> obstacles;
+    std::vector<MapFace> mapFaces;
+    std::vector<PortalEdge> portals;
+    std::vector<FunnelChain> funnels;
+    std::vector<FunnelSeg> allFsegs;
+
+    // A* runtime state
+    std::vector<PathNode> nodes;
+    std::vector<HeapEntry> open;
+    std::unordered_map<int64_t, int> nodeByKey;
+    std::unordered_map<uint64_t, std::vector<FloorSpan>> floorCache;
+    std::unordered_map<int64_t, float> wallCostCache;
+    std::unordered_map<int64_t, unsigned int> gelCache;
+    int expanded = 0;
+    int nearestIdx = 0;
+    float nearestDist = 1e30f;
+    double elapsedMs = 0.0;
+    const void* paintWorld = nullptr;
+    PaintPowers paintPowers = {};
+    PathSkipFilter filter;
+
+    void Reset() {
+        FreePaintPowersSafe(&paintPowers);
+        id = 0;
+        building = false;
+        running = false;
+        enableGel = false;
+        nativeJump = true;
+        hasGuide = false;
+        keepStartOnPartial = false;
+        hasInFunnel = false;
+        inFunnelChain = -1;
+        inFunnelAlong = 0.0f;
+        skipPtrs.clear();
+        hazards.clear();
+        plates.clear();
+        blocked.clear();
+        holes.clear();
+        obstacles.clear();
+        mapFaces.clear();
+        portals.clear();
+        funnels.clear();
+        allFsegs.clear();
+        nodes.clear();
+        open.clear();
+        nodeByKey.clear();
+        floorCache.clear();
+        wallCostCache.clear();
+        gelCache.clear();
+        expanded = 0;
+        nearestIdx = 0;
+        nearestDist = 1e30f;
+        elapsedMs = 0.0;
+        paintWorld = nullptr;
+    }
+
+    inline float JumpSpeed() const { return nativeJump ? 217.0f : 240.0f; }
+
+    inline TraceRes Trace(const Vec& a, const Vec& b) {
+        TraceRes r;
+        RawTraceRay(a, b, MASK_PATH, &filter, &r);
+        return r;
+    }
+
+    static bool InPoly2D(const std::vector<Vec>& pts, float x, float y) {
+        bool pos = false, neg = false;
+        size_t m = pts.size();
+        for (size_t i = 0; i < m; ++i) {
+            const Vec& a = pts[i];
+            const Vec& b = pts[(i + 1) % m];
+            float c = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+            if (c > 0.01f) pos = true;
+            else if (c < -0.01f) neg = true;
+            if (pos && neg) return false;
+        }
+        return true;
+    }
+
+    bool MapFaceFloorZ(float x, float y, float hi, float lo, float& outZ) const {
+        if (mapFaces.empty()) return false;
+        bool found = false;
+        float bestZ = lo;
+        for (const auto& fc : mapFaces) {
+            if (x < fc.minx || x > fc.maxx || y < fc.miny || y > fc.maxy || fc.zmin > hi || fc.zmax <= lo) continue;
+            if (fabsf(fc.n.z) < 0.001f) continue;
+            float z = fc.c.z - (fc.n.x * (x - fc.c.x) + fc.n.y * (y - fc.c.y)) / fc.n.z;
+            if (z > hi || z <= lo || (found && z <= bestZ)) continue;
+            if (!fc.pts.empty() && !InPoly2D(fc.pts, x, y)) continue;
+            bestZ = z;
+            found = true;
+        }
+        if (found) outZ = bestZ;
+        return found;
+    }
+
+    bool FindFloor(float x, float y, float zTop, float zBot, Vec& outPos, bool& outOnBridge, bool useCache = true) {
+        uint64_t ck = 0;
+        if (useCache) {
+            ck = FloorCacheKey(x, y);
+            auto it = floorCache.find(ck);
+            if (it != floorCache.end()) {
+                for (const auto& sp : it->second) {
+                    if (sp.hit) {
+                        if (zTop >= sp.z && zTop <= sp.zTop && zBot < sp.z) {
+                            outPos = { x, y, sp.z };
+                            outOnBridge = sp.onBridge;
+                            return true;
+                        }
+                    } else {
+                        if (zTop <= sp.zTop && zBot >= sp.zBot) return false;
+                    }
+                }
+            }
+        }
+
+        TraceRes tr = Trace({ x, y, zTop }, { x, y, zBot });
+        bool hasF = false;
+        Vec f;
+        bool onBridge = false;
+        if (tr.hit && !tr.startsolid && tr.frac > 0.0005f && tr.normal.z >= 0.65f) {
+            hasF = true;
+            f = tr.endpos;
+            onBridge = tr.onBridge;
+        }
+
+        float mz = 0.0f;
+        if (MapFaceFloorZ(x, y, zTop, hasF ? f.z + 0.5f : zBot, mz)) {
+            hasF = true;
+            f = { x, y, mz };
+            onBridge = false;
+        }
+
+        if (hasF) {
+            TraceRes up = Trace({ f.x, f.y, f.z + 2.0f }, { f.x, f.y, f.z + HEAD + 8.0f });
+            if (up.hit) hasF = false;
+        }
+
+        if (useCache) {
+            auto& spans = floorCache[ck];
+            if (spans.size() < 6) {
+                FloorSpan sp;
+                sp.zTop = zTop;
+                sp.zBot = zBot;
+                sp.hit = hasF;
+                sp.z = hasF ? f.z : 0.0f;
+                sp.onBridge = onBridge;
+                spans.push_back(sp);
+            }
+        }
+
+        if (!hasF) return false;
+        outPos = f;
+        outOnBridge = onBridge;
+        return true;
+    }
+
+    bool InHazard(const Vec& p) const {
+        for (const auto& h : hazards) {
+            if (p.x > h.mins.x && p.x < h.maxs.x && p.y > h.mins.y && p.y < h.maxs.y &&
+                p.z > h.mins.z - 16.0f && p.z < h.maxs.z) return true;
+        }
+        for (const auto& b : blocked) {
+            if (FlatLenSq(p - b.pos) < b.r * b.r &&
+                (fabsf(p.z - b.pos.z) < 96.0f || (b.column && p.z < b.pos.z))) return true;
+        }
+        return false;
+    }
+
+    bool InPlateZone(const Vec& p) const {
+        for (const auto& h : plates) {
+            if (p.x > h.mins.x && p.x < h.maxs.x && p.y > h.mins.y && p.y < h.maxs.y &&
+                p.z > h.mins.z && p.z < h.maxs.z) return true;
+        }
+        return false;
+    }
+
+    bool CrossesPlateZone(const Vec& a, const Vec& b) const {
+        if (plates.empty()) return false;
+        int n = (int)(FlatLen(b - a) / 8.0f) + 1;
+        bool leaving = InPlateZone(a);
+        Vec d = b - a;
+        for (int i = 1; i <= n; ++i) {
+            bool inside = InPlateZone(a + d * ((float)i / (float)n));
+            if (!inside) leaving = false;
+            else if (!leaving) return true;
+        }
+        return false;
+    }
+
+    bool InFloorHole(const Vec& f) const {
+        for (const auto& h : holes) {
+            Vec d = f - h.o;
+            if (fabsf(d.z) > 12.0f) continue;
+            if (fabsf(Dot(d, h.l)) < 28.0f && fabsf(Dot(d, h.u)) < PORTAL_HALF_H - 4.0f) return true;
+        }
+        return false;
+    }
+
+    bool InObstacle(const Vec& p) const {
+        for (const auto& b : obstacles) {
+            if (p.x < b.lo.x || p.x > b.hi.x || p.y < b.lo.y || p.y > b.hi.y || p.z < b.lo.z || p.z > b.hi.z) continue;
+            Vec d = p - b.o;
+            float x = Dot(d, b.f), y = Dot(d, b.l), z = Dot(d, b.u);
+            if (x > b.mins.x && x < b.maxs.x && y > b.mins.y && y < b.maxs.y && z > b.mins.z && z < b.maxs.z) return true;
+        }
+        return false;
+    }
+
+    bool SegmentBlocked(const Vec& a, const Vec& b) const {
+        if (obstacles.empty()) return false;
+        float lx = a.x < b.x ? a.x : b.x, hx = a.x < b.x ? b.x : a.x;
+        float ly = a.y < b.y ? a.y : b.y, hy = a.y < b.y ? b.y : a.y;
+        float lz = a.z < b.z ? a.z : b.z, hz = a.z < b.z ? b.z : a.z;
+        bool any = false;
+        for (const auto& o : obstacles) {
+            if (!(hx < o.lo.x || lx > o.hi.x || hy < o.lo.y || ly > o.hi.y || hz < o.lo.z || lz > o.hi.z)) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) return false;
+        Vec d = b - a;
+        float len = Len(d);
+        int n = (int)(len / 8.0f) + 1;
+        bool leaving = true;
+        for (int i = 0; i <= n; ++i) {
+            Vec p = a + d * ((float)i / (float)n);
+            if (!InObstacle(p)) { leaving = false; continue; }
+            if (leaving && len * (float)i / (float)n <= 12.0f) continue;
+            return true;
+        }
+        return false;
+    }
+
+    bool CrossesFunnel(const Vec& a, const Vec& b) const {
+        if (allFsegs.empty()) return false;
+        Vec d = b - a;
+        for (int k = 0; k <= 4; ++k) {
+            Vec p = a + d * (k * 0.25f) + Vec{ 0.0f, 0.0f, 36.0f };
+            for (const auto& sg : allFsegs) {
+                float al = Dot(p - sg.s, sg.f);
+                if (al < 0.0f || al > sg.len) continue;
+                if (LenSq(p - (sg.s + sg.f * al)) < (FUNNEL_R - 4.0f) * (FUNNEL_R - 4.0f)) return true;
+            }
+        }
+        return false;
+    }
+
+    bool ClearBetweenW(const Vec& a, const Vec& b, float lift, float half) {
+        Vec d = Flat(b - a);
+        float dl = Len(d);
+        if (dl < 0.1f) return true;
+        Vec sn = Norm({ -d.y, d.x, 0.0f });
+        float zk = a.z + (lift > KNEE ? lift : KNEE);
+        float zh = a.z + HEAD;
+        const float zs2[2] = { zk, zh };
+        for (float z : zs2) {
+            Vec p0 = { a.x, a.y, z }, p1 = { b.x, b.y, z };
+            if (Trace(p0, p1).hit) return false;
+            if (SegmentBlocked(p0, p1)) return false;
+        }
+        bool wide = half > HALF;
+        float offs[4] = { half, -half, half * 0.5f, -half * 0.5f };
+        int offCount = wide ? 4 : 2;
+        int zCount = wide ? 2 : 1;
+        Vec trim = {};
+        if (wide) {
+            float tl = dl / 3.0f;
+            trim = (d * (1.0f / dl)) * (tl < 16.0f ? tl : 16.0f);
+        }
+        for (int oi = 0; oi < offCount; ++oi) {
+            Vec s = sn * offs[oi];
+            float x0 = a.x + s.x + trim.x, y0 = a.y + s.y + trim.y;
+            float x1 = b.x + s.x - trim.x, y1 = b.y + s.y - trim.y;
+            for (int zi = 0; zi < zCount; ++zi) {
+                float z = zs2[zi];
+                if (Trace({ x0, y0, z }, { x1, y1, z }).hit) return false;
+            }
+        }
+        return true;
+    }
+
+    inline bool ClearBetween(const Vec& a, const Vec& b, float lift) {
+        return ClearBetweenW(a, b, lift, HALF);
+    }
+
+    bool WalkableW(const Vec& a, const Vec& b, float half) {
+        float len = FlatLen(b - a);
+        if (!ClearBetweenW(a, b, 0.0f, half)) return false;
+        if (CrossesPlateZone(a, b)) return false;
+        int n = (int)(len / 16.0f);
+        float prevZ = a.z;
+        Vec d = b - a;
+        for (int i = 1; i <= n; ++i) {
+            Vec p = a + d * ((float)i / (float)(n + 1));
+            Vec f; bool ob = false;
+            if (!FindFloor(p.x, p.y, prevZ + STEP_UP + 2.0f, prevZ - STEP_UP - 2.0f, f, ob, false)) return false;
+            if (InHazard(f)) return false;
+            if (!holes.empty() && InFloorHole(f)) return false;
+            prevZ = f.z;
+        }
+        return fabsf(b.z - prevZ) <= STEP_UP + 2.0f;
+    }
+
+    bool DropRoom(const Vec& p, const Vec& f) {
+        static constexpr Vec roomDirs[8] = {
+            { 18, 0, 0 }, { -18, 0, 0 }, { 0, 18, 0 }, { 0, -18, 0 },
+            { 17, 17, 0 }, { -17, 17, 0 }, { 17, -17, 0 }, { -17, -17, 0 }
+        };
+        const float zs[2] = { p.z + KNEE, p.z + HEAD };
+        for (float z : zs) {
+            Vec c = { f.x, f.y, z };
+            for (const auto& d : roomDirs) {
+                if (Trace(c, c + d).hit) return false;
+            }
+        }
+        return true;
+    }
+
+    float WallCost(int64_t key, const Vec& pos) {
+        auto it = wallCostCache.find(key);
+        if (it != wallCostCache.end()) return it->second;
+        Vec base = { pos.x, pos.y, pos.z + KNEE };
+        float c = 0.0f;
+        for (const auto& d : DIRS) {
+            TraceRes tr = Trace(base, base + d * WALL_CLEAR);
+            if (tr.hit) c += (1.0f - tr.frac) * WALL_CLEAR * 1.5f;
+        }
+        wallCostCache[key] = c;
+        return c;
+    }
+
+    void ComputePortalCosts() {
+        for (auto& e : portals) e.costToGoal = PORTAL_COST + Len(goal - e.exit);
+        for (size_t pass = 1; pass < portals.size(); ++pass) {
+            bool changed = false;
+            for (auto& e : portals) {
+                for (const auto& next : portals) {
+                    float cost = PORTAL_COST + Len(next.entry - e.exit) + next.costToGoal;
+                    if (cost < e.costToGoal) { e.costToGoal = cost; changed = true; }
+                }
+            }
+            if (!changed) break;
+        }
+    }
+
+    float Estimate(const Vec& pos) const {
+        float est = Len(goal - pos);
+        if (hasGuide && pos.z <= guidePos.z + JUMP_UP) {
+            est = Len(guidePos - pos) + guideCost;
+        }
+        for (const auto& e : portals) {
+            float via = Len(e.entry - pos) + e.costToGoal;
+            if (via < est) est = via;
+        }
+        return est;
+    }
+
+    void HeapPush(float f, int nodeIdx) {
+        open.push_back({ f, nodeIdx });
+        size_t i = open.size() - 1;
+        while (i > 0) {
+            size_t pi = (i - 1) / 2;
+            if (open[pi].f <= open[i].f) break;
+            std::swap(open[pi], open[i]);
+            i = pi;
+        }
+    }
+
+    int HeapPop() {
+        int top = open[0].nodeIdx;
+        HeapEntry last = open.back();
+        open.pop_back();
+        if (!open.empty()) {
+            open[0] = last;
+            size_t i = 0, n = open.size();
+            for (;;) {
+                size_t l = 2 * i + 1, r = l + 1, m = i;
+                if (l < n && open[l].f < open[m].f) m = l;
+                if (r < n && open[r].f < open[m].f) m = r;
+                if (m == i) break;
+                std::swap(open[m], open[i]);
+                i = m;
+            }
+        }
+        return top;
+    }
+
+    void PushNode(int curIdx, const Vec& pos, float edgeCost, WpType type, int refIdx, bool onBridge,
+                  const Vec* gelTakeoff = nullptr, float gelDelay = 0.0f, bool gelFromBridge = false) {
+        if (InHazard(pos)) return;
+        const Vec& curPos = nodes[curIdx].pos;
+        if (type != WP_PORTAL && type != WP_PORTAL_FLIGHT && type != WP_FUNNEL && type != WP_GEL) {
+            if (CrossesFunnel(curPos, pos)) return;
+        }
+        if (type != WP_PORTAL && type != WP_PORTAL_FLIGHT && type != WP_FUNNEL) {
+            if (CrossesPlateZone(curPos, pos)) return;
+        }
+        int64_t key = CellKey(pos);
+        auto it = nodeByKey.find(key);
+        if (it != nodeByKey.end() && nodes[it->second].closed) return;
+        float g = nodes[curIdx].g + edgeCost + WallCost(key, pos);
+        if (it != nodeByKey.end() && nodes[it->second].g <= g) return;
+
+        float f = g + HEURISTIC_W * Estimate(pos);
+        int idx = (int)nodes.size();
+        PathNode n;
+        n.key = key;
+        n.pos = pos;
+        n.g = g;
+        n.f = f;
+        n.prev = curIdx;
+        n.type = type;
+        n.refIdx = refIdx;
+        n.onBridge = onBridge;
+        if (gelTakeoff) {
+            n.gelTakeoff = *gelTakeoff;
+            n.gelDelay = gelDelay;
+            n.gelFromBridge = gelFromBridge;
+        }
+        nodes.push_back(n);
+        nodeByKey[key] = idx;
+        HeapPush(f, idx);
+    }
+
+    void ExpandLeaps(int curIdx, const Vec& d, float stepLen, float gapZ) {
+        Vec p = nodes[curIdx].pos;
+        float vz = JumpSpeed();
+        for (int n = 2; n <= 6; ++n) {
+            Vec c = p + d * (stepLen * (float)n);
+            Vec f; bool ob = false;
+            if (!FindFloor(c.x, c.y, p.z + STEP_UP + 2.0f, p.z - MAX_DROP, f, ob)) continue;
+            if (f.z < gapZ + JUMP_UP) continue;
+            float h = p.z - f.z;
+            float L = FlatLen(f - p);
+            float walkR = h > 0.0f ? WALK_SPEED * sqrtf(2.0f * h / GRAVITY) : 0.0f;
+            float hh = h < -JUMP_UP ? -JUMP_UP : h;
+            float tj = (vz + sqrtf(vz * vz + 2.0f * GRAVITY * hh)) / GRAVITY;
+            float jumpR = WALK_SPEED * tj;
+            bool needJump = walkR * 0.8f < L - stepLen * 0.5f;
+            if (needJump && jumpR * 0.8f < L - stepLen * 0.5f) continue;
+            if (!ClearBetween(p, f, h < 0.0f ? -h + 4.0f : 0.0f)) continue;
+            if (needJump && Trace({ p.x, p.y, p.z + HEAD }, { c.x, c.y, p.z + HEAD + 48.0f }).hit) continue;
+            PushNode(curIdx, f, L + 30.0f + (needJump ? 20.0f : 0.0f), needJump ? WP_LEAPJUMP : WP_LEAP, -1, ob);
+            return;
+        }
+    }
+
+    bool FunnelEntry(const FunnelChain& fc, const Vec& p, float& outAlong) {
+        Vec c = p + Vec{ 0.0f, 0.0f, 36.0f };
+        float base = 0.0f;
+        bool hasBest = false;
+        float best = 0.0f;
+        for (const auto& sg : fc.segs) {
+            float raw = Dot(c - sg.s, sg.f);
+            float a = raw < 0.0f ? 0.0f : (raw > sg.len ? sg.len : raw);
+            Vec A = sg.s + sg.f * a;
+            Vec v = A - c;
+            float h = FlatLen(v);
+            bool beside = (raw >= 16.0f && raw <= sg.len - 16.0f);
+            bool ok = beside && (Len(v) < FUNNEL_R + 12.0f || (h < FUNNEL_R - 8.0f && v.z > 0.0f && v.z < FUNNEL_JUMP));
+            if (ok) {
+                float cl = a < 8.0f ? 8.0f : (a > sg.len - 8.0f ? sg.len - 8.0f : a);
+                Vec in8 = sg.s + sg.f * cl;
+                if (Trace(c, in8).hit) ok = false;
+            }
+            if (!ok && beside && h >= FUNNEL_R - 8.0f && h < FUNNEL_R - 8.0f + CELL && v.z >= -24.0f && v.z < FUNNEL_JUMP) {
+                Vec q = p + FlatNorm(v) * (h - (FUNNEL_R - 9.0f));
+                Vec f; bool ob = false;
+                if (FindFloor(q.x, q.y, p.z + STEP_UP + 2.0f, p.z - STEP_UP - 2.0f, f, ob, false) &&
+                    !InHazard(f) && WalkableW(p, f, HALF)) {
+                    Vec delta = A - (f + Vec{ 0.0f, 0.0f, 36.0f });
+                    ok = delta.z >= -24.0f && delta.z < FUNNEL_JUMP && !Trace(f + Vec{ 0.0f, 0.0f, 36.0f }, A).hit;
+                }
+            }
+            if (!ok && v.z < 0.0f && v.z > -220.0f && h < FUNNEL_R + 40.0f) {
+                Vec dummy; bool dob = false;
+                if (!FindFloor(A.x, A.y, c.z - 30.0f, A.z + FUNNEL_R, dummy, dob)) ok = true;
+            }
+            if (!ok && beside && v.z < 16.0f && v.z > -220.0f && h >= FUNNEL_R + 40.0f && h < FUNNEL_R + 160.0f) {
+                Vec dummy; bool dob = false;
+                if (!FindFloor(A.x, A.y, c.z - 30.0f, A.z + FUNNEL_R, dummy, dob)) {
+                    Vec over = { A.x, A.y, c.z + 24.0f };
+                    if (!Trace(c + Vec{ 0.0f, 0.0f, 24.0f }, over).hit && !Trace(over, A).hit) ok = true;
+                }
+            }
+            if (ok && (!hasBest || base + a < best)) {
+                best = base + a;
+                hasBest = true;
+            }
+            base += sg.len;
+        }
+        if (hasBest) outAlong = best;
+        return hasBest;
+    }
+
+    void ExpandFunnels(int curIdx) {
+        if (funnels.empty()) return;
+        const Vec curPos = nodes[curIdx].pos;
+        bool isStart = (nodes[curIdx].prev == -1);
+        for (size_t ci = 0; ci < funnels.size(); ++ci) {
+            const auto& fc = funnels[ci];
+            if (fc.segs.empty()) continue;
+            bool inside = isStart && hasInFunnel && (int)ci == inFunnelChain;
+            float a0 = 0.0f;
+            bool hasA0 = false;
+            if (inside) {
+                a0 = inFunnelAlong;
+                hasA0 = true;
+            } else if (!fc.exits.empty() && FlatLen(curPos - fc.segs[0].s) < 4000.0f) {
+                hasA0 = FunnelEntry(fc, curPos, a0);
+            }
+            if (!hasA0) continue;
+            float minAlong = a0 + (inside ? -320.0f : 16.0f);
+            for (const auto& x : fc.exits) {
+                if (x.along < minAlong) continue;
+                float ride = x.along - a0;
+                float cost = (ride >= 0.0f ? ride * 0.8f : -ride * 2.0f) + 40.0f + (x.qz - x.F.z) * 0.05f;
+                PushNode(curIdx, x.F, cost, WP_FUNNEL, x.edgeIdx, false);
+            }
+            for (const auto& xf : fc.xfers) {
+                if (xf.fromAlong < a0 + 16.0f) continue;
+                if (xf.exitAlong < xf.toAlong + 16.0f) continue;
+                float cost = (xf.fromAlong - a0) * 0.8f + xf.d + (xf.exitAlong - xf.toAlong) * 0.8f + 80.0f;
+                PushNode(curIdx, xf.F, cost, WP_FUNNEL, xf.edgeIdx, false);
+            }
+        }
+    }
+
+    bool GelArcClear(const Vec& from, const Vec& to, float flight, float delay, float vz) {
+        Vec delta = Flat(to - from);
+        Vec dir = Norm(delta);
+        Vec side = Vec{ -dir.y, dir.x, 0.0f } * HALF;
+        Vec prev = from;
+        for (int i = 1; i <= 12; ++i) {
+            float t = flight * ((float)i / 12.0f);
+            float frac = t <= delay ? 0.0f : (t - delay) / (flight - delay);
+            Vec p = from + delta * frac + Vec{ 0.0f, 0.0f, vz * t - GRAVITY * t * t * 0.5f };
+            if (InHazard(p) || CrossesFunnel(prev, p)) return false;
+            const float zs[2] = { 4.0f, 68.0f };
+            for (float z : zs) {
+                Vec a = prev + Vec{ 0.0f, 0.0f, z };
+                Vec b = p + Vec{ 0.0f, 0.0f, z };
+                if (SegmentBlocked(a, b)) return false;
+                if (Trace(a, b).hit || Trace(a + side, b + side).hit || Trace(a - side, b - side).hit) return false;
+            }
+            prev = p;
+        }
+        return true;
+    }
+
+    void ExpandBounceGel(int curIdx) {
+        if (!enableGel) return;
+        const Vec p = nodes[curIdx].pos;
+        const int64_t key = nodes[curIdx].key;
+        const bool fromBridge = nodes[curIdx].onBridge;
+        unsigned int gel = 0;
+        auto it = gelCache.find(key);
+        if (it != gelCache.end()) {
+            gel = it->second;
+        } else {
+            gel = ProbeFloorGelSafe(paintWorld, p, fromBridge, &paintPowers);
+            gelCache[key] = gel;
+        }
+        if ((gel & 1u) == 0) return;
+
+        float ceiling = p.z + GEL_SPEED * GEL_SPEED / (2.0f * GRAVITY);
+        static constexpr float bridgeDists[9] = { 48, 72, 96, 144, 180, 192, 216, 240, 264 };
+        static constexpr float worldDists[7] = { 48, 72, 96, 144, 192, 240, 264 };
+        const float* dists = fromBridge ? bridgeDists : worldDists;
+        int dCount = fromBridge ? 9 : 7;
+
+        for (const auto& dir : DIRS) {
+            for (int di = 0; di < dCount; ++di) {
+                float distance = dists[di];
+                Vec q = p + dir * distance;
+                Vec f; bool fob = false;
+                if (!FindFloor(q.x, q.y, ceiling, p.z - 100.0f, f, fob)) continue;
+                int64_t fk = CellKey(f);
+                auto fit = nodeByKey.find(fk);
+                if (fit != nodeByKey.end() && nodes[fit->second].closed) continue;
+                if (InHazard(f)) continue;
+                float rise = f.z - p.z;
+                if (rise <= JUMP_UP && (distance < 144.0f || WalkableW(p, f, HALF))) continue;
+                float flight = FallTime(GEL_SPEED, -rise);
+                if (flight <= 0.0f) continue;
+                float delay = rise > JUMP_UP ? (2.0f * GEL_SPEED / GRAVITY - flight + 0.05f) : 0.0f;
+                if (fromBridge) {
+                    float latest = flight - distance / (WALK_SPEED * 0.95f);
+                    if (latest < 0.0f) continue;
+                    if (delay > latest) delay = latest;
+                }
+                float waits[3] = { delay, delay * 0.5f, 0.0f };
+                int wCount = (fromBridge && delay > 0.0f) ? 3 : 1;
+                bool found = false;
+                for (int wi = 0; wi < wCount; ++wi) {
+                    float wait = waits[wi];
+                    if (flight <= wait || distance > WALK_SPEED * (flight - wait)) continue;
+                    if (!GelArcClear(p, f, flight, wait, GEL_SPEED)) continue;
+                    PushNode(curIdx, f, distance + 90.0f, WP_GEL, -1, fob, &p, wait, fromBridge);
+                    found = true;
+                    break;
+                }
+                if (found) break;
+            }
+        }
+    }
+
+    void ExpandNode(int curIdx) {
+        const Vec p = nodes[curIdx].pos;
+        for (int i = 0; i < 8; ++i) {
+            const Vec& d = DIRS[i];
+            float stepLen = i < 4 ? CELL : CELL * 1.41421356f;
+            Vec c = p + d * stepLen;
+            Vec f; bool ob = false;
+            if (!FindFloor(c.x, c.y, p.z + JUMP_UP + 4.0f, p.z - MAX_DROP, f, ob)) {
+                ExpandLeaps(curIdx, d, stepLen, -100000.0f);
+                continue;
+            }
+            float dz = f.z - p.z;
+            if (dz > JUMP_UP) continue;
+            // Fast closed check before expensive clearance/drop checks
+            int64_t fk = CellKey(f);
+            auto fit = nodeByKey.find(fk);
+            bool alreadyClosed = (fit != nodeByKey.end() && nodes[fit->second].closed);
+            if (!alreadyClosed) {
+                if (!holes.empty() && InFloorHole(f)) continue;
+                if (!ClearBetween(p, f, dz > 0.0f ? dz + 4.0f : 0.0f)) continue;
+                WpType type = dz > STEP_UP ? WP_JUMP : (dz < -STEP_UP ? WP_DROP : WP_WALK);
+                if (type == WP_DROP && !DropRoom(p, f)) continue;
+                float cost = stepLen + (type == WP_JUMP ? 40.0f : 0.0f) + (type == WP_DROP ? 8.0f + (-dz) * 0.05f : 0.0f);
+                PushNode(curIdx, f, cost, type, -1, ob);
+            }
+            if (dz < -JUMP_UP) ExpandLeaps(curIdx, d, stepLen, f.z);
+        }
+
+        for (const auto& e : portals) {
+            float reach = e.isFloor ? (PORTAL_HALF_H + CELL) : (CELL * 1.6f);
+            if (FlatLen(e.entry - p) >= reach) continue;
+            if (e.entryOnBridge) {
+                if (fabsf(e.entry.z - p.z) > 8.0f || !WalkableW(p, e.entry, HALF)) continue;
+            } else if (fabsf(e.entry.z - p.z) >= JUMP_UP) continue;
+            PushNode(curIdx, e.exit, PORTAL_COST, e.isFlight ? WP_PORTAL_FLIGHT : WP_PORTAL, e.idx, false);
+        }
+
+        ExpandFunnels(curIdx);
+        ExpandBounceGel(curIdx);
+    }
+
+    // ---- Post-processing: Centering, Reverse Smoothing, Portal Lanes ----
+
+    void PostProcess(int endNodeIdx, bool reached, std::vector<OutWp>& out) {
+        std::vector<int> chain;
+        for (int idx = endNodeIdx; idx != -1; idx = nodes[idx].prev) chain.push_back(idx);
+        std::reverse(chain.begin(), chain.end());
+
+        std::vector<OutWp> path;
+        path.reserve(chain.size() + 1);
+        for (int idx : chain) {
+            const PathNode& n = nodes[idx];
+            OutWp w;
+            w.type = n.type;
+            w.pos = n.pos;
+            w.refIdx = n.refIdx;
+            if (n.type == WP_GEL) {
+                w.gelTakeoff = n.gelTakeoff;
+                w.gelDelay = n.gelDelay;
+                w.gelFromBridge = n.gelFromBridge;
+            }
+            path.push_back(w);
+        }
+        if (reached) {
+            OutWp g;
+            g.type = WP_WALK;
+            g.pos = goal;
+            path.push_back(g);
+        }
+
+        // 1. Centering
+        for (size_t i = 1; i + 1 < path.size(); ++i) {
+            const OutWp& prev = path[i - 1];
+            OutWp& cur = path[i];
+            const OutWp& next = path[i + 1];
+            if (cur.type != WP_WALK || next.type != WP_WALK || prev.refIdx != -1) continue;
+            Vec d = FlatNorm(next.pos - prev.pos);
+            if (Len(d) < 0.5f) continue;
+            Vec n = { -d.y, d.x, 0.0f };
+            Vec base = cur.pos + Vec{ 0.0f, 0.0f, KNEE };
+            TraceRes tl = Trace(base, base + n * CENTER_PROBE);
+            TraceRes tr = Trace(base, base - n * CENTER_PROBE);
+            float dl = tl.frac * CENTER_PROBE, dr = tr.frac * CENTER_PROBE, shift = 0.0f;
+            if (tl.hit && tr.hit) shift = (dl - dr) * 0.5f;
+            else if (tl.hit && dl < 48.0f) shift = -(48.0f - dl);
+            else if (tr.hit && dr < 48.0f) shift = 48.0f - dr;
+            if (shift > 48.0f) shift = 48.0f;
+            if (shift < -48.0f) shift = -48.0f;
+            if (fabsf(shift) < 4.0f) continue;
+            Vec c = cur.pos + n * shift;
+            Vec f; bool ob = false;
+            if (!FindFloor(c.x, c.y, cur.pos.z + STEP_UP, cur.pos.z - STEP_UP, f, ob, false)) continue;
+            if (fabsf(f.z - cur.pos.z) > 12.0f || InHazard(f)) continue;
+            if (!ClearBetween(prev.pos, f, 0.0f) || !ClearBetween(f, next.pos, 0.0f)) continue;
+            cur.pos = f;
+        }
+
+        // 2. Reverse Smoothing (tests furthest k first -> O(1) checks on straight segments)
+        out.clear();
+        if (path.empty()) return;
+        out.push_back(path[0]);
+        size_t i = 0;
+        while (i + 1 < path.size()) {
+            size_t maxK = path.size() - 1 < i + (size_t)12 ? path.size() - 1 : i + (size_t)12;
+            size_t lim = i;
+            while (lim < maxK && path[lim + 1].type == WP_WALK) ++lim;
+            size_t j = i + 1;
+            for (size_t k = lim; k >= i + 2; --k) {
+                if (WalkableW(path[i].pos, path[k].pos, SMOOTH_HALF)) {
+                    j = k;
+                    break;
+                }
+            }
+            out.push_back(path[j]);
+            i = j;
+        }
+
+        // 3. Portal Lanes
+        for (size_t idx = 1; idx < out.size(); ++idx) {
+            OutWp& w = out[idx];
+            if (w.type != WP_PORTAL || w.refIdx < 0 || out[idx - 1].type != WP_WALK) continue;
+            const PortalEdge* pe = nullptr;
+            for (const auto& p : portals) if (p.idx == w.refIdx) { pe = &p; break; }
+            if (!pe || pe->isFloor || fabsf(pe->nf.z) >= 0.5f) continue;
+
+            Vec n = FlatNorm(pe->nf);
+            Vec side = { -n.y, n.x, 0.0f };
+            Vec fromP = out[idx - 1].pos;
+            Vec rel = Flat(fromP - pe->po);
+            float d = Dot(rel, n), curS = Dot(rel, side);
+            if (d < 20.0f || d > 160.0f) continue;
+            float clamped = curS > PORTAL_LANE_MAX ? PORTAL_LANE_MAX : (curS < -PORTAL_LANE_MAX ? -PORTAL_LANE_MAX : curS);
+
+            float cands[16];
+            int cCount = 0;
+            for (float s = -PORTAL_LANE_MAX; s <= PORTAL_LANE_MAX + 0.1f && cCount < 16; s += 2.0f) cands[cCount++] = s;
+            std::sort(cands, cands + cCount, [clamped](float a, float b) {
+                float ka = fabsf(a - clamped) * 0.5f + fabsf(a);
+                float kb = fabsf(b - clamped) * 0.5f + fabsf(b);
+                return ka < kb;
+            });
+
+            bool gotLane = false;
+            float bestS = 0.0f, off = 0.0f;
+            Vec lanePos;
+            for (int ci = 0; ci < cCount; ++ci) {
+                float s = cands[ci];
+                Vec lp = pe->po + n * d + side * s;
+                Vec f; bool ob = false;
+                if (!FindFloor(lp.x, lp.y, fromP.z + STEP_UP + 2.0f, fromP.z - STEP_UP - 2.0f, f, ob, false)) continue;
+                if (InHazard(f)) continue;
+                Vec mouth = pe->po + n * 4.0f + side * s;
+                if (!ClearBetween(f, { mouth.x, mouth.y, f.z }, 0.0f)) continue;
+                bestS = s;
+                lanePos = f;
+                off = fabsf(s - curS);
+                gotLane = true;
+                break;
+            }
+            if (!gotLane) continue;
+            w.hasLane = true;
+            w.lane = bestS;
+            if (off < 3.0f) continue;
+            if (idx >= 2 && out[idx - 2].refIdx == -1 && out[idx - 2].type == WP_WALK &&
+                WalkableW(out[idx - 2].pos, lanePos, HALF)) {
+                out[idx - 1].pos = lanePos;
+                out[idx - 1].arrive = 6.0f;
+            } else if (WalkableW(out[idx - 1].pos, lanePos, HALF)) {
+                OutWp lw;
+                lw.type = WP_WALK;
+                lw.pos = lanePos;
+                lw.arrive = 6.0f;
+                out.insert(out.begin() + idx, lw);
+                ++idx;
+            }
+        }
+    }
+
+    void SendResult(bool reached, int endNodeIdx) {
+        std::vector<OutWp> out;
+        PostProcess(endNodeIdx, reached, out);
+
+        char line[512];
+        _snprintf_s(line, sizeof(line), _TRUNCATE,
+            "script if (\"SoloPathNativeBegin\" in getroottable()) SoloPathNativeBegin(%d, %d, %d, %.1f)\n",
+            id, reached ? 1 : 0, expanded, elapsedMs);
+        ServerCommand(line);
+
+        std::string batch;
+        batch.reserve(460);
+        auto flushBatch = [&]() {
+            if (batch.empty()) return;
+            std::string cmd = "script if (\"SoloPathNativeWps\" in getroottable()) SoloPathNativeWps(" +
+                std::to_string(id) + ", [" + batch + "])\n";
+            ServerCommand(cmd.c_str());
+            batch.clear();
+        };
+
+        for (const auto& w : out) {
+            char item[200];
+            if (w.type == WP_GEL) {
+                _snprintf_s(item, sizeof(item), _TRUNCATE,
+                    "[%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.3f,%d]",
+                    (int)w.type, w.pos.x, w.pos.y, w.pos.z,
+                    w.gelTakeoff.x, w.gelTakeoff.y, w.gelTakeoff.z, w.gelDelay, w.gelFromBridge ? 1 : 0);
+            } else if (w.type == WP_PORTAL || w.type == WP_PORTAL_FLIGHT) {
+                if (w.hasLane) {
+                    _snprintf_s(item, sizeof(item), _TRUNCATE,
+                        "[%d,%.1f,%.1f,%.1f,%d,1,%.1f]",
+                        (int)w.type, w.pos.x, w.pos.y, w.pos.z, w.refIdx, w.lane);
+                } else {
+                    _snprintf_s(item, sizeof(item), _TRUNCATE,
+                        "[%d,%.1f,%.1f,%.1f,%d,0,0]",
+                        (int)w.type, w.pos.x, w.pos.y, w.pos.z, w.refIdx);
+                }
+            } else if (w.type == WP_FUNNEL) {
+                _snprintf_s(item, sizeof(item), _TRUNCATE,
+                    "[%d,%.1f,%.1f,%.1f,%d]",
+                    (int)w.type, w.pos.x, w.pos.y, w.pos.z, w.refIdx);
+            } else {
+                if (w.arrive > 0.0f) {
+                    _snprintf_s(item, sizeof(item), _TRUNCATE,
+                        "[%d,%.1f,%.1f,%.1f,%.1f]",
+                        (int)w.type, w.pos.x, w.pos.y, w.pos.z, w.arrive);
+                } else {
+                    _snprintf_s(item, sizeof(item), _TRUNCATE,
+                        "[%d,%.1f,%.1f,%.1f]",
+                        (int)w.type, w.pos.x, w.pos.y, w.pos.z);
+                }
+            }
+            if (!batch.empty() && batch.size() + strlen(item) + 1 > 380) flushBatch();
+            if (!batch.empty()) batch.push_back(',');
+            batch += item;
+        }
+        flushBatch();
+
+        _snprintf_s(line, sizeof(line), _TRUNCATE,
+            "script if (\"SoloPathNativeEnd\" in getroottable()) SoloPathNativeEnd(%d)\n", id);
+        ServerCommand(line);
+        running = false;
+        FreePaintPowersSafe(&paintPowers);
+    }
+
+    void StartSearch() {
+        filter.skipPtrs = skipPtrs.empty() ? nullptr : skipPtrs.data();
+        filter.skipCount = (int)skipPtrs.size();
+        if (enableGel) paintWorld = GetPaintWorldSafe();
+        ComputePortalCosts();
+
+        nodes.clear();
+        nodes.reserve(1024);
+        open.clear();
+        open.reserve(1024);
+        nodeByKey.clear();
+        nodeByKey.reserve(1024);
+        floorCache.clear();
+        floorCache.reserve(1024);
+        wallCostCache.clear();
+        wallCostCache.reserve(1024);
+        gelCache.clear();
+
+        // Check if start pos is on a light bridge (for bounce gel)
+        bool startBridge = false;
+        if (enableGel) {
+            Vec dummy;
+            FindFloor(from.x, from.y, from.z + 6.0f, from.z - 6.0f, dummy, startBridge, false);
+        }
+
+        PathNode start;
+        start.key = CellKey(from);
+        start.pos = from;
+        start.g = 0.0f;
+        start.f = HEURISTIC_W * Estimate(from);
+        start.prev = -1;
+        start.type = WP_WALK;
+        start.onBridge = startBridge;
+        nodes.push_back(start);
+        nodeByKey[start.key] = 0;
+        HeapPush(start.f, 0);
+
+        expanded = 0;
+        nearestIdx = 0;
+        nearestDist = Len(goal - from);
+        elapsedMs = 0.0;
+        running = true;
+        building = false;
+    }
+
+    void StepSlice() {
+        if (!running) return;
+        LARGE_INTEGER t0, now;
+        QueryPerformanceCounter(&t0);
+        if (g_qpf.QuadPart == 0) QueryPerformanceFrequency(&g_qpf);
+        const double invFreqMs = 1000.0 / (double)g_qpf.QuadPart;
+
+        int iter = 0;
+        while (running) {
+            if ((++iter & 15) == 0) {
+                QueryPerformanceCounter(&now);
+                double dt = (double)(now.QuadPart - t0.QuadPart) * invFreqMs;
+                if (dt >= SLICE_MS) {
+                    elapsedMs += dt;
+                    return;
+                }
+            }
+            if (open.empty() || expanded >= maxNodes) {
+                QueryPerformanceCounter(&now);
+                elapsedMs += (double)(now.QuadPart - t0.QuadPart) * invFreqMs;
+                SendResult(false, nearestIdx);
+                return;
+            }
+            int curIdx = HeapPop();
+            if (nodes[curIdx].closed) continue;
+            nodes[curIdx].closed = true;
+            ++expanded;
+
+            Vec curPos = nodes[curIdx].pos;
+            float hd = Len(goal - curPos);
+            if (!keepStartOnPartial && hd < nearestDist) {
+                nearestDist = hd;
+                nearestIdx = curIdx;
+            }
+            if (FlatLen(goal - curPos) < CELL * 1.5f && fabsf(goal.z - curPos.z) < JUMP_UP &&
+                ClearBetween(curPos, goal, goal.z - curPos.z)) {
+                QueryPerformanceCounter(&now);
+                elapsedMs += (double)(now.QuadPart - t0.QuadPart) * invFreqMs;
+                SendResult(true, curIdx);
+                return;
+            }
+            ExpandNode(curIdx);
+        }
+    }
+};
+
+static SearchState g_path;
+
+static void PathFrame() {
+    if (g_path.running) g_path.StepSlice();
+}
+
+static bool HandlePathCommand(const CCommand& args) {
+    const char* cmd = args.argv[0];
+    if (_strnicmp(cmd, "solo_path_", 10) != 0) return false;
+    const char* sub = cmd + 10;
+
+    if (_stricmp(sub, "begin") == 0 && args.argc >= 10) {
+        g_path.Reset();
+        g_path.id = atoi(args.argv[1]);
+        g_path.from = { (float)atof(args.argv[2]), (float)atof(args.argv[3]), (float)atof(args.argv[4]) };
+        g_path.goal = { (float)atof(args.argv[5]), (float)atof(args.argv[6]), (float)atof(args.argv[7]) };
+        g_path.maxNodes = atoi(args.argv[8]);
+        if (g_path.maxNodes < 100) g_path.maxNodes = 100;
+        if (g_path.maxNodes > 10000) g_path.maxNodes = 10000;
+        int flags = atoi(args.argv[9]);
+        g_path.enableGel = (flags & 1) != 0;
+        g_path.nativeJump = (flags & 2) != 0;
+        g_path.keepStartOnPartial = (flags & 4) != 0;
+        g_path.building = true;
+        return true;
+    }
+    if (_stricmp(sub, "cancel") == 0) {
+        if (args.argc < 2 || atoi(args.argv[1]) == g_path.id) g_path.Reset();
+        return true;
+    }
+    if (!g_path.building) return true;
+
+    if (_stricmp(sub, "guide") == 0 && args.argc >= 5) {
+        g_path.hasGuide = true;
+        g_path.guidePos = { (float)atof(args.argv[1]), (float)atof(args.argv[2]), (float)atof(args.argv[3]) };
+        g_path.guideCost = (float)atof(args.argv[4]);
+        return true;
+    }
+    if (_stricmp(sub, "skip") == 0) {
+        if (g_edictBase) {
+            for (int i = 1; i < args.argc; ++i) {
+                int idx = atoi(args.argv[i]);
+                if (idx > 0 && idx < 2048) {
+                    void* ent = EdictEnt(g_edictBase + idx * g_edictSize);
+                    if (ent && HandleIs(ent, idx)) g_path.skipPtrs.push_back(ent);
+                }
+            }
+        }
+        return true;
+    }
+    if (_stricmp(sub, "box") == 0 && args.argc >= 8) {
+        int kind = atoi(args.argv[1]);
+        Aabb b;
+        b.mins = { (float)atof(args.argv[2]), (float)atof(args.argv[3]), (float)atof(args.argv[4]) };
+        b.maxs = { (float)atof(args.argv[5]), (float)atof(args.argv[6]), (float)atof(args.argv[7]) };
+        if (kind == 0) g_path.hazards.push_back(b);
+        else if (kind == 1) g_path.plates.push_back(b);
+        else if (kind == 2) {
+            ObstacleObb ob;
+            ob.o = { 0, 0, 0 };
+            ob.f = { 1, 0, 0 };
+            ob.l = { 0, 1, 0 };
+            ob.u = { 0, 0, 1 };
+            ob.mins = ob.lo = b.mins;
+            ob.maxs = ob.hi = b.maxs;
+            g_path.obstacles.push_back(ob);
+        }
+        return true;
+    }
+    if (_stricmp(sub, "blocked") == 0 && args.argc >= 6) {
+        BlockedSpot bs;
+        bs.pos = { (float)atof(args.argv[1]), (float)atof(args.argv[2]), (float)atof(args.argv[3]) };
+        bs.r = (float)atof(args.argv[4]);
+        bs.column = atoi(args.argv[5]) != 0;
+        g_path.blocked.push_back(bs);
+        return true;
+    }
+    if (_stricmp(sub, "hole") == 0 && args.argc >= 10) {
+        FloorHole h;
+        h.o = { (float)atof(args.argv[1]), (float)atof(args.argv[2]), (float)atof(args.argv[3]) };
+        h.l = { (float)atof(args.argv[4]), (float)atof(args.argv[5]), (float)atof(args.argv[6]) };
+        h.u = { (float)atof(args.argv[7]), (float)atof(args.argv[8]), (float)atof(args.argv[9]) };
+        g_path.holes.push_back(h);
+        return true;
+    }
+    if (_stricmp(sub, "obst") == 0 && args.argc >= 19) {
+        ObstacleObb b;
+        b.o    = { (float)atof(args.argv[1]),  (float)atof(args.argv[2]),  (float)atof(args.argv[3]) };
+        b.f    = { (float)atof(args.argv[4]),  (float)atof(args.argv[5]),  (float)atof(args.argv[6]) };
+        b.l    = { (float)atof(args.argv[7]),  (float)atof(args.argv[8]),  (float)atof(args.argv[9]) };
+        b.u    = { (float)atof(args.argv[10]), (float)atof(args.argv[11]), (float)atof(args.argv[12]) };
+        b.mins = { (float)atof(args.argv[13]), (float)atof(args.argv[14]), (float)atof(args.argv[15]) };
+        b.maxs = { (float)atof(args.argv[16]), (float)atof(args.argv[17]), (float)atof(args.argv[18]) };
+        Vec lo = { 1e9f, 1e9f, 1e9f }, hi = { -1e9f, -1e9f, -1e9f };
+        const float xs[2] = { b.mins.x, b.maxs.x };
+        const float ys[2] = { b.mins.y, b.maxs.y };
+        const float zs[2] = { b.mins.z, b.maxs.z };
+        for (float cx : xs) for (float cy : ys) for (float cz : zs) {
+            Vec p = b.o + b.f * cx + b.l * cy + b.u * cz;
+            if (p.x < lo.x) lo.x = p.x; if (p.y < lo.y) lo.y = p.y; if (p.z < lo.z) lo.z = p.z;
+            if (p.x > hi.x) hi.x = p.x; if (p.y > hi.y) hi.y = p.y; if (p.z > hi.z) hi.z = p.z;
+        }
+        b.lo = lo; b.hi = hi;
+        g_path.obstacles.push_back(b);
+        return true;
+    }
+    if (_stricmp(sub, "mface") == 0 && args.argc >= 10) {
+        // solo_path_mface nx ny nz x0 y0 z0 x1 y1 z1 ...
+        MapFace fc;
+        fc.n = { (float)atof(args.argv[1]), (float)atof(args.argv[2]), (float)atof(args.argv[3]) };
+        fc.minx = fc.miny = fc.zmin = 1e9f;
+        fc.maxx = fc.maxy = fc.zmax = -1e9f;
+        for (int i = 4; i + 2 < args.argc; i += 3) {
+            Vec p = { (float)atof(args.argv[i]), (float)atof(args.argv[i + 1]), (float)atof(args.argv[i + 2]) };
+            fc.pts.push_back(p);
+            if (p.x < fc.minx) fc.minx = p.x; if (p.x > fc.maxx) fc.maxx = p.x;
+            if (p.y < fc.miny) fc.miny = p.y; if (p.y > fc.maxy) fc.maxy = p.y;
+            if (p.z < fc.zmin) fc.zmin = p.z; if (p.z > fc.zmax) fc.zmax = p.z;
+        }
+        if (!fc.pts.empty()) {
+            fc.c = fc.pts[0];
+            g_path.mapFaces.push_back(std::move(fc));
+        }
+        return true;
+    }
+    if (_stricmp(sub, "portal") == 0 && args.argc >= 17) {
+        PortalEdge pe;
+        pe.idx = atoi(args.argv[1]);
+        pe.entry = { (float)atof(args.argv[2]), (float)atof(args.argv[3]), (float)atof(args.argv[4]) };
+        pe.exit  = { (float)atof(args.argv[5]), (float)atof(args.argv[6]), (float)atof(args.argv[7]) };
+        pe.isFloor = atoi(args.argv[8]) != 0;
+        pe.entryOnBridge = atoi(args.argv[9]) != 0;
+        pe.isFlight = atoi(args.argv[10]) != 0;
+        pe.po = { (float)atof(args.argv[11]), (float)atof(args.argv[12]), (float)atof(args.argv[13]) };
+        pe.nf = { (float)atof(args.argv[14]), (float)atof(args.argv[15]), (float)atof(args.argv[16]) };
+        g_path.portals.push_back(pe);
+        return true;
+    }
+    if (_stricmp(sub, "fseg") == 0 && args.argc >= 10) {
+        int ci = atoi(args.argv[1]);
+        FunnelSeg sg;
+        sg.entIdx = atoi(args.argv[2]);
+        sg.s = { (float)atof(args.argv[3]), (float)atof(args.argv[4]), (float)atof(args.argv[5]) };
+        sg.f = { (float)atof(args.argv[6]), (float)atof(args.argv[7]), (float)atof(args.argv[8]) };
+        sg.len = (float)atof(args.argv[9]);
+        if (ci >= 0) {
+            if ((size_t)ci >= g_path.funnels.size()) g_path.funnels.resize((size_t)ci + 1);
+            g_path.funnels[(size_t)ci].segs.push_back(sg);
+        }
+        g_path.allFsegs.push_back(sg);
+        return true;
+    }
+    if (_stricmp(sub, "fexit") == 0 && args.argc >= 8) {
+        int ci = atoi(args.argv[1]);
+        if (ci >= 0) {
+            if ((size_t)ci >= g_path.funnels.size()) g_path.funnels.resize((size_t)ci + 1);
+            FunnelExit x;
+            x.edgeIdx = atoi(args.argv[2]);
+            x.along = (float)atof(args.argv[3]);
+            x.F = { (float)atof(args.argv[4]), (float)atof(args.argv[5]), (float)atof(args.argv[6]) };
+            x.qz = (float)atof(args.argv[7]);
+            g_path.funnels[(size_t)ci].exits.push_back(x);
+        }
+        return true;
+    }
+    if (_stricmp(sub, "fxfer") == 0 && args.argc >= 11) {
+        int ci = atoi(args.argv[1]);
+        if (ci >= 0) {
+            if ((size_t)ci >= g_path.funnels.size()) g_path.funnels.resize((size_t)ci + 1);
+            FunnelXfer xf;
+            xf.edgeIdx = atoi(args.argv[2]);
+            xf.fromAlong = (float)atof(args.argv[3]);
+            xf.toAlong = (float)atof(args.argv[4]);
+            xf.d = (float)atof(args.argv[5]);
+            xf.exitAlong = (float)atof(args.argv[6]);
+            xf.F = { (float)atof(args.argv[7]), (float)atof(args.argv[8]), (float)atof(args.argv[9]) };
+            xf.qz = (float)atof(args.argv[10]);
+            g_path.funnels[(size_t)ci].xfers.push_back(xf);
+        }
+        return true;
+    }
+    if (_stricmp(sub, "infunnel") == 0 && args.argc >= 3) {
+        g_path.hasInFunnel = true;
+        g_path.inFunnelChain = atoi(args.argv[1]);
+        g_path.inFunnelAlong = (float)atof(args.argv[2]);
+        return true;
+    }
+    if (_stricmp(sub, "run") == 0 && args.argc >= 2) {
+        if (atoi(args.argv[1]) == g_path.id) {
+            g_path.StartSearch();
+            g_path.StepSlice();
+        }
+        return true;
+    }
+    return true;
+}
+
+} // namespace solo_path
