@@ -49,11 +49,14 @@
 // Launch velocity from floor point L into the portal centre P, or null (too far / blocked)
 ::SoloFlingVelocity <- function(L, P) {
 	local d = SoloFlat(P - L), dist = d.Length(), h = L.z - P.z
-	if (h < 40) return null
+	// a portal about level with the launch floor: hop up and come down into it (the clearance stops just above the
+	// floor round the portal, which the feet trace would otherwise hit on the way in)
+	local level = h < 40
+	if (level && (h < -16 || dist < 64)) return null
 	local t = SoloFallTime(SOLO_JUMP_SPEED, h)
-	if (dist / t > SOLO_FLING_MAX_HSPEED) return null
+	if (t <= 0 || dist / t > SOLO_FLING_MAX_HSPEED) return null
 	local v = Vector(d.x / t, d.y / t, SOLO_JUMP_SPEED)
-	return SoloFlingClear(L, v, P.z) ? v : null
+	return SoloFlingClear(L, v, level ? P.z + 10.0 : P.z) ? v : null
 }
 
 // Refine a candidate toward the drop, leaving 8–16u between the launch point and the edge.
@@ -86,6 +89,29 @@
 	return null
 }
 
+// A floor portal level with the bot (mp_coop_rat_maze): no ledge to fall from, so a jump from beside it on the same
+// floor that comes down into it - the nearest spot to the bot whose body is clear of the portal's hole.
+::SoloFlingLevelLaunch <- function(portal, from) {
+	local P = portal.GetOrigin(), left = portal.GetLeftVector(), up = portal.GetUpVector()
+	local best = null, bestD = 999999.0
+	foreach (r in [72.0, 80.0, 88.0, 96.0, 104.0, 112.0, 120.0]) {
+		for (local i = 0; i < 24; i++) {
+			local a = i * 3.14159265 / 12.0, c = P + Vector(cos(a) * r, sin(a) * r, 0)
+			local f = SoloFindFloor(c.x, c.y, P.z + 24, P.z - 16)
+			if (f == null || SoloInHazard(f) || fabs(f.z - P.z) > 16) continue
+			// the hull (16 each way, 23 on a diagonal) must stand beside the hole (64 x 112), not over it
+			local rel = f - P
+			if (fabs(SoloDot(rel, left)) < 32 + 24 && fabs(SoloDot(rel, up)) < 56 + 24) continue
+			local cost = (f - from).Length()
+			if (cost >= bestD) continue
+			local v = SoloFlingVelocity(f, P)
+			if (v == null) continue
+			bestD = cost; best = { pos = f, v = v }
+		}
+	}
+	return best
+}
+
 ::SoloFlingLaunch <- function(portal) {
 	local P = portal.GetOrigin(), from = SoloBotFloor()
 	// Prefer the bot's own ledge over a similar spot across the pit.
@@ -93,6 +119,10 @@
 	if (ledge != null) {
 		local L = SoloFlingFrom(ledge, P)
 		if (L != null) return L
+	}
+	if (fabs(from.z - P.z) < 40) {
+		local L = SoloFlingLevelLaunch(portal, from)
+		if (L != null) { SoloLog("fling: portal level with the bot - jumping in from beside it"); return L }
 	}
 	foreach (sameLevel in [true, false]) {
 		local best = null, bestD = 999999.0
