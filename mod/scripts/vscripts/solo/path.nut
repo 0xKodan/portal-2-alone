@@ -20,6 +20,10 @@
 // Squirrel's clock() (CPU seconds) when the game exposes it: path work is then sliced by time, not by count
 ::SoloClockFn <- ("clock" in getroottable()) ? getroottable()["clock"] : null
 ::SOLO_PATH_SLICE <- 0.003
+::SOLO_NATIVE_PATH <- true
+::SOLO_NATIVE_BYTE_BUDGET <- 900   // cmd1 goes over loopback netchan_t (4000B limit): pace below 1KB/tick
+::SOLO_WP_TYPES <- ["walk", "jump", "drop", "leap", "leapjump", "portal", "portal_flight", "funnel", "gel"]
+::SoloPathNativeId <- 0
 ::SoloPathMapHazards <- null
 ::SoloPathMapObstacles <- null
 ::SoloMapPathGuide <- null
@@ -573,7 +577,17 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			foreach (f in lands) out.append({ from = p, entry = entry, exit = f, type = "portal", entryOnBridge = entryOnBridge })
 			if (lands.len() > 0) { SoloLog("portal pair " + p + " -> " + q + ": up-facing exit, " + lands.len() + " landing sides"); continue }
 		}
-		if (entry != null && exit != null) out.append({ from = p, entry = entry, exit = exit, type = type, entryOnBridge = entryOnBridge })
+		local laserPlans = null
+		if (entry != null && exit != null && fabs(np.z) < 0.5 && fabs(nq.z) < 0.5 && ("SoloPortalLaserPlans" in getroottable())) {
+			local plans = SoloPortalLaserPlans(p)
+			if (plans.len() > 0) laserPlans = plans
+		}
+		if (laserPlans != null) {
+			foreach (lp in laserPlans)
+				out.append({ from = p, entry = lp.entry, exit = lp.exit, type = type, entryOnBridge = entryOnBridge, laserPlan = lp })
+		} else if (entry != null && exit != null) {
+			out.append({ from = p, entry = entry, exit = exit, type = type, entryOnBridge = entryOnBridge })
+		}
 		else SoloLog("portal pair " + p + " -> " + q + " left out: " + (entry == null ? "no floor to walk in from (normal " + SoloVecStr(np) + ")" : "") +
 			(entry == null && exit == null ? ", " : "") + (exit == null ? "no floor to come out onto (normal " + SoloVecStr(nq) + ")" : ""))
 	}
@@ -648,8 +662,259 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	return estimate
 }
 
+// Collect entity indices that the native MASK_PLAYERSOLID trace must ignore:
+// players, open/proximity doors (their arch frames remain in obstacles), non-door/phantom skips, cubes, portals.
+// Filtered to the search region (except players) so large maps like the hub don't bloat the command stream.
+::SoloPathNativeQueueSkips <- function(q, bx0, bx1, by0, by1) {
+	local seen = {}, list = []
+	local inBox = function(e) : (bx0, bx1, by0, by1) {
+		local o = e.GetOrigin()
+		return o.x >= bx0 && o.x <= bx1 && o.y >= by0 && o.y <= by1
+	}
+	local add = function(e, always) : (seen, list, inBox) {
+		if (e == null || !e.IsValid()) return
+		if (!always && !inBox(e)) return
+		local idx = e.entindex()
+		if (idx <= 0 || idx in seen) return
+		seen[idx] <- true
+		list.append(idx)
+	}
+	if (Solo.ready) { add(Solo.human, true); add(Solo.bot, true) }
+	foreach (door, open in SoloDoors) {
+		if (!door.IsValid()) continue
+		if (!open && !(door.GetName() in SoloProximityDoors)) continue
+		if (!inBox(door)) continue
+		add(door, true)
+		if (door.GetClassname() == "prop_dynamic" && door.GetModelName() == "models/props_underground/test_chamber_door.mdl") {
+			local o = door.GetOrigin(), e = null
+			while ((e = Entities.FindByModel(e, "models/props_underground/test_chamber_door.mdl")) != null) {
+				if (e.GetClassname() != "phys_bone_follower") continue
+				local d = e.GetOrigin() - o
+				if (d.z >= 40 && SoloFlat(d).Length() <= 64) add(e, true)
+			}
+		}
+	}
+	local map = GetMapName(), skips = clone SOLO_DOOR_SKIP_ANY
+	if (map in SOLO_DOOR_SKIP) foreach (n in SOLO_DOOR_SKIP[map]) skips.append(n)
+	if (("SOLO_ENTFLOOR_SKIP" in getroottable()) && map in SOLO_ENTFLOOR_SKIP)
+		foreach (n in SOLO_ENTFLOOR_SKIP[map]) skips.append(n)
+	foreach (n in skips) {
+		local e = null
+		while ((e = Entities.FindByName(e, n)) != null) add(e, false)
+	}
+	foreach (cls in ["prop_weighted_cube", "prop_monster_box", "prop_portal", "func_portal_bumper", "prop_exploding_futbol"]) {
+		local e = null
+		while ((e = Entities.FindByClassname(e, cls)) != null) add(e, false)
+	}
+	for (local i = 0; i < list.len(); i += 16) {
+		local cmd = "cmd1 solo_path_skip"
+		for (local j = i; j < list.len() && j < i + 16; j++) cmd += " " + list[j]
+		q.append(cmd)
+	}
+}
+
+::SoloPathNativePump <- function(s, t) {
+	local nv = s.native
+	local q = nv.queue
+	local sentBytes = 0
+	while (nv.qi < q.len()) {
+		local cmd = q[nv.qi]
+		local sz = cmd.len() + 20
+		if (sentBytes > 0 && sentBytes + sz > SOLO_NATIVE_BYTE_BUDGET) return
+		SoloServerCmd(cmd)
+		sentBytes += sz
+		nv.qi++
+	}
+	if (!nv.runSent) {
+		nv.runSent = true
+		nv.sent = t
+		SoloServerCmd("cmd1 solo_path_run " + nv.id)
+	}
+}
+
+::SoloPathNativeStart <- function(s, from) {
+	::SoloPathNativeId += 1
+	local id = ::SoloPathNativeId
+	local q = []
+	local flags = (("gel" in s) ? 1 : 0) | (SOLO_NATIVE_MOVE ? 2 : 0) | (("keepStartOnPartial" in s) ? 4 : 0)
+	q.append(format("cmd1 solo_path_begin %d %.1f %.1f %.1f %.1f %.1f %.1f %d %d",
+		id, from.x, from.y, from.z, s.goal.x, s.goal.y, s.goal.z, SoloPath.maxNodes, flags))
+	// 2D region covering start, goal, guide, portals, and funnels (+800u margin) to avoid sending unrelated rooms
+	local box = [
+		from.x < s.goal.x ? from.x : s.goal.x, from.x > s.goal.x ? from.x : s.goal.x,
+		from.y < s.goal.y ? from.y : s.goal.y, from.y > s.goal.y ? from.y : s.goal.y
+	]
+	local grow = function(p) : (box) {
+		if (p.x < box[0]) box[0] = p.x; if (p.x > box[1]) box[1] = p.x
+		if (p.y < box[2]) box[2] = p.y; if (p.y > box[3]) box[3] = p.y
+	}
+	if (s.guide != null) {
+		grow(s.guide.pos)
+		q.append(format("cmd1 solo_path_guide %.1f %.1f %.1f %.1f",
+			s.guide.pos.x, s.guide.pos.y, s.guide.pos.z, s.guide.cost))
+	}
+	foreach (e in s.portals) { grow(e.entry); grow(e.exit) }
+	foreach (fe in s.funnels) {
+		foreach (sg in fe.chain) { grow(sg.s); grow(sg.s + sg.f * sg.len) }
+		foreach (x in fe.exits) grow(x.F)
+	}
+	local bx0 = box[0] - 800.0, bx1 = box[1] + 800.0, by0 = box[2] - 800.0, by1 = box[3] + 800.0
+
+	SoloPathNativeQueueSkips(q, bx0, bx1, by0, by1)
+	foreach (h in SoloPath.hazards) {
+		if (h.maxs.x < bx0 || h.mins.x > bx1 || h.maxs.y < by0 || h.mins.y > by1) continue
+		q.append(format("cmd1 solo_path_box 0 %.0f %.0f %.0f %.0f %.0f %.0f",
+			h.mins.x, h.mins.y, h.mins.z, h.maxs.x, h.maxs.y, h.maxs.z))
+	}
+	foreach (p in SoloPath.plates) {
+		if (p.maxs.x < bx0 || p.mins.x > bx1 || p.maxs.y < by0 || p.mins.y > by1) continue
+		q.append(format("cmd1 solo_path_box 1 %.0f %.0f %.0f %.0f %.0f %.0f",
+			p.mins.x, p.mins.y, p.mins.z, p.maxs.x, p.maxs.y, p.maxs.z))
+	}
+	local now = Time()
+	foreach (b in SoloPath.blocked) {
+		if (now >= b.until) continue
+		if (b.pos.x + b.r < bx0 || b.pos.x - b.r > bx1 || b.pos.y + b.r < by0 || b.pos.y - b.r > by1) continue
+		q.append(format("cmd1 solo_path_blocked %.0f %.0f %.0f %.0f %d",
+			b.pos.x, b.pos.y, b.pos.z, b.r, ("column" in b) ? 1 : 0))
+	}
+	foreach (h in s.holes) {
+		q.append(format("cmd1 solo_path_hole %.1f %.1f %.1f %.2f %.2f %.2f %.2f %.2f %.2f",
+			h.o.x, h.o.y, h.o.z, h.l.x, h.l.y, h.l.z, h.u.x, h.u.y, h.u.z))
+	}
+	foreach (b in SoloPath.obstacles) {
+		if (b.hi.x < bx0 || b.lo.x > bx1 || b.hi.y < by0 || b.lo.y > by1) continue
+		// World-aligned obstacle: compact 6-number AABB (saves ~70% netchan bytes)
+		if (fabs(b.f.x - 1.0) < 0.001 && fabs(b.l.y - 1.0) < 0.001 && fabs(b.u.z - 1.0) < 0.001) {
+			q.append(format("cmd1 solo_path_box 2 %.0f %.0f %.0f %.0f %.0f %.0f",
+				b.lo.x, b.lo.y, b.lo.z, b.hi.x, b.hi.y, b.hi.z))
+		} else {
+			q.append(format("cmd1 solo_path_obst %.0f %.0f %.0f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.0f %.0f %.0f %.0f %.0f %.0f",
+				b.o.x, b.o.y, b.o.z, b.f.x, b.f.y, b.f.z, b.l.x, b.l.y, b.l.z, b.u.x, b.u.y, b.u.z,
+				b.mins.x, b.mins.y, b.mins.z, b.maxs.x, b.maxs.y, b.maxs.z))
+		}
+	}
+	foreach (fc in SoloEntFloor.mapFaces) {
+		if (fc.maxx < bx0 || fc.minx > bx1 || fc.maxy < by0 || fc.miny > by1) continue
+		local cmd = format("cmd1 solo_path_mface %.3f %.3f %.3f", fc.n.x, fc.n.y, fc.n.z)
+		if (fc.pts != null) {
+			foreach (pt in fc.pts) cmd += format(" %.0f %.0f %.0f", pt.x, pt.y, pt.z)
+		} else {
+			local z = fc.c.z
+			cmd += format(" %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f",
+				fc.minx, fc.miny, z, fc.maxx, fc.miny, z, fc.maxx, fc.maxy, z, fc.minx, fc.maxy, z)
+		}
+		q.append(cmd)
+	}
+	foreach (i, e in s.portals) {
+		if (!e.from.IsValid()) continue
+		local po = e.from.GetOrigin(), nf = e.from.GetForwardVector()
+		q.append(format("cmd1 solo_path_portal %d %.1f %.1f %.1f %.1f %.1f %.1f %d %d %d %.1f %.1f %.1f %.2f %.2f %.2f",
+			i, e.entry.x, e.entry.y, e.entry.z, e.exit.x, e.exit.y, e.exit.z,
+			nf.z > 0.5 ? 1 : 0, ("entryOnBridge" in e && e.entryOnBridge) ? 1 : 0, e.type == "portal_flight" ? 1 : 0,
+			po.x, po.y, po.z, nf.x, nf.y, nf.z))
+	}
+	s.funnelEdgeMap <- []
+	local inFunnelCi = -1
+	foreach (ci, fe in s.funnels) {
+		if ("inFunnel" in s && fe.chain.len() > 0 && s.inFunnel.chain.len() > 0 && s.inFunnel.chain[0].ent == fe.chain[0].ent)
+			inFunnelCi = ci
+		foreach (sg in fe.chain) {
+			local eidx = sg.ent != null && sg.ent.IsValid() ? sg.ent.entindex() : 0
+			q.append(format("cmd1 solo_path_fseg %d %d %.1f %.1f %.1f %.3f %.3f %.3f %.1f",
+				ci, eidx, sg.s.x, sg.s.y, sg.s.z, sg.f.x, sg.f.y, sg.f.z, sg.len))
+		}
+		foreach (x in fe.exits) {
+			local ei = s.funnelEdgeMap.len()
+			s.funnelEdgeMap.append({ funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q })
+			q.append(format("cmd1 solo_path_fexit %d %d %.0f %.1f %.1f %.1f %.0f",
+				ci, ei, x.along, x.F.x, x.F.y, x.F.z, x.Q.z))
+		}
+		foreach (xf in fe.xfers) {
+			foreach (x in xf.exits) {
+				if (x.along < xf.toAlong + 16) continue
+				local ei = s.funnelEdgeMap.len()
+				s.funnelEdgeMap.append({ funnel = true, chain = fe.chain, a1 = xf.from, Q = x.Q,
+					xfer = { funnel = true, chain = xf.chain, seg = xf.segObj, a1 = x.along, Q = x.Q, to = xf.to } })
+				q.append(format("cmd1 solo_path_fxfer %d %d %.0f %.0f %.0f %.0f %.1f %.1f %.1f %.0f",
+					ci, ei, xf.from, xf.toAlong, xf.d, x.along, x.F.x, x.F.y, x.F.z, x.Q.z))
+			}
+		}
+	}
+	if (inFunnelCi >= 0) {
+		q.append(format("cmd1 solo_path_infunnel %d %.1f", inFunnelCi, s.inFunnel.along))
+	}
+	s.native <- { id = id, queue = q, qi = 0, runSent = false, sent = Time(), wps = [], reached = false, expanded = 0, ms = 0.0 }
+	SoloPathNativePump(s, Time())
+}
+
+::SoloPathNativeBegin <- function(id, reached, expanded, ms) {
+	local s = SoloPath.search
+	if (s == null || !("native" in s) || s.native.id != id) return
+	s.native.reached = reached != 0
+	s.native.expanded = expanded
+	s.native.ms = ms
+	s.native.wps = []
+}
+
+::SoloPathNativeWps <- function(id, batch) {
+	local s = SoloPath.search
+	if (s == null || !("native" in s) || s.native.id != id) return
+	foreach (item in batch) s.native.wps.append(item)
+}
+
+::SoloPathNativeEnd <- function(id) {
+	local s = SoloPath.search
+	if (s == null || !("native" in s) || s.native.id != id) return
+	local nv = s.native
+	// On gel maps, if native (walk/portal/funnel/bounce gel) couldn't reach the goal, fall back to script search
+	// which also probes propulsion runways, impromptu longjumps, and propulsion portal flings.
+	if (!nv.reached && ("gel" in s)) {
+		SoloLog(format("path native: PARTIAL on gel map (%d nodes, %.1fms) - falling back to script gel search", nv.expanded, nv.ms))
+		delete s.native
+		return
+	}
+	local path = []
+	foreach (raw in nv.wps) {
+		local tid = raw[0]
+		local tname = tid >= 0 && tid < SOLO_WP_TYPES.len() ? SOLO_WP_TYPES[tid] : "walk"
+		local wp = { pos = Vector(raw[1], raw[2], raw[3]), type = tname, portal = null }
+		if (tid == 5 || tid == 6) {
+			local pidx = raw[4]
+			if (pidx >= 0 && pidx < s.portals.len()) {
+				local pe = s.portals[pidx]
+				wp.portal = pe.from
+				if ("laserPlan" in pe) {
+					wp.laserPlan <- pe.laserPlan
+					// Keep the walk waypoint before a laser portal on the safe side (do not snap onto the centre beam lane)
+					if (path.len() > 0 && path[path.len() - 1].type == "walk") {
+						path[path.len() - 1].pos = pe.laserPlan.entry
+						if ("arrive" in path[path.len() - 1]) delete path[path.len() - 1].arrive
+					}
+				}
+			}
+			if (!("laserPlan" in wp) && raw.len() >= 7 && raw[5] != 0) wp.lane <- raw[6]
+		} else if (tid == 7) {
+			local fidx = raw[4]
+			if ("funnelEdgeMap" in s && fidx >= 0 && fidx < s.funnelEdgeMap.len()) wp.portal = s.funnelEdgeMap[fidx]
+		} else if (tid == 8) {
+			wp.gel <- { takeoff = Vector(raw[4], raw[5], raw[6]), delay = raw[7], fromBridge = raw[8] != 0 }
+		} else if (raw.len() >= 5 && raw[4] > 0) {
+			wp.arrive <- raw[4]
+		}
+		path.append(wp)
+	}
+	foreach (i, w in path) SoloLog(format("  wp %d %s %s", i, w.type, SoloVecStr(w.pos)) +
+		((w.type == "portal" || w.type == "portal_flight") ? " via " + w.portal : ""))
+	SoloLog(format("path %s (native): %d nodes expanded, %d waypoints, %.2fs (%.1fms cpu)",
+		nv.reached ? "found" : "PARTIAL", nv.expanded, path.len(), Time() - s.t0, nv.ms))
+	SoloPath.search = null
+	s.done(nv.reached ? path : null, path)
+}
+
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
 ::SoloPathStart <- function(from, goal, done, goalWaypoint = null) {
+	SoloPathCancel()
 	SoloRefreshHazards()
 	SoloEntFloorFresh()
 	local start = { key = SoloKey(from), pos = from, g = 0.0, f = (goal - from).Length(), prev = null, type = "walk", portal = null }
@@ -671,9 +936,23 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	foreach (fe in SoloPath.search.funnels) nx += fe.exits.len()
 	SoloLog(format("path search %s -> %s (%d portal edges, %d funnels / %d exits%s)", SoloVecStr(from), SoloVecStr(goal),
 		SoloPath.search.portals.len(), SoloPath.search.funnels.len(), nx, inf != null ? ", starting inside one" : ""))
+	local s = SoloPath.search
+	local specialGel = ("gel" in s) && (
+		("wallJump" in s.gel && s.gel.wallJump != null) ||
+		("rebound" in s.gel && s.gel.rebound != null) ||
+		("descent" in s.gel && s.gel.descent != null) ||
+		("seed" in s.gel && s.gel.seed != null))
+	if (SOLO_NATIVE_PATH && goalWaypoint == null && !specialGel) {
+		SoloPathNativeStart(s, from)
+	}
 }
 
-::SoloPathCancel <- function() { SoloPath.search = null }
+::SoloPathCancel <- function() {
+	if (SoloPath.search != null && "native" in SoloPath.search) {
+		SoloServerCmd("cmd1 solo_path_cancel " + SoloPath.search.native.id)
+	}
+	SoloPath.search = null
+}
 
 ::SoloPathFinish <- function(s, node, reached, waypoint = null) {
 	// unwind
@@ -719,27 +998,35 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if (!SoloClearBetween(prev.pos, f, 0) || !SoloClearBetween(f, next.pos, 0)) continue
 		cur.pos = f
 	}
-	s.sm <- { raw = path, out = [path[0]], i = 0, j = 1, k = 2, reached = m.reached }
+	local lim = 0
+	while (lim < path.len() - 1 && lim < 12 && path[lim + 1].type == "walk") lim++
+	s.sm <- { raw = path, out = [path[0]], i = 0, k = lim, reached = m.reached }
 	delete s.ce
 	return true
 }
 
-// One budgeted step of path smoothing; true when finished
+// One budgeted step of path smoothing (scans backwards from furthest walk candidate); true when finished
 ::SoloPathSmoothStep <- function(s) {
-	local m = s.sm, path = m.raw, checks = 2
+	local m = s.sm, path = m.raw, checks = 3
 	while (m.i < path.len() - 1) {
-		local extend = m.k < path.len() && m.k <= m.i + 12
-		if (extend) {
-			local ok = true
-			for (local q = m.i + 1; q <= m.k; q++) if (path[q].type != "walk") { ok = false; break }
-			if (ok) {
-				if (checks-- <= 0) return false
-				ok = SoloWalkableW(path[m.i].pos, path[m.k].pos, SOLO_SMOOTH_HALF)
+		if (m.k >= m.i + 2) {
+			if (checks-- <= 0) return false
+			if (SoloWalkableW(path[m.i].pos, path[m.k].pos, SOLO_SMOOTH_HALF)) {
+				m.out.append(path[m.k])
+				m.i = m.k
+				local lim = m.i, maxK = m.i + 12 < path.len() - 1 ? m.i + 12 : path.len() - 1
+				while (lim < maxK && path[lim + 1].type == "walk") lim++
+				m.k = lim
+				continue
 			}
-			if (ok) { m.j = m.k; m.k++; continue }
+			m.k--
+			continue
 		}
-		m.out.append(path[m.j])
-		m.i = m.j; m.j = m.i + 1; m.k = m.i + 2
+		m.out.append(path[m.i + 1])
+		m.i++
+		local lim = m.i, maxK = m.i + 12 < path.len() - 1 ? m.i + 12 : path.len() - 1
+		while (lim < maxK && path[lim + 1].type == "walk") lim++
+		m.k = lim
 	}
 	return true
 }
@@ -776,6 +1063,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	for (local i = 1; i < path.len(); i++) {
 		local w = path[i], prev = path[i - 1]
 		if (w.type != "portal" || w.portal == null || !w.portal.IsValid() || prev.type != "walk") continue
+		if ("laserPlan" in w) continue
 		if (fabs(w.portal.GetForwardVector().z) >= 0.5) continue
 		local lane = SoloPortalLane(w.portal, prev.pos)
 		if (lane == null) continue
@@ -797,6 +1085,16 @@ Solo.tickFns.append(SoloPropDoorPoll)
 ::SoloPathTick <- function(t) {
 	local s = SoloPath.search
 	if (s == null) return
+	if ("native" in s) {
+		if (!s.native.runSent) {
+			SoloPathNativePump(s, t)
+			return
+		}
+		if (t - s.native.sent > 0.8) {
+			SoloLog("path native: timed out, falling back to script search")
+			delete s.native
+		} else return
+	}
 	if ("ce" in s) { SoloPathCenterStep(s); return }
 	if ("sm" in s) {
 		if (!SoloPathSmoothStep(s)) return

@@ -38,6 +38,10 @@ if (!("Solo" in getroottable()) || !("tickFns" in Solo)) {
 		kept++
 	}
 	Solo.tickFns = newTicks
+	if (Solo.ready) {
+		try { SoloEntFloorFresh() } catch (e) {}
+		try { SoloRefreshHazards() } catch (e) {}
+	}
 	if (failed != null) printl("[SOLO] reload: main.nut threw: " + failed)
 	SoloLog(format("reload: %d functions replaced, %d running states kept, %d new globals, %d ticks", fns, kept, added, newTicks.len()))
 	SoloHud("스크립트 다시 불러옴", 1.5)

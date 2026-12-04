@@ -258,9 +258,12 @@ Solo.tickFns.append(SoloStackTick)
 }
 // the job for a stacked action done in flight, or null when it waits for the landing
 ::SoloStackAirStart <- function(it) {
-	local c = it.cmd, a = { it = it, kind = "", ent = null, done = false, tryT = 0.0 }
+	local c = it.cmd, a = { it = it, kind = "", ent = null, done = false, tryT = 0.0, tried = false, tryAt = 0.0 }
 	if (SoloSigPullsLever(it)) { a.kind = "lever"; a.ent = SoloSigLever(it) }
-	else if (c == "box_pickup") { a.kind = "cube"; a.ent = SoloSigEntity(it, SOLO_CUBE_CLASSES, 96) }
+	else if (c == "box_pickup") {
+		a.kind = "cube"; a.ent = SoloSigEntity(it, SOLO_CUBE_CLASSES, 96)
+		if (a.ent != null) SoloHookCubePickup(a.ent)
+	}
 	else if (c.find("button") == 0) {
 		a.kind = "button"; a.ent = SoloSigEntity(it, SOLO_PEDESTAL_CLASSES, 96)
 		if (a.ent == null) return null   // a floor button: stood on after the landing
@@ -285,19 +288,29 @@ Solo.tickFns.append(SoloStackTick)
 ::SoloStackAirStep <- function(t, a) {
 	if (a.ent != null && !a.ent.IsValid()) { a.done = true; return }
 	if (a.kind == "button") { if (SoloUse.reach == null || SoloUse.reach.btn != a.ent) a.done = true; return }
-	if (a.kind == "cube" && SoloHolding(a.ent)) {
-		SoloUse.held = a.ent; a.done = true
-		SoloHud("봇: 큐브 집음", 1.0); SoloLog("bot holds " + a.ent + " (caught in the air)")
-		return
+	if (a.kind == "cube") {
+		local tried = ("tried" in a) && a.tried
+		local already = SoloUse.held == a.ent && SoloHolding(a.ent)
+		local picked = already || (tried && (SoloBotPickedSince(a.ent, a.tryAt) || (t - a.tryAt > 0.15 && SoloHolding(a.ent))))
+		if (picked) {
+			SoloUse.held = a.ent; SoloUse.lostSince = 0.0; a.done = true
+			SoloHud("봇: 큐브 집음", 1.0); SoloLog("bot holds " + a.ent + " (caught in the air)")
+			return
+		}
 	}
-	if (t < a.tryT) return
 	local eye = Solo.bot.EyePosition(), c = a.ent.GetCenter(), d = (c - eye).Length()
 	if (d < 400) SoloBotFace(c)   // already looking its way as it comes near
+	if (t < a.tryT) return
 	local reach = a.kind == "cube" ? SOLO_STACK_AIR_CUBE_REACH : SOLO_REACH
 	if (d > reach) return
 	local tr = SoloTrace(eye, c, Solo.bot)
 	if (tr.hit && (tr.pos - c).Length() > 32) return
-	a.tryT = t + 0.7   // a second Use before the grab shows (SoloHolding) would drop the cube again
+	if (a.kind == "cube") {
+		SoloHookCubePickup(a.ent)
+		a.tried <- true
+		a.tryAt <- t
+	}
+	a.tryT = t + (a.kind == "cube" ? 0.25 : 0.7)
 	EntFireByHandle(a.ent, "Use", "", 0.05, Solo.bot, Solo.bot)
 	SoloLog("stack: in the air: use " + a.ent + " at " + format("%.0f", d) + "u")
 	if (a.kind == "lever") { a.done = true; SoloHud("봇: 레버 당김", 1.0) }

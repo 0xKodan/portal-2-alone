@@ -127,12 +127,21 @@
 	return (cube.GetCenter() - hold).Length()
 }
 ::SoloHoldError <- function(cube) { return SoloHoldErrorOf(Solo.bot, cube) }
-// The cube a player is carrying, or null
+// The cube a player is carrying, or null.
+// Engine OnPhysGunPickup/Drop events (SoloPickEvents.holder) are the source of truth once a cube is hooked:
+// geometry alone (SoloHoldErrorOf < 44) mistakes a resting cube the human is standing near and looking at (e.g.
+// to send a box_pickup ping) for a carried one, cancelling the chase immediately.
 ::SoloCubeHeldBy <- function(p) {
+	local e = SoloPickEvents
+	foreach (cube, rec in e.holder)
+		if (rec.who == p && cube != null && cube.IsValid()) return cube
 	foreach (cls in SOLO_CUBE_CLASSES) {
-		local e = null
-		while ((e = Entities.FindByClassnameWithin(e, cls, p.EyePosition(), 140)) != null)
-			if (SoloHoldErrorOf(p, e) < 44) return e
+		local c = null
+		while ((c = Entities.FindByClassnameWithin(c, cls, p.EyePosition(), 140)) != null) {
+			local idx = SoloEntIndex(c)
+			if ((idx in e.hooked) && e.hooked[idx] == c && (idx in e.dropHooked) && e.dropHooked[idx] == c) continue
+			if (SoloHoldErrorOf(p, c) < 44) return c
+		}
 	}
 	return null
 }
@@ -144,10 +153,99 @@
 ::SoloUseTrackHeld <- function(t) {
 	local c = SoloUse.held
 	if (c == null) return
-	if (!c.IsValid()) { SoloUse.held = null; return }
+	if (!c.IsValid()) { SoloUse.held = null; SoloUse.lostSince = 0.0; return }
 	if (SoloHolding(c)) { SoloUse.lostSince = 0.0; return }
 	if (SoloUse.lostSince == 0.0) { SoloUse.lostSince = t; return }
-	if (t - SoloUse.lostSince > 1.0) { SoloLog("bot no longer holds " + c + " (hold err " + SoloHoldError(c) + ")"); SoloUse.held = null }
+	if (t - SoloUse.lostSince > 1.0) { SoloLog("bot no longer holds " + c + " (hold err " + SoloHoldError(c) + ")"); SoloUse.held = null; SoloUse.lostSince = 0.0 }
+}
+
+// Real pickup/drop confirmation from the engine: prop_weighted_cube / prop_monster_box fire OnPhysGunPickup when a
+// player actually picks them up (with the player as activator) and OnPhysGunDrop when let go. Pure geometry
+// (SoloHolding / SoloHoldErrorOf) mistakes both a falling cube passing in front of the bot's eyes (mp_coop_start
+// catch room) and a resting cube the human looks at to ping (mp_coop_start, 2026-12-04) for one already in hand.
+// AddOutput parameters cannot contain commas, so the cube (!self) and the picker (!activator) arrive as two callbacks.
+::SoloPickEvents <- {
+	hooked = {}, dropHooked = {},
+	ent = null, entT = 0.0, by = null, byT = 0.0,
+	botCube = null, botT = 0.0,
+	holder = {}, lostSince = {}, lastScan = -100.0
+}
+::SoloHookCubePickup <- function(cube) {
+	if (cube == null || !cube.IsValid()) return
+	local e = SoloPickEvents, idx = SoloEntIndex(cube)
+	if (!(idx in e.hooked) || e.hooked[idx] != cube) {
+		e.hooked[idx] <- cube
+		EntFireByHandle(cube, "AddOutput", "OnPhysGunPickup !self:RunScriptCode:SoloOnCubePicked(self):0:-1", 0, null, null)
+		EntFireByHandle(cube, "AddOutput", "OnPhysGunPickup !activator:RunScriptCode:SoloOnCubePickedBy(self):0:-1", 0, null, null)
+	}
+	if (!(idx in e.dropHooked) || e.dropHooked[idx] != cube) {
+		e.dropHooked[idx] <- cube
+		EntFireByHandle(cube, "AddOutput", "OnPhysGunDrop !self:RunScriptCode:SoloOnCubeDropped(self):0:-1", 0, null, null)
+	}
+}
+::SoloSetCubeHolder <- function(cube, who, lockUntil) {
+	local e = SoloPickEvents, drop = []
+	foreach (c, rec in e.holder)
+		if (c != cube && rec.who == who) drop.append(c)
+	foreach (c in drop) { delete e.holder[c]; if (c in e.lostSince) delete e.lostSince[c] }
+	e.holder[cube] <- { who = who, lockUntil = lockUntil }
+	if (cube in e.lostSince) delete e.lostSince[cube]
+}
+::SoloOnCubePicked <- function(cube) {
+	SoloPickEvents.ent = cube; SoloPickEvents.entT = Time()
+	SoloCubePickCommit()
+}
+::SoloOnCubePickedBy <- function(who) {
+	SoloPickEvents.by = who; SoloPickEvents.byT = Time()
+	SoloCubePickCommit()
+}
+::SoloOnCubeDropped <- function(cube) {
+	local e = SoloPickEvents
+	if (cube in e.holder) {
+		if (Time() < e.holder[cube].lockUntil) return
+		delete e.holder[cube]
+	}
+	if (cube in e.lostSince) delete e.lostSince[cube]
+	if (e.botCube == cube) { e.botCube = null; e.botT = 0.0 }
+}
+::SoloCubePickCommit <- function() {
+	local e = SoloPickEvents
+	if (e.ent == null || e.by == null) return
+	if (fabs(e.entT - e.byT) > 0.05) return
+	if (e.by == Solo.human || e.by == Solo.bot) SoloSetCubeHolder(e.ent, e.by, 0.0)
+	if (e.by == Solo.bot) {
+		e.botCube = e.ent
+		e.botT = e.entT > e.byT ? e.entT : e.byT
+	} else if (e.botCube == e.ent) {
+		e.botCube = null; e.botT = 0.0
+	}
+	e.ent = null; e.by = null
+}
+::SoloCubesScanTick <- function(t) {
+	local e = SoloPickEvents
+	if (t - e.lastScan > 0.2) {
+		e.lastScan = t
+		foreach (cls in SOLO_CUBE_CLASSES) {
+			local c = null
+			while ((c = Entities.FindByClassname(c, cls)) != null) {
+				SoloHookCubePickup(c)
+				if (SoloUse.held == c && !(c in e.holder) && SoloHolding(c)) SoloSetCubeHolder(c, Solo.bot, 0.0)
+			}
+		}
+	}
+	local drop = []
+	foreach (c, rec in e.holder) {
+		if (c == null || !c.IsValid() || (rec.who != Solo.human && rec.who != Solo.bot)) { drop.append(c); continue }
+		if (t < rec.lockUntil) continue
+		if (SoloHoldErrorOf(rec.who, c) > 100.0) {
+			if (!(c in e.lostSince)) e.lostSince[c] <- t
+			else if (t - e.lostSince[c] > 1.0) drop.append(c)
+		} else if (c in e.lostSince) delete e.lostSince[c]
+	}
+	foreach (c in drop) { delete e.holder[c]; if (c in e.lostSince) delete e.lostSince[c] }
+}
+::SoloBotPickedSince <- function(cube, sinceT) {
+	return cube != null && SoloPickEvents.botCube == cube && SoloPickEvents.botT >= sinceT - 0.05
 }
 
 // placeAt (or null): set the cube down exactly there right after letting go. Dropped where it overlaps a
@@ -192,10 +290,12 @@
 		SoloHud("봇: 큐브 집으러 감", 1.0)
 		::SoloReplanBudget = 1
 		SoloBot.ledgeTries <- 0
+		SoloHookCubePickup(cube)
 		SoloUse.chase = { cube = cube, until = Time() + SOLO_CHASE_SECS, tryT = 0.0, planT = 0.0, goal = null,
 			searching = false, searchT = 0.0, fails = 0, failPos = null,
 			name = cube.GetName(), cls = cube.GetClassname(), respawns = 0,
-			lastC = cube.GetCenter(), lastT = Time(), vel = Vector(0, 0, 0), catching = false }
+			lastC = cube.GetCenter(), lastT = Time(), vel = Vector(0, 0, 0), catching = false,
+			tried = false, tryAt = 0.0, holdSince = 0.0 }
 	}
 	if (SoloUse.held != null) SoloBotDrop(function(ok) : (go) { go() }, null)
 	else go()
@@ -263,22 +363,28 @@
 
 // Floor spot beside the column a cube is falling (or about to fall) down, at the bot's level: stand there and grab it
 // as it passes instead of running to where it lands (a pit, a dissolve trigger). Null when there is none.
+// Prefer flat walkable spots at the bot's level over lower ledges (mp_coop_start: a 44u ring hit a lower rim inside
+// the pit while safe floor at the bot's own height sat at 60u).
 ::SoloChaseCatchSpot <- function(cc) {
-	local from = SoloBotFloor(), o = Solo.bot.GetOrigin(), best = null, bestD = 999999.0
-	foreach (dist in [44.0, 60.0, 76.0, 92.0]) {
-		for (local i = 0; i < 16; i++) {
-			local a = i * 3.14159265 / 8.0, p = Vector(cc.x + cos(a) * dist, cc.y + sin(a) * dist, from.z)
-			local f = SoloFindFloor(p.x, p.y, from.z + 48, from.z - 48)
-			if (f == null || SoloInHazard(f)) continue
-			if (cc.z < f.z + 24) continue   // the cube is already below this floor
-			if (SoloInEntSolid(f + Vector(0, 0, SOLO_KNEE), SOLO_HALF)) continue
-			// a clear line from the chest and the eyes to the column (glass, railings in between)
-			if (SoloTrace(f + Vector(0, 0, 40), Vector(cc.x, cc.y, f.z + 40), SoloIgnore()).hit) continue
-			if (SoloTrace(f + Vector(0, 0, 64), Vector(cc.x, cc.y, f.z + 64), SoloIgnore()).hit) continue
-			local d = (f - o).Length()
-			if (d < bestD) { bestD = d; best = f }
+	local from = SoloBotFloor(), o = Solo.bot.GetOrigin()
+	for (local pass = 0; pass < 2; pass++) {
+		local best = null, bestD = 999999.0
+		foreach (dist in [44.0, 60.0, 76.0, 92.0]) {
+			for (local i = 0; i < 16; i++) {
+				local a = i * 3.14159265 / 8.0, p = Vector(cc.x + cos(a) * dist, cc.y + sin(a) * dist, from.z)
+				local f = SoloFindFloor(p.x, p.y, from.z + 48, from.z - 48)
+				if (f == null || SoloInHazard(f)) continue
+				if (pass == 0 && (fabs(f.z - from.z) > SOLO_STEP_UP + 2 || !SoloWalkable(from, f))) continue
+				if (cc.z < f.z + 24) continue   // the cube is already below this floor
+				if (SoloInEntSolid(f + Vector(0, 0, SOLO_KNEE), SOLO_HALF)) continue
+				// a clear line from the chest and the eyes to the column (glass, railings in between)
+				if (SoloTrace(f + Vector(0, 0, 40), Vector(cc.x, cc.y, f.z + 40), SoloIgnore()).hit) continue
+				if (SoloTrace(f + Vector(0, 0, 64), Vector(cc.x, cc.y, f.z + 64), SoloIgnore()).hit) continue
+				local d = (f - o).Length()
+				if (d < bestD) { bestD = d; best = f }
+			}
+			if (best != null) return best
 		}
-		if (best != null) return best
 	}
 	return null
 }
@@ -286,7 +392,7 @@
 ::SoloUseChaseTick <- function(t) {
 	local c = SoloUse.chase
 	if (c == null || !Solo.ready) return
-	if (!("vel" in c)) { SoloChaseEnd(null, "old chase (script reload)"); return }
+	if (!("vel" in c) || !("tried" in c)) { SoloChaseEnd(null, "old chase (script reload)"); return }
 	local cube = c.cube
 	if (cube == null || !cube.IsValid()) {
 		local nc = SoloChaseReplacement(c)
@@ -296,26 +402,44 @@
 		c.lastC = nc.GetCenter(); c.lastT = t; c.vel = Vector(0, 0, 0)
 		c.until = t + SOLO_CHASE_SECS
 		c.fails = 0; c.failPos = null; c.planT = 0.0
+		c.tried = false; c.tryAt = 0.0; c.holdSince = 0.0
+		SoloHookCubePickup(nc)
 		SoloLog("chase: cube replaced by " + nc + " at " + SoloVecStr(nc.GetCenter()) + " - following it")
 		SoloHud("봇: 새 큐브를 기다림", 1.0)
 	}
 	SoloChaseVel(c, cube, t)
-	if (SoloHolding(cube)) {
+	// Confirm a real grab ONLY after Use has been sent: SoloBotFace aims straight at the cube, so as a falling cube
+	// passes within 72 +- 44 u of the eyes SoloHolding() turns true before Use ever runs. OnPhysGunPickup confirms the
+	// grab immediately; sustained SoloHolding (not falling) is the fallback if an entity omits that output.
+	local picked = false
+	if (c.tried) {
+		if (SoloBotPickedSince(cube, c.tryAt)) picked = true
+		else if (SoloHolding(cube) && c.vel.z > -80.0) {
+			if (c.holdSince == 0.0) c.holdSince = t
+			if (t - c.holdSince > 0.25) picked = true
+		} else c.holdSince = 0.0
+	}
+	if (picked) {
 		SoloUse.held = cube
+		SoloUse.lostSince = 0.0
 		SoloChaseEnd("봇: 큐브 집음", "bot holds " + cube)
 		return
 	}
 	if (SoloCubeHeldBy(Solo.human) == cube) { SoloChaseEnd("사람이 큐브를 들고 있음", "the human holds it"); return }
 	if (t > c.until) { SoloChaseEnd("봇이 큐브를 못 잡음 (시간 초과)", "timeout"); return }
-	if (t < c.tryT) return   // a Use just went out: a second one before the grab shows would drop the cube again
 
-	// within reach (also in passing, mid-air): grab it
+	// within reach (also in passing, mid-air): face it and grab it
 	local eye = Solo.bot.EyePosition(), cc = cube.GetCenter(), d = (cc - eye).Length()
 	if (d < 300) SoloBotFace(cc)
+	if (t < c.tryT) return
 	if (d < SOLO_CHASE_REACH) {
 		local tr = SoloTrace(eye, cc, Solo.bot)
 		if (!tr.hit || (tr.pos - cc).Length() < 32) {
-			c.tryT = t + 0.6
+			SoloHookCubePickup(cube)
+			c.tried = true
+			c.tryAt = t
+			c.holdSince = 0.0
+			c.tryT = t + ((c.catching || c.vel.Length() > 80.0) ? 0.15 : 0.25)
 			EntFireByHandle(cube, "Use", "", 0, Solo.bot, Solo.bot)
 			SoloLog(format("chase: Use at %.0fu, cube v %s", d, SoloVecStr(c.vel)))
 			return
@@ -327,19 +451,19 @@
 	if (SoloPath.search != null || c.searching) return
 	if (!SoloSettled() || ::SoloBotFlung != 0.0) return
 	if (t < c.planT) return
-	// Falling, or hanging still above a floor it does not rest on (held in a dropper, on a prop): wait beside its
-	// column at the bot's level and grab it as it passes. Without such a spot a hanging cube is waited for (where it
-	// would land may be a pit), a falling one chased to its landing.
+	// Falling, or hanging still above a floor it does not rest on (held in a dropper, on a prop, or resting on a closed
+	// dropper door high above after a failed path): wait beside its column at the bot's level and grab it as it passes.
 	local v = c.vel, land = null
 	local f0 = SoloFindFloor(cc.x, cc.y, cc.z, cc.z - 2000)
 	local falling = v.z < -120.0
-	local hanging = !falling && v.Length() < 40.0 && (f0 == null || cc.z - f0.z > 44.0)
+	local highUnreachable = c.fails > 0 && cc.z > SoloBotFloor().z + 96.0
+	local hanging = !falling && v.Length() < 40.0 && (f0 == null || cc.z - f0.z > 44.0 || highUnreachable)
 	local was = c.catching
 	c.catching = false
 	if (falling || hanging) {
 		land = SoloChaseCatchSpot(cc)
 		if (land != null) c.catching = true
-		else if (hanging) { c.planT = t + 0.3; return }
+		else if (hanging && !highUnreachable) { c.planT = t + 0.3; return }
 	}
 	if (c.catching && !was) SoloLog("chase: catch beside its column at " + SoloVecStr(land) + (falling ? " (falling)" : " (hanging)"))
 	if (land == null) land = SoloChaseLanding(cube, v)
@@ -569,10 +693,356 @@ Solo.tickFns.append(SoloLeverHintTick)
 
 ::SoloLaserBends <- 0   // look pings that bent a beam onto the pinged spot
 ::SoloLaserRequest <- 0
-::SoloLaserProbe <- function(job) {
-	local args = ""
-	local e = null
+::SoloLasers <- { beams = [], pending = [], req = 0, lastT = -100.0, askT = -100.0, probeAnyT = -100.0, hasAny = false, logSig = "" }
+
+::SoloLaserArgs <- function() {
+	local args = "", e = null
 	while ((e = Entities.FindByClassname(e, "env_portal_laser")) != null) args += " " + SoloEntIndex(e)
+	return args
+}
+
+// Background laser scan for bot movement (jumping over beams and entering/exiting laser portals).
+::SoloLaserScan <- function(force) {
+	local s = SoloLasers, t = Time()
+	local interval = (SoloBot.move != null) ? 0.25 : 1.0
+	if (!force && t - s.askT < interval) return
+	s.askT = t
+	local args = SoloLaserArgs()
+	if (args == "") { s.beams = []; s.lastT = t; s.hasAny = false; return }
+	s.hasAny = true
+	::SoloLaserRequest++
+	s.req = ::SoloLaserRequest
+	s.pending = []
+	local request = s.req
+	SoloServerCmd("cmd1 solo_laser_probe " + request + args)
+	SoloLater(0.5, function() : (request) {
+		if (SoloLasers.req == request) SoloLaserSampleDone(request)
+	})
+}
+
+// Keep laser beam cache fresh on maps that have lasers so portal pings and path searches know about them immediately.
+::SoloLaserTick <- function(t) {
+	if (!Solo.ready) return
+	local s = SoloLasers
+	if (!s.hasAny) {
+		if (t - s.probeAnyT < 2.0) return
+		s.probeAnyT = t
+		if (Entities.FindByClassname(null, "env_portal_laser") == null) return
+		s.hasAny = true
+	}
+	SoloLaserScan(false)
+}
+Solo.tickFns.append(SoloLaserTick)
+
+// Check if a laser beam enters portal `p` (crossing or ending near its opening).
+// Returns the plane intersection point on `p`, or null.
+::SoloLaserHitPortal <- function(beam, p) {
+	if (p == null || !p.IsValid()) return null
+	local pf = p.GetForwardVector(), po = p.GetOrigin()
+	local den = SoloDot(beam.delta, pf)
+	if (den >= -0.1) return null   // must travel into the front of the portal
+	local end = beam.start + beam.delta
+	local d0 = SoloDot(beam.start - po, pf), d1 = SoloDot(end - po, pf)
+	if (d0 <= 4.0 || d1 > 24.0) return null   // must start in front and reach/cross the portal plane
+	local tHit = d0 / (d0 - d1)
+	local hit = beam.start + beam.delta * tHit
+	local v = hit - po
+	if (fabs(SoloDot(v, p.GetLeftVector())) > 42.0 || fabs(SoloDot(v, p.GetUpVector())) > 66.0) return null
+	return hit
+}
+
+// Check if a laser beam leaves portal `p` (starting near its opening and travelling outward).
+// Returns the plane intersection point on `p`, or null.
+::SoloLaserLeavePortal <- function(beam, p) {
+	if (p == null || !p.IsValid()) return null
+	local pf = p.GetForwardVector(), po = p.GetOrigin()
+	local den = SoloDot(beam.delta, pf)
+	if (den <= 0.1) return null   // must travel out of the front of the portal
+	local end = beam.start + beam.delta
+	local d0 = SoloDot(beam.start - po, pf), d1 = SoloDot(end - po, pf)
+	if (d0 < -24.0 || d0 > 24.0 || d1 <= d0 + 8.0) return null
+	local tHit = -d0 / (d1 - d0)
+	local hit = beam.start + beam.delta * tHit
+	local v = hit - po
+	if (fabs(SoloDot(v, p.GetLeftVector())) > 42.0 || fabs(SoloDot(v, p.GetUpVector())) > 66.0) return null
+	return hit
+}
+
+::SoloLaserExtendSync <- function(beams) {
+	for (local i = 0; i < beams.len() && i < 8; i++) {
+		local beam = beams[i], pq = SoloLaserPortalAt(beam)
+		if (pq == null) continue
+		local p = pq[0], q = pq[1], hitP = pq[2]
+		local dir = SoloNorm(SoloLaserThrough(p, q, SoloNorm(beam.delta)))
+		local from = q.GetOrigin() + SoloLaserThrough(p, q, hitP - p.GetOrigin()) + dir * 2.0
+		local hit = SoloTrace(from, from + dir * 4096.0, Solo.bot).pos
+		if ((hit - from).Length() > 1.0)
+			beams.append({ start = from, delta = hit - from, reflector = beam.reflector })
+	}
+}
+
+// 2D horizontal distance from point `p` to the laser beam's segment
+::SoloBeamDist2D <- function(beam, p) {
+	local vx = beam.delta.x, vy = beam.delta.y, c = vx * vx + vy * vy
+	local wx = p.x - beam.start.x, wy = p.y - beam.start.y
+	if (c < 1.0) return sqrt(wx * wx + wy * wy)
+	local t = (vx * wx + vy * wy) / c
+	if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0
+	local dx = wx - vx * t, dy = wy - vy * t
+	return sqrt(dx * dx + dy * dy)
+}
+
+// Check if an active laser beam enters or exits wall portal `portal`.
+// Returns { beam, pt, dir, side, z, slope } where `dir` points outward along the beam (horizontal unit vector)
+// and `side` is perpendicular to `dir` on the horizontal plane (left = +side, right = -side), or null.
+::SoloPortalLaser <- function(portal) {
+	if (portal == null || !portal.IsValid()) return null
+	local pn = portal.GetForwardVector()
+	if (fabs(pn.z) >= 0.5) return null
+	local s = SoloLasers, t = Time()
+	if (s.beams.len() == 0 || t - s.lastT > 3.0) return null
+	local pnH = SoloNorm(SoloFlat(pn))
+	local heldIdx = (SoloUse.held != null && SoloUse.held.IsValid()) ? SoloEntIndex(SoloUse.held) : -1
+	foreach (beam in s.beams) {
+		if (heldIdx != -1 && beam.reflector == heldIdx) continue
+		local pt = SoloLaserHitPortal(beam, portal), outVec = null
+		if (pt != null) outVec = beam.delta * -1
+		else {
+			pt = SoloLaserLeavePortal(beam, portal)
+			if (pt != null) outVec = beam.delta
+		}
+		if (pt == null) continue
+		local flat = SoloFlat(outVec), flatLen = flat.Length()
+		if (flatLen < 1.0 || fabs(outVec.z) > flatLen * 1.5) continue
+		local dirH = flat * (1.0 / flatLen)
+		if (SoloDot(dirH, pnH) < 0.15) continue
+		local side = Vector(-dirH.y, dirH.x, 0)
+		return { beam = beam, pt = pt, dir = dirH, side = side, z = pt.z, slope = outVec.z / flatLen }
+	}
+	return null
+}
+
+// Synthesize the partner portal's laser info from `lb` on `src` when only one side was directly traced.
+::SoloPortalLaserMirror <- function(src, dst, lb) {
+	local out3 = SoloNorm(lb.dir + Vector(0, 0, lb.slope))
+	// beam going out of src = beam going into dst, so outward from dst is the negation of SoloLaserThrough(src, dst, -out3)
+	// i.e. SoloLaserThrough(src, dst, out3) reversed
+	local dstOut = SoloLaserThrough(src, dst, out3 * -1)
+	local flat = SoloFlat(dstOut), flatLen = flat.Length()
+	if (flatLen < 0.1) return null
+	local dirH = flat * (1.0 / flatLen)
+	local pt = dst.GetOrigin() + SoloLaserThrough(src, dst, lb.pt - src.GetOrigin())
+	local side = Vector(-dirH.y, dirH.x, 0)
+	local fakeBeam = { start = pt, delta = dstOut * 256.0, reflector = -1 }
+	return { beam = fakeBeam, pt = pt, dir = dirH, side = side, z = pt.z, slope = dstOut.z / flatLen }
+}
+
+// Compute diagonal straight-line jump plans (left-to-right and right-to-left) across a wall portal pair
+// carrying a laser beam: start beside the beam near entry `p`, face the opposite side of the beam beyond
+// exit `q`, run briefly and jump straight through with W (no mid-air steering needed).
+::SoloPortalLaserPlans <- function(p) {
+	local out = []
+	if (p == null || !p.IsValid() || !(p in SoloPortal.info) || !SoloPortal.info[p].open) return out
+	local k = SoloPortal.info[p], q = SoloPortalOfGroup(k.group, 1 - k.idx)
+	if (q == null || !q.IsValid() || !SoloPortal.info[q].open) return out
+	local pf = p.GetForwardVector(), qf = q.GetForwardVector()
+	if (fabs(pf.z) >= 0.5 || fabs(qf.z) >= 0.5) return out
+
+	local lbP = SoloPortalLaser(p), lbQ = SoloPortalLaser(q)
+	if (lbP == null && lbQ == null) return out
+	if (lbP == null) lbP = SoloPortalLaserMirror(q, p, lbQ)
+	if (lbQ == null) lbQ = SoloPortalLaserMirror(p, q, lbP)
+	if (lbP == null || lbQ == null) return out
+
+	local po = p.GetOrigin(), qo = q.GetOrigin()
+	local pl = p.GetLeftVector(), pnH = SoloNorm(SoloFlat(pf)), qnH = SoloNorm(SoloFlat(qf))
+	local refPBase = po + pnH * 24.0, refQBase = qo + qnH * 24.0
+
+	foreach (sgP in [1.0, -1.0]) {
+		// 1) Find a safe take-off staging spot beside the laser near entry portal `p`
+		local fP = null, relZP = 0.0
+		foreach (fwdP in [42.0, 36.0, 48.0, 30.0]) {
+			foreach (latP in [36.0, 30.0, 42.0, 26.0]) {
+				local cP = lbP.pt + lbP.dir * fwdP + lbP.side * (sgP * latP)
+				local f = SoloFindFloor(cP.x, cP.y, po.z + 16.0, po.z - SOLO_PORTAL_ENTRY_RISE)
+				if (f == null || SoloInHazard(f)) continue
+				if (SoloDot(SoloFlat(f - po), pnH) < 18.0) continue
+				if (SoloBeamDist2D(lbP.beam, f) < 22.0) continue
+				local rz = (lbP.z + lbP.slope * fwdP) - f.z
+				if (rz < -4.0 || rz > 58.0) continue
+				if (!SoloClearBetween(f, Vector(refPBase.x, refPBase.y, f.z), 0)) continue
+				fP = f; relZP = rz; break
+			}
+			if (fP != null) break
+		}
+		if (fP == null) continue
+
+		// 2) Opposite side of the laser beyond exit portal `q`: a straight line from fP to image(fQ) crosses the portal centre
+		local mappedSide = SoloFlat(SoloLaserThrough(p, q, lbP.side * sgP))
+		local sgQ = SoloDot(mappedSide * -1, lbQ.side) >= 0.0 ? 1.0 : -1.0
+
+		local best = null
+		foreach (fwdQ in [54.0, 46.0, 62.0, 38.0, 70.0]) {
+			foreach (latQ in [38.0, 44.0, 32.0, 50.0, 26.0, 56.0]) {
+				local cQ = lbQ.pt + lbQ.dir * fwdQ + lbQ.side * (sgQ * latQ)
+				local fQ = SoloFindFloor(cQ.x, cQ.y, qo.z + 16.0, qo.z - SOLO_MAX_DROP)
+				if (fQ == null || SoloInHazard(fQ)) continue
+				if (SoloDot(SoloFlat(fQ - qo), qnH) < 18.0) continue
+				if (SoloBeamDist2D(lbQ.beam, fQ) < 24.0) continue
+				if (!SoloClearBetween(Vector(refQBase.x, refQBase.y, fQ.z), fQ, 0)) continue
+
+				// Project fQ back through q -> p to get the virtual aim point behind p
+				local img = po + SoloLaserThrough(q, p, fQ - qo)
+				local dS = SoloDot(fP - po, pf), dI = SoloDot(img - po, pf)
+				if (dS <= 1.0 || dI >= -1.0) continue
+				local tCross = dS / (dS - dI)
+				local crossP = fP + (img - fP) * tCross
+				// The box hull (32u wide, in a 64u hole) has to stay inside the hole from the moment its front face
+				// reaches the wall until its centre crosses: coming in at an angle (tan = lateral per unit depth), its
+				// front face touches the wall 16 * tan sideways before the centre's crossing point, so the centre
+				// should cross 8 * tan past the hole's middle in the direction it drifts (tests/laser_portal_xjump: a
+				// line through the middle hit the rim and stopped dead 16u short of the wall)
+				local jd = SoloNorm(SoloFlat(img - fP)), dLat = SoloDot(jd, pl), dIn = -SoloDot(jd, pf)
+				if (dIn < 0.3) continue
+				local tanA = fabs(dLat) / dIn, slack = 16.0 - 8.0 * tanA - 3.0
+				if (slack < 2.0) continue   // too steep to fit
+				local latS = SoloDot(crossP - po, pl) * (dLat >= 0.0 ? 1.0 : -1.0)
+				local crossLat = fabs(latS - 8.0 * tanA)
+				if (crossLat > slack) continue
+
+				if (best != null && crossLat >= best.crossLat - 1.0) continue
+				best = { fQ = fQ, img = img, crossLat = crossLat, relZQ = (lbQ.z + lbQ.slope * fwdQ) - fQ.z }
+			}
+		}
+		if (best == null) continue
+		local img = best.img
+		local dirP = SoloNorm(SoloFlat(img - fP))
+		local exitDir = SoloNorm(SoloFlat(SoloLaserThrough(p, q, dirP)))
+		local maxRelZ = relZP > best.relZQ ? relZP : best.relZQ
+		// run-up start: back along the jump line from the take-off spot, so the bot is at full speed when it
+		// leaves the ground (from a standing start at fP it jumped at 65 u/s and fell short)
+		local start = fP
+		foreach (runup in [48.0, 36.0, 24.0]) {
+			local cS = fP - dirP * runup
+			local fS = SoloFindFloor(cS.x, cS.y, fP.z + 16.0, fP.z - 16.0)
+			if (fS == null || SoloInHazard(fS) || fabs(fS.z - fP.z) > 8.0) continue
+			if (SoloBeamDist2D(lbP.beam, fS) < 24.0) continue
+			if (!SoloClearBetween(fS, fP, 0)) continue
+			start = fS; break
+		}
+		out.append({
+			portal = p, exitPortal = q, entry = start, takeoff = fP, exit = best.fQ, image = img,
+			dir = dirP, exitDir = exitDir, beamP = lbP.beam, beamQ = lbQ.beam,
+			relZ = maxRelZ, duck = maxRelZ > 26.0, crossLat = best.crossLat
+		})
+	}
+	return out
+}
+
+// Along the straight jump line from `o` in `dir`: the stretch [sIn, sOut] where the body's hull touches the line of
+// `beam` (the beam runs straight on through the portal in the entry portal's image space, so one line covers both
+// sides). null when the line runs along the beam.
+::SoloLaserLineSpan <- function(beam, o, dir) {
+	local u = SoloNorm(SoloFlat(beam.delta))
+	if (u.Length() < 0.5) return null
+	local k = u.x * dir.y - u.y * dir.x
+	if (fabs(k) < 0.08) return null
+	local d0 = u.x * (o.y - beam.start.y) - u.y * (o.x - beam.start.x)
+	local r = 16.0 * (fabs(u.x) + fabs(u.y)) + 3.0   // the box hull's reach across the beam line
+	local a = (-r - d0) / k, b = (r - d0) / k
+	return a < b ? { sIn = a, sOut = b } : { sIn = b, sOut = a }
+}
+
+// Pick the best diagonal jump plan for portal `p` given the bot's current position `fromPos` (prefers staying on the same side).
+::SoloPortalLaserPickPlan <- function(p, fromPos) {
+	local plans = SoloPortalLaserPlans(p)
+	if (plans.len() == 0) return null
+	if (plans.len() == 1 || fromPos == null) return plans[0]
+	local a = plans[0], b = plans[1]
+	return SoloFlat(a.entry - fromPos).Length() <= SoloFlat(b.entry - fromPos).Length() ? a : b
+}
+
+// Check if an active laser beam crosses the bot's upcoming walking segment and is jumpable.
+// Returns { dist, relZ } for the nearest jumpable beam ahead, or null.
+::SoloLaserAhead <- function(o, dir, dist, fwdSpd) {
+	local s = SoloLasers, t = Time()
+	if (s.beams.len() == 0 || t - s.lastT > 3.0) return null
+	// Jump apex is ~0.36s after takeoff; trigger early enough that the body passes over the beam near the apex.
+	local lead = fwdSpd * 0.36
+	if (lead < 42.0) lead = 42.0
+	if (lead > 68.0) lead = 68.0
+	local segLen = dist < lead + 8.0 ? dist : lead + 8.0
+	if (segLen < 8.0) return null
+
+	local heldIdx = (SoloUse.held != null && SoloUse.held.IsValid()) ? SoloEntIndex(SoloUse.held) : -1
+	local ux = dir.x * segLen, uy = dir.y * segLen
+	local a = ux * ux + uy * uy
+	local best = null
+
+	foreach (beam in s.beams) {
+		if (heldIdx != -1 && beam.reflector == heldIdx) continue
+		local vx = beam.delta.x, vy = beam.delta.y
+		local c = vx * vx + vy * vy
+		if (c < 1.0) continue   // vertical beam: cannot jump over
+		if (fabs(beam.delta.z) > sqrt(c) * 1.5) continue   // too steep to jump over
+
+		local wx = o.x - beam.start.x, wy = o.y - beam.start.y
+		local b = ux * vx + uy * vy
+		local d = ux * wx + uy * wy
+		local e = vx * wx + vy * wy
+		local denom = a * c - b * b
+
+		local sN = 0.0, sD = denom, tN = 0.0, tD = denom
+		if (denom < 0.0001) {
+			sN = 0.0; sD = 1.0; tN = e; tD = c
+		} else {
+			sN = b * e - c * d
+			tN = a * e - b * d
+			if (sN < 0.0) { sN = 0.0; tN = e; tD = c }
+			else if (sN > sD) { sN = sD; tN = e + b; tD = c }
+		}
+		if (tN < 0.0) {
+			tN = 0.0
+			if (-d < 0.0) sN = 0.0
+			else if (-d > a) sN = sD
+			else { sN = -d; sD = a }
+		} else if (tN > tD) {
+			tN = tD
+			if ((-d + b) < 0.0) sN = 0.0
+			else if ((-d + b) > a) sN = sD
+			else { sN = -d + b; sD = a }
+		}
+		local sc = fabs(sN) < 0.0001 ? 0.0 : sN / sD
+		local tc = fabs(tN) < 0.0001 ? 0.0 : tN / tD
+
+		local dpx = wx + ux * sc - vx * tc
+		local dpy = wy + uy * sc - vy * tc
+		if (dpx * dpx + dpy * dpy > 400.0) continue   // > 20u sideways clearance
+
+		local fwdDist = sc * segLen
+		// Skip if we are already past the beam and moving away from it
+		if (fwdDist < 2.0) {
+			local t0 = e / c
+			if (t0 < 0.0) t0 = 0.0; else if (t0 > 1.0) t0 = 1.0
+			local dx0 = wx - vx * t0, dy0 = wy - vy * t0
+			local nx = wx + dir.x * 8.0, ny = wy + dir.y * 8.0
+			local t1 = (vx * nx + vy * ny) / c
+			if (t1 < 0.0) t1 = 0.0; else if (t1 > 1.0) t1 = 1.0
+			local dx1 = nx - vx * t1, dy1 = ny - vy * t1
+			if (dx1 * dx1 + dy1 * dy1 > dx0 * dx0 + dy0 * dy0 + 16.0) continue
+		}
+
+		local lz = beam.start.z + beam.delta.z * tc
+		local relZ = lz - o.z
+		if (relZ < -4.0 || relZ > 58.0) continue   // below feet or too high to jump over
+
+		if (best == null || fwdDist < best.dist) best = { dist = fwdDist, relZ = relZ }
+	}
+	return best
+}
+
+::SoloLaserProbe <- function(job) {
+	local args = SoloLaserArgs()
 	job.beams = []
 	::SoloLaserRequest++
 	job.request = ::SoloLaserRequest
@@ -583,10 +1053,16 @@ Solo.tickFns.append(SoloLeverHintTick)
 }
 
 ::SoloLaserSample <- function(request, reflector, sx, sy, sz, ex, ey, ez) {
-	local job = SoloUse.laser
-	if (job == null || job.request != request) return
 	local start = Vector(sx, sy, sz), end = Vector(ex, ey, ez), delta = end - start
-	if (delta.Length() > 1.0) job.beams.append({ start = start, delta = delta, reflector = reflector })
+	if (delta.Length() <= 1.0) return
+	local job = SoloUse.laser
+	if (job != null && job.request == request) {
+		job.beams.append({ start = start, delta = delta, reflector = reflector })
+		return
+	}
+	if (SoloLasers.req == request) {
+		SoloLasers.pending.append({ start = start, delta = delta, reflector = reflector })
+	}
 }
 
 ::SoloLaserClosest <- function(beam, pos) {
@@ -607,15 +1083,13 @@ Solo.tickFns.append(SoloLeverHintTick)
 // gratings like a laser and stops at cubes and doors).
 ::SOLO_LASER_MASK <- 0x1 | 0x4000
 ::SoloLaserPortalAt <- function(beam) {
-	local end = beam.start + beam.delta
 	foreach (p, k in SoloPortal.info) {
 		if (!k.open || !p.IsValid()) continue
-		local f = p.GetForwardVector(), v = end - p.GetOrigin()
-		if (fabs(SoloDot(v, f)) > 8.0 || SoloDot(beam.delta, f) >= 0) continue
-		if (fabs(SoloDot(v, p.GetLeftVector())) > 40.0 || fabs(SoloDot(v, p.GetUpVector())) > 64.0) continue
+		local hit = SoloLaserHitPortal(beam, p)
+		if (hit == null) continue
 		local q = SoloPortalOfGroup(k.group, 1 - k.idx)
 		if (q == null || !q.IsValid() || !SoloPortal.info[q].open) continue
-		return [p, q]
+		return [p, q, hit]
 	}
 	return null
 }
@@ -654,9 +1128,9 @@ Solo.tickFns.append(SoloLeverHintTick)
 	for (; i < job.beams.len() && i < 8; i++) {
 		local beam = job.beams[i], pq = SoloLaserPortalAt(beam)
 		if (pq == null) continue
-		local p = pq[0], q = pq[1], end = beam.start + beam.delta
+		local p = pq[0], q = pq[1], hitP = pq[2]
 		local dir = SoloNorm(SoloLaserThrough(p, q, SoloNorm(beam.delta)))
-		local from = q.GetOrigin() + SoloLaserThrough(p, q, end - p.GetOrigin()) + dir * 2.0, to = from + dir * 4096.0
+		local from = q.GetOrigin() + SoloLaserThrough(p, q, hitP - p.GetOrigin()) + dir * 2.0, to = from + dir * 4096.0
 		local next = i + 1
 		local add = function(hit) : (job, beam, from, done, next, request, p, q) {
 			if (SoloUse.laser != job || job.request != request) return
@@ -687,6 +1161,24 @@ Solo.tickFns.append(SoloLeverHintTick)
 }
 
 ::SoloLaserSampleDone <- function(request) {
+	if (SoloLasers.req == request) {
+		SoloLasers.req = 0
+		local rawN = SoloLasers.pending.len()
+		SoloLaserExtendSync(SoloLasers.pending)
+		SoloLasers.beams = SoloLasers.pending
+		SoloLasers.pending = []
+		SoloLasers.lastT = Time()
+		local sig = ""
+		foreach (b in SoloLasers.beams) {
+			local e = b.start + b.delta
+			sig += format(" (%.0f,%.0f,%.0f->%.0f,%.0f,%.0f)", b.start.x, b.start.y, b.start.z, e.x, e.y, e.z)
+		}
+		if (!("logSig" in SoloLasers) || SoloLasers.logSig != sig) {
+			SoloLasers.logSig <- sig
+			SoloLog(format("lasers: %d raw -> %d total:%s", rawN, SoloLasers.beams.len(), sig))
+		}
+		return
+	}
 	local job = SoloUse.laser
 	if (job == null || job.request != request) return
 	if ("extending" in job && job.extending) return   // (the probe's fallback timer, while the beam is still followed)
@@ -957,7 +1449,13 @@ Solo.tickFns.append(SoloLeverHintTick)
 	}
 	::SoloHandoverOK = true
 	local jobs = []
-	foreach (j in H.jobs) if (!j.given && j.cube.IsValid()) { j.given = true; jobs.append(j) }
+	foreach (j in H.jobs) if (!j.given && j.cube.IsValid()) {
+		j.given = true; jobs.append(j)
+		// solo_handover sets m_bSilentDropAndPickup around PickupObject so OnPhysGunPickup is skipped while
+		// OnPhysGunDrop still fires; record the new holder and ignore the in-flight drop output for 0.15 s.
+		SoloHookCubePickup(j.cube)
+		SoloSetCubeHolder(j.cube, j.to, Time() + 0.15)
+	}
 	H.jobs = []
 	SoloLog("swap: plugin handed over " + jobs.len() + " cube(s)")
 	SoloLater(0.3, function() : (jobs) {
@@ -965,8 +1463,11 @@ Solo.tickFns.append(SoloLeverHintTick)
 			if (!j.cube.IsValid()) continue
 			local held = SoloHoldErrorOf(j.to, j.cube) < 44
 			if (held && j.to == Solo.bot) SoloUse.held = j.cube
-			if (!held) SoloLog("swap: " + j.cube + " is not in " + j.to + "'s hands after the hand-over (hold err " +
-				SoloHoldErrorOf(j.to, j.cube) + ")")
+			if (!held) {
+				if (j.cube in SoloPickEvents.holder && SoloPickEvents.holder[j.cube].who == j.to) delete SoloPickEvents.holder[j.cube]
+				SoloLog("swap: " + j.cube + " is not in " + j.to + "'s hands after the hand-over (hold err " +
+					SoloHoldErrorOf(j.to, j.cube) + ")")
+			}
 		}
 	})
 }
@@ -1112,6 +1613,7 @@ Solo.tickFns.append(SoloSwapHandTick)
 			if (t >= SoloUse.later[i].t) { due.insert(0, SoloUse.later[i]); SoloUse.later.remove(i) }
 		foreach (j in due) j.fn()
 	}
+	SoloCubesScanTick(t)
 	SoloUseTrackHeld(t)
 	SoloHumanHeldTick()
 	SoloBotHandsTick()
