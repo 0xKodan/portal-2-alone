@@ -248,6 +248,7 @@ Solo.tickFns.append(SoloExitLiftTick)
 
 // Entry point for a floor destination: exit-aware SoloBotCommandGoTo
 ::SoloBotCommandMove <- function(dest, raw) {
+	SoloBotDuckRelease()   // a new order: stand up from a crouch-jump right away
 	SoloFireClearResume()
 	if (SoloBotMoveGate(dest, null)) return   // a floor on the way comes up later (radial.nut)
 	::SoloReplanBudget = 1
