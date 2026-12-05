@@ -80,6 +80,30 @@
 	}
 	return null
 }
+// The beam's trigger (a 110u square around the axis) overlaps the body's hull: the beam still holds it and only the
+// view + forward key moves it, even with the body centre past SOLO_FUNNEL_R (mp_coop_tbeam_redirect: centre 61u off a
+// level beam's axis, "outside" by the centre test, so the bot pressed side keys the beam ignores and hung there).
+// { chain, along, seg, d } or null.
+::SoloFunnelHolding <- function(p) {
+	local c = p.GetOrigin() + Vector(0, 0, 36), lim = SOLO_FUNNEL_R + 16.0
+	foreach (ch in SoloFunnelChains()) {
+		local base = 0.0
+		foreach (sg in ch) {
+			local a = SoloDot(c - sg.s, sg.f)
+			if (a >= -8 && a <= sg.len + 8) {
+				local r = c - (sg.s + sg.f * a), hold = false
+				if (fabs(sg.f.z) > 0.7) hold = fabs(r.x) < lim && fabs(r.y) < lim
+				else {
+					local side = SoloNorm(Vector(-sg.f.y, sg.f.x, 0))
+					hold = fabs(SoloDot(r, side)) < lim && fabs(r.z) < SOLO_FUNNEL_R + 36.0
+				}
+				if (hold) return { chain = ch, along = base + a, seg = sg, d = r.Length() }
+			}
+			base += sg.len
+		}
+	}
+	return null
+}
 ::SoloFunnelPoint <- function(chain, along) {
 	local base = 0.0
 	foreach (sg in chain) {
@@ -258,8 +282,11 @@
 // is reached by stepping out over the side nearest it (and falling), as a player looks down to the side and holds W.
 ::SoloFunnelNativeStep <- function(m, target) {
 	local bot = Solo.bot, o = bot.GetOrigin(), c = o + Vector(0, 0, 36), d = target - c
-	local inf = SoloFunnelInside(bot), f = inf != null ? inf.seg.f : Vector(0, 0, 1)
+	local inf = SoloFunnelHolding(bot), f = inf != null ? inf.seg.f : Vector(0, 0, 1)
 	local lat = d - f * SoloDot(d, f), lh = SoloFlat(lat)
+	// hanging at the beam's edge with the exit below: crouch too (pulls the feet up out of the beam's hold and under
+	// a lintel the head is against - mp_coop_tbeam_redirect)
+	local duck = (inf != null && inf.d > SOLO_FUNNEL_R - 16.0 && d.z < -20.0) ? SOLO_IN_DUCK : 0
 	if (lh.Length() < 6.0 && d.z < -20.0 && fabs(f.z) < 0.5) {
 		// straight below a level beam: out over a side (the one the target leans to; else either)
 		local side = SoloNorm(Vector(-f.y, f.x, 0))
@@ -267,9 +294,9 @@
 		lh = side * (SOLO_FUNNEL_R + 24.0)
 	}
 	local len = lh.Length()
-	if (len < 3.0) return   // no key: the beam carries the body on
+	if (len < 3.0) { if (duck != 0) SoloBotDriveWish(Vector(0, 0, 0), duck); return }   // no key: the beam carries the body on
 	local k = len * 8.0
-	SoloBotDriveWish(lh * ((k < SOLO_DRIVE_KEY ? k : SOLO_DRIVE_KEY) / len), 0)
+	SoloBotDriveWish(lh * ((k < SOLO_DRIVE_KEY ? k : SOLO_DRIVE_KEY) / len), duck)
 }
 
 // Drop onto the deck under the beam's end, then walk across the deck out of the beam.
