@@ -1432,6 +1432,26 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if (t - m.wpT0 > 8.0) { SoloBotMoveDone(false, "봇이 뛰어내리지 못함"); return }
 		if (!onGround) {   // falling: no stuck checks
 			m.lastCheckT = t; m.lastCheckPos = o
+			// a leap that would come down short of the landing: steer onto it for the whole flight, rising too.
+			// The steering below only starts once falling past 8u above the landing - on a leap jump up onto a light
+			// bridge 15u higher that left ~0.1 s of air control, and a jump taken just after a corner (little speed
+			// along the leap) fell into the gap (mp_coop_catapult_2: jumped at -461 for the bridge at -358, fell short).
+			// Air control keeps adding speed with the key turned off the motion (SoloAirWish), so it can catch up.
+			if (leap && SOLO_NATIVE_MOVE && (v.z > 0 || o.z > wp.pos.z)) {
+				local ld = SoloNorm(SoloFlat(wp.pos - segPrev))
+				local aimL = ld.Length() > 0.5 ? wp.pos + ld * 8.0 : wp.pos
+				local toL = SoloFlat(aimL - o), distL = toL.Length()
+				local tlL = SoloFallTimeTo(o.z, v.z, wp.pos.z)
+				local reachL = distL > 1.0 ? SoloDot(SoloFlat(v), toL * (1.0 / distL)) * tlL : 0.0
+				if (distL > 8.0 && reachL < distL) {
+					if (!("shortLogK" in m) || m.shortLogK != m.k) {
+						m.shortLogK <- m.k
+						SoloLog(format("leap: %.0fu short of %s - air steer onto it", distL - reachL, SoloVecStr(wp.pos)))
+					}
+					SoloBotAirSteer(aimL, 0)
+					return
+				}
+			}
 			// steer down onto the landing: walking off a high ledge at walk speed carries far past a narrow target
 			// (mp_coop_catapult_2: a 232u drop onto a light bridge 72u out - 0.9 s of fall at 175 is 154u: over the bridge
 			// and into the goo). Coming down, set the sideways speed that ends right at the waypoint.
