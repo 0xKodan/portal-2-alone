@@ -1595,13 +1595,15 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// thrown up by something else (a fling trigger) this very tick: still "on the ground" by the trace, but the
 	// walking velocity must not replace the throw's sideways speed
 	if (SoloOnGround(bot) && !(v.z > 150 && !m.jumped)) {
-		// up on a loose cube (climbed by a stuck-jump) with the waypoint down beside it: walk off its far side
-		// instead of pushing toward a point under our own feet (it twitched and jumped on the spot)
+		// up on a loose cube (a stuck-jump climbs one that blocks the way - and that is how it gets crossed) with the
+		// waypoint down off it: walk on toward the waypoint at full speed, over the cube and down its other side. Only
+		// when the waypoint lies right under our feet (it twitched and jumped on the spot, mp_coop_fan) step off the
+		// side we are on instead.
 		local under = SoloCubeUnder(o)
 		if (under != null && wp.pos.z < o.z - 12) {
 			local away = SoloNorm(SoloFlat(o - under.GetCenter()))
-			local g = dist > 1 ? SoloNorm(d) : away
-			want = (away.Length() < 0.5 || SoloDot(g, away) > 0.3 ? g : away) * SOLO_WALK_SPEED
+			local g = SoloNorm(d)
+			want = (dist > SOLO_HALF + SOLO_CUBE_RADIUS || away.Length() < 0.5 ? g : away) * SOLO_WALK_SPEED
 		}
 		else want = SoloCubeAvoid(o, want, wp.pos)
 		if (dist > 24) want = SoloWallNudge(o, want)
@@ -1633,15 +1635,15 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			&& SoloFlat(o - SoloExitLift.target.floor).Length() < 100
 		if (progressed < 6.0 && atTube) { /* wait for SoloExitLiftTick */ }
 		else if (progressed < 6.0) {
-			// a loose cube in front (or under us): a jump only climbs onto it - never jump
-			local cubeBy = SoloCubeAhead(o, wp.pos) != null || SoloCubeUnder(o) != null
-			if (cubeBy && last && dist < 48 && fabs(wp.pos.z - o.z) < 40) {
+			// the destination itself overlaps a loose cube and we are pressed against it: a body cannot stand there
+			if (last && dist < 48 && fabs(wp.pos.z - o.z) < 40 && SoloCubeBlocks(wp.pos)
+				&& (SoloCubeAhead(o, wp.pos) != null || SoloCubeUnder(o) != null)) {
 				// the destination is right against the cube (a body cannot stand there): this is as close as it gets
 				SoloLog("bot: a cube sits at the destination - stopping beside it at " + SoloVecStr(o))
 				SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "")
 				return
 			}
-			if (!m.jumped && !cubeBy) { m.jumped = true; SoloBotJump(); SoloLog("bot stuck -> jump") }
+			if (!m.jumped) { m.jumped = true; SoloBotJump(); SoloLog("bot stuck -> jump") }
 			else if (wp.type == "jump" && !("duckTried" in m)) { m.duckTried <- true; SoloBotDuckJump() }
 			else if (last && !precise && wp.type == "walk" && dist < 40 && fabs(wp.pos.z - o.z) < 24) {
 				// pressed against an invisible clip/edge right next to the destination: that is "arrived"
