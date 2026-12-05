@@ -379,8 +379,6 @@ Solo.tickFns.append(SoloStackTick)
 		} else {
 			parts.append(u + "TitleRun=1")
 			parts.append("SkRunKey=1"); parts.append("SkRunKeyB=1"); parts.append("SkRunCancel=1")
-			local left = r.cdUntil - Time()
-			if (left > 0) { local n = ceil(left).tointeger(); parts.append(u + "Cd" + (n < 1 ? 1 : (n > 9 ? 9 : n)) + "=1") }
 		}
 		// the action being done: while a wait with the next action folded into it counts down, still the wait
 		local cur = r == null ? -1 : r.i
