@@ -1274,9 +1274,21 @@ Solo.tickFns.append(SoloLaserTick)
 ::SoloLaserReachSpots <- function(job) {
 	local bo = Solo.bot.GetOrigin(), eyeH = Solo.bot.EyePosition().z - bo.z
 	if (eyeH < 56.0 || eyeH > 72.0) eyeH = 64.0
-	local own = job.index, cands = []
+	local own = job.index, cands = [], beams = []
+	// a beam the held cube stops ends at the cube: past it the beam is not drawn at all, so every spot further along
+	// was missing and the bot only ever tried spots back toward the emitter (mp_coop_fan: the way to the receiver was
+	// a few steps on, beyond the cube). Carry such a beam on to where it would end without the cube.
+	local held = job.cube.IsValid() ? job.cube.GetCenter() : null
 	foreach (beam in job.beams) {
 		if (beam.reflector == own) continue
+		local end = beam.start + beam.delta, len = beam.delta.Length()
+		if (held != null && len > 1.0 && (end - held).Length() < 40.0) {
+			local u = beam.delta * (1.0 / len), far = SoloTrace(end + u * 40.0, end + u * 4096.0, Solo.bot).pos
+			SoloLog("laser aim: the beam " + SoloVecStr(beam.start) + " ends at the cube - spots on to " + SoloVecStr(far))
+			beams.append({ start = beam.start, delta = far - beam.start, reflector = beam.reflector })
+		} else beams.append(beam)
+	}
+	foreach (beam in beams) {
 		local len = beam.delta.Length()
 		if (len < 48.0) continue
 		local steep = fabs(beam.delta.z) > 0.7 * len
@@ -1294,7 +1306,7 @@ Solo.tickFns.append(SoloLaserTick)
 			local r = yaw / SOLO_DEG, D = Vector(cos(r), sin(r), 0), rough = P - D * 60.0
 			local d = SoloFlat(rough - bo).Length()
 			if (d > SOLO_LASER_REACH_MAX) continue
-			cands.append({ P = P, yaw = yaw, D = D, snap = snap, d = d + fabs(P.z - 40.0 - bo.z) })
+			cands.append({ P = P, yaw = yaw, D = D, snap = snap, bdir = beam.delta, d = d + fabs(P.z - 40.0 - bo.z) })
 		}
 	}
 	cands.sort(function(a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0) })
@@ -1319,8 +1331,7 @@ Solo.tickFns.append(SoloLaserTick)
 		if (SoloInEntSolid(f + Vector(0, 0, SOLO_KNEE), SOLO_HALF)) continue
 		// the body stays out of every beam (it would cut the beam and burn)
 		local body = f + Vector(0, 0, 36.0), hitBeam = false
-		foreach (b in job.beams) {
-			if (b.reflector == own) continue
+		foreach (b in beams) {
 			local cp = SoloLaserClosest(b, body)
 			if (SoloFlat(cp - body).Length() < 22.0 && cp.z > f.z - 2.0 && cp.z < f.z + 76.0) { hitBeam = true; break }
 		}
@@ -1329,11 +1340,19 @@ Solo.tickFns.append(SoloLaserTick)
 		if (SoloTrace(eye, cube, SoloIgnore()).hit || SoloInEntSolid(cube, 0.0)) continue
 		// the bent beam's way on, level from the cube's height: straight at the target, or along the square heading as
 		// far as the target. Checked later with the engine's laser trace (SoloLaserReachFrom).
-		local far = Vector(job.target.x, job.target.y, cube.z)
-		if (cd.snap) far = cube + D * SoloFlat(job.target - P).Length()
-		if (SoloLaserCrossesBlock(job, cube + D * 20.0, far)) continue
+		// The aim settles the cube a little under that (the held cube sags: it ends 10u over the beam), and the bent
+		// beam leaves from there. Check at that height: mp_coop_fan, at 12u over the beam the line cleared the top of a
+		// low wall that the real bent beam ran into, and at 6u under even the lines past its end were blocked.
+		local low = Vector(P.x, P.y, want - 2.0)
+		local far = Vector(job.target.x, job.target.y, low.z)
+		if (cd.snap) far = low + D * SoloFlat(job.target - P).Length()
+		if (SoloLaserCrossesBlock(job, low + D * 20.0, far)) continue
 		local pitch = -atan2(h, sqrt(1.0 - h * h)) * SOLO_DEG
-		out.append({ floor = f, point = P, yaw = cd.yaw, pitch = pitch, from = cube + D * 20.0, to = far })
+		// the cube ends up to 10u off the planned point along the beam (mp_coop_fan: 9u short, and the bent beam that
+		// cleared the low wall's end on paper clipped it): the line has to clear from 12u either way too
+		local bu = SoloNorm(SoloFlat(cd.bdir)), checks = []
+		foreach (sh in [0.0, -12.0, 12.0]) checks.append({ from = low + bu * sh + D * 20.0, to = far + bu * sh })
+		out.append({ floor = f, point = P, yaw = cd.yaw, pitch = pitch, from = checks[0].from, to = checks[0].to, checks = checks })
 	}
 	return out
 }
@@ -1391,16 +1410,27 @@ Solo.tickFns.append(SoloLaserTick)
 		return
 	}
 	job.reaching <- true
-	local sp = spots[i], goal = SoloLaserReachGoal(job)
-	SoloLaserTraceAsync(sp.from, sp.to, function(hit) : (job, spots, i, sp, goal) {
+	if (i == 0) {
+		local s = ""
+		foreach (o in spots) s += " " + SoloVecStr(o.point)
+		SoloLog("laser aim: reach spots on the beams (nearest first):" + s)
+	}
+	SoloLaserReachCheck(job, spots, i, 0)
+}
+// spots[i]'s check line k (and the rest after it): all clear -> walk there, one blocked -> the next spot
+::SoloLaserReachCheck <- function(job, spots, i, k) {
+	local sp = spots[i]
+	if (k >= sp.checks.len()) { SoloLaserReach(job, spots, i); return }
+	local ln = sp.checks[k], goal = SoloLaserReachGoal(job)
+	SoloLaserTraceAsync(ln.from, ln.to, function(hit) : (job, spots, i, k, sp, ln, goal) {
 		if (SoloUse.laser != job) return
-		local len = (sp.to - sp.from).Length(), got = (hit - sp.from).Length()
+		local len = (ln.to - ln.from).Length(), got = (hit - ln.from).Length()
 		if (got < len - 24.0 && (hit - goal).Length() > 56.0) {
-			SoloLog(format("laser aim: spot %s - the bent beam would stop at %s, %.0fu short", SoloVecStr(sp.floor), SoloVecStr(hit), len - got))
+			SoloLog(format("laser aim: spot %s - the bent beam (line %d) would stop at %s, %.0fu short", SoloVecStr(sp.point), k, SoloVecStr(hit), len - got))
 			SoloLaserReachFrom(job, spots, i + 1)
 			return
 		}
-		SoloLaserReach(job, spots, i)
+		SoloLaserReachCheck(job, spots, i, k + 1)
 	})
 }
 
