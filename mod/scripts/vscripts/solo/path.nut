@@ -179,7 +179,9 @@
 				continue
 			}
 			if (e in SoloDoors) continue
-			SoloDoors[e] <- spawnOpen.find(n) != null   // doors start closed in test chambers, but for these
+			local opened = false   // (no array.find in this Squirrel)
+			foreach (s in spawnOpen) if (n == s) opened = true
+			SoloDoors[e] <- opened   // doors start closed in test chambers, but for these
 			if (SoloDoors[e]) SoloLog("door open at map spawn: " + e)
 			foreach (o in ["OnOpen", "OnFullyOpen"])
 				EntFireByHandle(e, "AddOutput", o + " !self:RunScriptCode:SoloDoorState(self):0:-1", 0, null, null)
