@@ -1408,7 +1408,8 @@ Solo.tickFns.append(SoloLaserTick)
 				local f = SoloFindFloor(q.x, q.y, origin.z + 16, origin.z - 16)
 				if (f == null) { why = "no floor"; continue }
 				if (SoloInHazard(f)) { why = "hazard"; continue }
-				if (!SoloWalkableW(origin, f, SOLO_HALF + 2)) { why = "not walkable"; continue }
+				if (!SoloWalkableW(origin, f, 17.0)) {   // (the hull's real half-width 16: at 15 it walked to 4u short of the wall and stuck, mp_coop_fan)
+					 why = "not walkable"; continue }
 				floor = f
 				if (back > 0.0) SoloLog(format("laser aim: slide shortened by %.0fu (%s at the full slide)", back, why))
 				break
@@ -1420,9 +1421,11 @@ Solo.tickFns.append(SoloLaserTick)
 			return
 		}
 	}
-	SoloBotFollow([{ pos = floor, type = "walk", portal = null, arrive = 4.0 }], floor, function(ok) : (job, angles) {
+	SoloBotFollow([{ pos = floor, type = "walk", portal = null, arrive = 4.0 }], floor, function(ok) : (job, angles, floor) {
 		if (SoloUse.laser != job) return
-		if (!ok) { SoloLaserFinish("봇: 레이저에 큐브를 맞출 수 없음"); return }
+		// stopped a few units short (pressed against a wall, mp_coop_fan: 4u): the beam may well be bent right from
+		// here - measure again rather than give up
+		if (!ok && SoloFlat(Solo.bot.GetOrigin() - floor).Length() > 24.0) { SoloLaserFinish("봇: 레이저에 큐브를 맞출 수 없음"); return }
 		SoloBotCmd(angles)
 		SoloLater(0.5, function() : (job) { if (SoloUse.laser == job) SoloLaserProbe(job) })
 	})
