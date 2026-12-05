@@ -143,7 +143,6 @@
 // Map hook: function(from, dest) -> where to go meanwhile (the last floor before the first missing piece) or null.
 // The panels come up one after another: the bot goes as far as it can and waits right in front of the next one.
 ::SoloMapMoveStage <- null
-::SOLO_PANEL_WAIT_SECS <- 30.0
 // `retry`: how to start the move again once the way is there (null: a plain move to dest)
 ::SoloBotMoveGate <- function(dest, retry) {
 	SoloBot.panelWait <- null
@@ -151,7 +150,7 @@
 	local o = Solo.bot.GetOrigin()
 	local why = SoloMapMoveWait(o, dest)
 	if (why == null) return false
-	SoloBot.panelWait = { pos = dest, until = Time() + SOLO_PANEL_WAIT_SECS, retry = retry }
+	SoloBot.panelWait = { pos = dest, retry = retry }
 	local st = SoloMapMoveStage != null ? SoloMapMoveStage(o, dest) : null
 	if (st != null && SoloFlat(st - o).Length() > 24) {
 		SoloLog("move to " + SoloVecStr(dest) + ": " + why + " - meanwhile to " + SoloVecStr(st))
@@ -164,7 +163,7 @@
 ::SoloPanelWaitTick <- function(t) {
 	if (!Solo.ready || !("panelWait" in SoloBot) || SoloBot.panelWait == null) return
 	local w = SoloBot.panelWait, p = w.pos
-	if (t > w.until) { SoloBot.panelWait = null; SoloLog("move to " + SoloVecStr(p) + ": the way never came"); SoloHud("봇: 발판이 올라오지 않음", 1.5); return }
+	// (no time limit: waits until the way comes up or the user stops the bot / gives another order)
 	local o = Solo.bot.GetOrigin()
 	if (SoloMapMoveWait != null && SoloMapMoveWait(o, p) != null) {
 		// the next piece came up but one further on is still missing: on to the floor in front of that one
