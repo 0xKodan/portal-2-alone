@@ -284,9 +284,6 @@
 	local bot = Solo.bot, o = bot.GetOrigin(), c = o + Vector(0, 0, 36), d = target - c
 	local inf = SoloFunnelHolding(bot), f = inf != null ? inf.seg.f : Vector(0, 0, 1)
 	local lat = d - f * SoloDot(d, f), lh = SoloFlat(lat)
-	// hanging at the beam's edge with the exit below: crouch too (pulls the feet up out of the beam's hold and under
-	// a lintel the head is against - mp_coop_tbeam_redirect)
-	local duck = (inf != null && inf.d > SOLO_FUNNEL_R - 16.0 && d.z < -20.0) ? SOLO_IN_DUCK : 0
 	if (lh.Length() < 6.0 && d.z < -20.0 && fabs(f.z) < 0.5) {
 		// straight below a level beam: out over a side (the one the target leans to; else either)
 		local side = SoloNorm(Vector(-f.y, f.x, 0))
@@ -294,9 +291,9 @@
 		lh = side * (SOLO_FUNNEL_R + 24.0)
 	}
 	local len = lh.Length()
-	if (len < 3.0) { if (duck != 0) SoloBotDriveWish(Vector(0, 0, 0), duck); return }   // no key: the beam carries the body on
+	if (len < 3.0) return   // no key: the beam carries the body on
 	local k = len * 8.0
-	SoloBotDriveWish(lh * ((k < SOLO_DRIVE_KEY ? k : SOLO_DRIVE_KEY) / len), duck)
+	SoloBotDriveWish(lh * ((k < SOLO_DRIVE_KEY ? k : SOLO_DRIVE_KEY) / len), 0)
 }
 
 // Drop onto the deck under the beam's end, then walk across the deck out of the beam.
@@ -501,6 +498,7 @@
 		if (loc == null || loc.d > SOLO_FUNNEL_R + 2) { m.fp = "down"; return }
 		// standing on the floor below already (a beam just above the floor still "holds" a body standing there)
 		if (SoloOnGround(bot) && v.z > -1 && fabs(o.z - T.z) < 24) { m.fp = "down"; return }
+		if (SOLO_NATIVE_MOVE && !SoloFunnelOutReady(t, m, w, loc, c, T)) return
 		if (t - m.fpT > 4.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
 		// out toward the exit: sideways, and down when the floor is below (mp_coop_tbeam_redirect: in a doorway the sides
 		// were the door frame; the floor was 28u under the feet)
@@ -531,6 +529,53 @@
 		local want = SoloNorm(SoloFlat(wp.pos - o)) * SOLO_WALK_SPEED
 		SoloBotVel(Vector(want.x, want.y, v.z))
 	}
+}
+
+// Native, before stepping out of a level beam toward T: out over the side only where there is a floor under it.
+// mp_coop_tbeam_redirect: the bot hung with its head against the rim of a round hole the beam runs through, the exit
+// floor on the far side of the wall - it stepped out sideways over the pit in front of the wall and fell to its death.
+// So: while T is still ahead along the flow, ride on with no key (the beam centres the body); held up on the way
+// (the rim), look down along the flow and hold W to sink the body a little under the axis - no lower than
+// SOLO_FUNNEL_SINK, still well inside the beam - so it fits through; once T is abeam, out only over a floor.
+::SOLO_FUNNEL_SINK <- 10.0
+::SoloFunnelOutReady <- function(t, m, w, loc, c, T) {
+	if ("fpGo" in m && m.fpGoK == m.k) return true
+	local sg = w.chain[loc.i], f = sg.f
+	if (fabs(f.z) > 0.5) { m.fpGo <- true; m.fpGoK <- m.k; return true }   // vertical beam: out sideways as before
+	local d = T + Vector(0, 0, 36) - c, ahead = SoloDot(d, f), latv = SoloFlat(d - f * ahead), lat = latv.Length()
+	if (ahead > lat * 0.75 + 8.0) {
+		if (!("foT" in m) || m.foK != m.k) { m.foT <- t; m.foK <- m.k; m.foA <- loc.along; m.foAT <- t; SoloLog(format("funnel: riding on %.0fu before getting out %.0fu over", ahead, lat)) }
+		if (t - m.foT > 20.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 내릴 곳까지 못 감"); return false }
+		m.fpT = t   // (the way out's own time starts once it goes out)
+		if (loc.along > m.foA + 4) { m.foA = loc.along; m.foAT = t }
+		local held = t - m.foAT
+		if (held > 0.5) {
+			if (held > 4.0) { SoloLog("funnel: held up at along " + loc.along + " - staying in the beam"); SoloBotMoveDone(false, "봇: 유도 터널 안에서 막힘"); return false }
+			local axis = sg.s + f * SoloDot(c - sg.s, f)
+			if (!("foSink" in m)) { m.foSink <- true; SoloLog(format("funnel: held up at along %.0f (centre %.1f over the axis) - sinking under it", loc.along, c.z - axis.z)) }
+			if (c.z > axis.z - SOLO_FUNNEL_SINK) SoloFunnelLookPush(80.0, atan2(f.y, f.x) * 180.0 / PI)
+		}
+		return false
+	}
+	local side = lat > 1.0 ? latv * (1.0 / lat) : SoloNorm(Vector(-f.y, f.x, 0))
+	local P = c + side * (SOLO_FUNNEL_R + 24.0)
+	local fl = SoloFindFloor(P.x, P.y, c.z - 30.0, c.z - 200.0)
+	if (fl == null || SoloInHazard(fl)) {
+		SoloLog("funnel: no floor beside the beam at " + SoloVecStr(P) + " - staying in it")
+		SoloBotMoveDone(false, "봇: 유도 터널 옆에 내릴 바닥이 없음")
+		return false
+	}
+	m.fpGo <- true; m.fpGoK <- m.k
+	return true
+}
+// Inside a beam: turn the real view to (pitch, yaw) and hold forward (only the part across the flow moves the body).
+::SoloFunnelLookPush <- function(pitch, yaw) {
+	local d = SoloDrive, t = Time()
+	if (d.lookYaw != yaw + 1000.0 * pitch || t - d.lookT > 1.0) {
+		d.lookYaw = yaw + 1000.0 * pitch; d.lookT = t   // (any later SoloBotDriveWish sees a different "yaw" and turns again)
+		SoloBotCmd(format("setang %.1f %.1f 0", pitch, yaw))
+	}
+	SoloBotDrive(SOLO_DRIVE_KEY, 0.0, 0, 999.0, 0.0)
 }
 
 // Finish the approach without modifying the velocity supplied by the beam.
