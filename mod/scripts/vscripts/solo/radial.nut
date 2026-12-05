@@ -314,7 +314,9 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	SoloBotFace(target)
 }
 
+::SoloLookPings <- 0   // look pings the human made (stacked ones included)
 ::SoloRadialDispatch <- function(sig) {
+	if (sig.cmd == "look") ::SoloLookPings++   // map hints count them (mapfix/mp_coop_fan.nut)
 	if (::SoloRadialOverride != null && ::SoloRadialOverride(sig)) return
 	if (SoloStackIntercept(sig)) return   // the countdown ping's action stack (stack.nut)
 	// a countdown ping is only a wait on the action stack: outside stack mode the bot does nothing (and keeps doing
