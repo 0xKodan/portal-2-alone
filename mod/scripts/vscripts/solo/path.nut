@@ -717,8 +717,18 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	return estimate
 }
 
+// Named entities the native search's engine trace passes through, per map: ones a body really walks through (the box
+// pushers: non-solid to players) or must not stand on (mp_coop_start's sinking grate over goo: left out, it is goo).
+// Not SOLO_ENTFLOOR_SKIP or SOLO_DOOR_SKIP: those say the script's computed floor / door handling is wrong for them,
+// not that they are not solid. The exit stairs' treads are the robo_rampa panels and the collision ramp
+// (collision_stairs, move_stairs, stair_ramp_door); left out of the trace, the native search fell through the
+// stairs to the floor under them and the bot stopped at the bottom (mp_coop_tbeam_maze).
+::SOLO_NATIVE_PASS <- {
+	mp_coop_start = ["move_box_kill"]
+	mp_coop_paint_crazy_box = ["exit_ramp_box_push_door", "exit_ramp_box_push_brush", "fling_lift_box_push_door"]
+}
 // Collect entity indices that the native MASK_PLAYERSOLID trace must ignore:
-// players, open/proximity doors (their arch frames remain in obstacles), non-door/phantom skips, cubes, portals.
+// players, open/proximity doors (their arch frames remain in obstacles), SOLO_NATIVE_PASS, cubes, portals.
 // Filtered to the search region (except players) so large maps like the hub don't bloat the command stream.
 ::SoloPathNativeQueueSkips <- function(q, bx0, bx1, by0, by1, doorsOpen) {
 	local seen = {}, list = []
@@ -754,10 +764,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			}
 		}
 	}
-	local map = GetMapName(), skips = clone SOLO_DOOR_SKIP_ANY
-	if (map in SOLO_DOOR_SKIP) foreach (n in SOLO_DOOR_SKIP[map]) skips.append(n)
-	if (("SOLO_ENTFLOOR_SKIP" in getroottable()) && map in SOLO_ENTFLOOR_SKIP)
-		foreach (n in SOLO_ENTFLOOR_SKIP[map]) skips.append(n)
+	local map = GetMapName(), skips = map in SOLO_NATIVE_PASS ? SOLO_NATIVE_PASS[map] : []
 	foreach (n in skips) {
 		local e = null
 		while ((e = Entities.FindByName(e, n)) != null) add(e, false)
