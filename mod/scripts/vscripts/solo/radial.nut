@@ -484,10 +484,22 @@ Solo.tickFns.append(SoloPanelWaitTick)
 			local goal = target
 			local behind = (e != null && e.GetClassname() == "prop_portal") ? SoloLaserGoalBehind(e) : null
 			if (behind != null) { target = behind[0]; goal = behind[1] }
+			// A portal with no receiver beyond it still gets the square bend (the maps want 90 degrees): the bend's
+			// heading stays square and the bot slides the cube along the incoming beam until the bent beam runs
+			// through the portal's centre (SoloLaserPortalLine).
+			local portalAim = null
+			if (behind == null && e != null && e.GetClassname() == "prop_portal") {
+				portalAim = e
+				target = e.GetOrigin() + e.GetForwardVector() * 1.0
+				goal = target
+				look.pos = target
+			}
 			SoloUse.laser = { cube = held, index = SoloEntIndex(held), sig = look, target = target, goal = goal,
 				point = null, beams = [], request = 0, attempt = 0, move = null, turned = false, steep = false, snapYaw = null,
-				// a receiver, relay, turret or portal wants the beam exactly on it; anything else gets a square bend
-				free = behind != null || (e != null && SoloIsClass(e, ["prop_laser_catcher", "prop_laser_relay", "npc_portal_turret_floor", "prop_portal"])),
+				portalAim = portalAim,
+				// a receiver, relay, turret or a receiver beyond a portal wants the beam exactly on it; anything else
+				// (a plain portal too) gets a square bend
+				free = behind != null || (e != null && SoloIsClass(e, ["prop_laser_catcher", "prop_laser_relay", "npc_portal_turret_floor"])),
 				// a turret stops the beam at its shell, short of its centre
 				slack = (e != null && SoloIsClass(e, ["npc_portal_turret_floor"])) ? 28.0 : 20.0 }
 			SoloLaserProbe(SoloUse.laser)
