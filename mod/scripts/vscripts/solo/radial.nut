@@ -468,6 +468,15 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		local held = SoloUse.held
 		if (SoloIsReflectCube(held) && SoloHolding(held)) {
 			SoloFireClearResume()
+			// a ping next to an open portal (not on a receiver, relay or turret): send the beam through that portal
+			if (e == null || !SoloIsClass(e, ["prop_laser_catcher", "prop_laser_relay", "npc_portal_turret_floor", "prop_portal"])) {
+				local np = SoloLaserPortalNear(target)
+				if (np != null) {
+					SoloLog("laser aim: ping " + SoloVecStr(target) + " is next to " + np + " - aim through the portal")
+					e = np
+					target = np.GetOrigin() + np.GetForwardVector() * 1.0
+				}
+			}
 			local look = clone sig
 			look.pos = target
 			// A ping on a portal means the receiver beyond its partner: aim at that receiver's image behind this portal
