@@ -42,7 +42,7 @@
 	SoloBotDrive(w.x, w.y, buttons, 998.0, 0.0)
 }
 ::SoloBotInFunnel <- function() {
-	try { return SoloFunnelInside(Solo.bot) != null } catch (e) { return false }
+	try { return SoloFunnelHolding(Solo.bot) != null } catch (e) { return false }   // (the hull, not only the centre)
 }
 
 // Look along `dir` (world vector, pitch included) for the move and hold forward at `speed`: the only input that moves
