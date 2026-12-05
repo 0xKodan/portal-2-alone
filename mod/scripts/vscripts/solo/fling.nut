@@ -8,6 +8,8 @@
 // native: the run-up's ground speed is what the jump keeps, and a held key tops out at 175
 ::SOLO_FLING_MAX_HSPEED <- SOLO_NATIVE_MOVE ? 170.0 : 320.0
 ::SOLO_FLING_RUNUP <- 40.0         // native: walk this far before the takeoff point so the jump leaves at the planned speed
+::SOLO_FLING_MAX_EVALS <- 24       // launch search: parabola checks (SoloFlingFrom) per order, under the script time limit
+::SOLO_FLING_MAX_LEDGES <- 120     // launch search: ledge walks (SoloFlingLedge) per order
 ::SoloFling <- { s = null }        // { portal, phase = "go"|"run"|"air", t0, last }
 
 // Fall time from height h above the target with initial vertical speed vz (h > 0 means the target is below)
@@ -112,7 +114,16 @@
 	return best
 }
 
+// The same order can ask twice in one tick (the propulsion check, then the plain fling): reuse that answer
+::SoloFlingLaunchMemo <- { portal = null, t = -1.0, pos = null, L = null }
 ::SoloFlingLaunch <- function(portal) {
+	local m = SoloFlingLaunchMemo, now = Time(), at = Solo.bot.GetOrigin()
+	if (m.portal == portal && m.t == now && m.pos != null && (m.pos - at).Length() < 1) return m.L
+	local L = SoloFlingLaunchSearch(portal)
+	m.portal = portal; m.t = now; m.pos = at; m.L = L
+	return L
+}
+::SoloFlingLaunchSearch <- function(portal) {
 	local P = portal.GetOrigin(), from = SoloBotFloor()
 	// Prefer the bot's own ledge over a similar spot across the pit.
 	local ledge = SoloFlingLedge(from, P)
@@ -124,21 +135,40 @@
 		local L = SoloFlingLevelLaunch(portal, from)
 		if (L != null) { SoloLog("fling: portal level with the bot - jumping in from beside it"); return L }
 	}
+	// Ring candidates round the portal, tried nearest-to-the-bot first: the spot is at most 64u from its probe point
+	// toward the portal, so |probe - bot| - 64 bounds its cost from below and the search stops once that passes the
+	// best cost. Trying every ring in one call (624 probes, each with parabola traces) ran into the script time limit
+	// (SQQuerySuspend) and killed the whole order with a good spot already found (mp_coop_fan, bot east of the pit).
+	// The work is capped too: clock() is missing, so a count stands in for a time slice.
+	local evals = 0, ledges = 0
 	foreach (sameLevel in [true, false]) {
-		local best = null, bestD = 999999.0
+		local cands = []
 		foreach (r in [40.0, 56.0, 72.0, 88.0, 104.0, 120.0, 144.0, 176.0, 208.0, 240.0, 288.0, 336.0, 400.0]) {
 			for (local i = 0; i < 24; i++) {
 				local a = i * 3.14159265 / 12.0, c = P + Vector(cos(a) * r, sin(a) * r, 0)
-				local f = sameLevel ? SoloFindFloor(c.x, c.y, from.z + 24, from.z - 24) : SoloFindFloor(c.x, c.y, from.z + 48, P.z + 40)
-				if (f == null || SoloInHazard(f)) continue
-				local spot = SoloFlingLedge(f, P)
-				if (spot == null) continue
-				local cost = (spot - from).Length() + fabs(spot.z - from.z) * 2.0
-				if (cost >= bestD) continue
-				local L = SoloFlingFrom(spot, P)
-				if (L == null) continue
-				bestD = cost; best = L
+				cands.append({ c = c, lb = SoloFlat(c - from).Length() - 64.0 })
 			}
+		}
+		cands.sort(function(x, y) { return x.lb < y.lb ? -1 : (x.lb > y.lb ? 1 : 0) })
+		local best = null, bestD = 999999.0
+		foreach (cand in cands) {
+			if (cand.lb >= bestD) break
+			if (evals >= SOLO_FLING_MAX_EVALS || ledges >= SOLO_FLING_MAX_LEDGES) {
+				SoloLog("fling: launch search capped (" + evals + " parabolas, " + ledges + " ledges)")
+				return best
+			}
+			local c = cand.c
+			local f = sameLevel ? SoloFindFloor(c.x, c.y, from.z + 24, from.z - 24) : SoloFindFloor(c.x, c.y, from.z + 48, P.z + 40)
+			if (f == null || SoloInHazard(f)) continue
+			ledges++
+			local spot = SoloFlingLedge(f, P)
+			if (spot == null) continue
+			local cost = (spot - from).Length() + fabs(spot.z - from.z) * 2.0
+			if (cost >= bestD) continue
+			evals++
+			local L = SoloFlingFrom(spot, P)
+			if (L == null) continue
+			bestD = cost; best = L
 		}
 		if (best != null) return best
 	}
