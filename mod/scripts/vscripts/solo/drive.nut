@@ -13,7 +13,7 @@
 ::SOLO_IN_JUMP <- 2
 ::SOLO_IN_DUCK <- 4
 
-::SoloDrive <- { fwd = 0.0, side = 0.0, buttons = 0, pitch = 999.0, yaw = 0.0, asked = false, sent = null, sentT = -100.0, jumpT = -100.0, brakeUntil = -100.0, holdOver = null, holdUntil = -100.0, lookYaw = 9999.0, lookT = -100.0, holdFwd = false }
+::SoloDrive <- { fwd = 0.0, side = 0.0, buttons = 0, pitch = 999.0, yaw = 0.0, asked = false, sent = null, sentT = -100.0, jumpT = -100.0, brakeUntil = -100.0, holdOver = null, holdUntil = -100.0, lookYaw = 9999.0, lookPitch = 0.0, lookT = -100.0, holdFwd = false }
 
 // Raw input for this tick. pitch 999: leave the view angles alone (forward/side are then taken along the bot's own view).
 ::SoloBotDrive <- function(fwd, side, buttons, pitch, yaw) {
@@ -35,7 +35,8 @@
 	if (len > 0.5 && SoloBot.act == null && SoloBotInFunnel()) {
 		local yaw = atan2(w.y, w.x) * 180.0 / PI, d = SoloDrive, t = Time()
 		local dy = fabs(yaw - d.lookYaw); if (dy > 180.0) dy = 360.0 - dy
-		if (dy > 3.0 || t - d.lookT > 1.0) { d.lookYaw = yaw; d.lookT = t; SoloBotCmd(format("setang 0 %.1f 0", yaw)) }
+		local lp = "lookPitch" in d ? d.lookPitch : 0.0
+		if (dy > 3.0 || lp != 0.0 || t - d.lookT > 1.0) { d.lookYaw = yaw; d.lookPitch = 0.0; d.lookT = t; SoloBotCmd(format("setang 0 %.1f 0", yaw)) }
 		SoloBotDrive(len, 0.0, buttons, 999.0, 0.0)
 		return
 	}
