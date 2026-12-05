@@ -488,7 +488,7 @@
 		}
 	}
 	//--------------------------------------------------------------
-	// a portal with an excursion funnel on the ray before it (the plugin: PortalBranch): the portal's wedges and the funnel's ride
+	// a portal with an excursion funnel on the ray before it (the plugin: PortalBranch, or riding a funnel: RidingFunnelTarget): the portal's wedges and the funnel's ride
 	"Command,Portal.Orange.SoloFunnel"
 	{
 		"North"
@@ -574,6 +574,121 @@
 		{
 			"command"	"funnel_ride"
 			"icon"		"solo/cmd_funnel_ride"
+		}
+	}
+	//--------------------------------------------------------------
+	// riding a funnel and looking along it (the plugin: RidingFunnelTarget): the surface's wedges and the funnel's ride
+	"Command,World.Wall.SoloFunnel"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"hud/commands/countdown"
+			"glados"	"2"
+		}
+		"Center"
+		{
+			"command"	"look"
+			"icon"		"hud/commands/generic_look"
+			"glados"	"2"
+		}
+		"South"
+		{
+			"command"	"move_here"
+			"icon"		"hud/commands/move_here"
+			"glados"	"2"
+		}
+		"West"
+		{
+			"command"	"portal_place_wall"
+			"icon"		"solo/cmd_portal1"
+			"glados"	"2"
+		}
+		"East"
+		{
+			"command"	"portal_place_floor"
+			"icon"		"solo/cmd_portal2"
+			"glados"	"2"
+		}
+		"SouthWest"
+		{
+			"command"	"funnel_ride"
+			"icon"		"solo/cmd_funnel_ride"
+			"glados"	"2"
+		}
+	}
+	//--------------------------------------------------------------
+	"Command,World.Floor.SoloFunnel"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"hud/commands/countdown"
+			"glados"	"2"
+		}
+		"Center"
+		{
+			"command"	"look"
+			"icon"		"hud/commands/generic_look"
+			"glados"	"2"
+		}
+		"South"
+		{
+			"command"	"move_here"
+			"icon"		"hud/commands/move_here"
+			"glados"	"2"
+		}
+		"West"
+		{
+			"command"	"portal_place_wall"
+			"icon"		"solo/cmd_portal1"
+			"glados"	"2"
+		}
+		"East"
+		{
+			"command"	"portal_place_floor"
+			"icon"		"solo/cmd_portal2"
+			"glados"	"2"
+		}
+		"SouthWest"
+		{
+			"command"	"funnel_ride"
+			"icon"		"solo/cmd_funnel_ride"
+			"glados"	"2"
+		}
+	}
+	//--------------------------------------------------------------
+	"Command,World.Ceiling.SoloFunnel"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"hud/commands/countdown"
+			"glados"	"2"
+		}
+		"Center"
+		{
+			"command"	"look"
+			"icon"		"hud/commands/generic_look"
+			"glados"	"2"
+		}
+		"West"
+		{
+			"command"	"portal_place_wall"
+			"icon"		"solo/cmd_portal1"
+			"glados"	"2"
+		}
+		"East"
+		{
+			"command"	"portal_place_floor"
+			"icon"		"solo/cmd_portal2"
+			"glados"	"2"
+		}
+		"SouthWest"
+		{
+			"command"	"funnel_ride"
+			"icon"		"solo/cmd_funnel_ride"
+			"glados"	"2"
 		}
 	}
 }

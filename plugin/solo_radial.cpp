@@ -1106,6 +1106,21 @@ static void RadialHandIcons() {
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: hand icons fault"); }
 }
 
+// The ping menu sections that take a funnel's ride as well (radialmenu.txt "<context>.SoloFunnel": the context's own
+// wedges and funnel_ride); any other World.* context takes the funnel's own menu; the rest (entities) none.
+static const char* FunnelExtraContext(const char* context) {
+    static const char* const kExtra[][2] = {
+        { "Portal.Orange", "Portal.Orange.SoloFunnel" }, { "Portal.Blue", "Portal.Blue.SoloFunnel" },
+        { "World.Wall", "World.Wall.SoloFunnel" }, { "World.Floor", "World.Floor.SoloFunnel" },
+        { "World.Ceiling", "World.Ceiling.SoloFunnel" },
+    };
+    if (!context) return nullptr;
+    for (const auto& e : kExtra) if (strcmp(context, e[0]) == 0) return e[1];
+    if (strncmp(context, "World.", 6) == 0 && strcmp(context, g_funnelContext) != 0) return g_funnelContext;
+    return nullptr;
+}
+static bool RidingFunnelTarget(float* outPos, float* outNormal);
+
 static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, const float* pos, const float* normal, int mode) {
     if (!g_samplingFunnelWalk) g_waitSecs = 3;
     if (g_samplingFunnelWalk) {
@@ -1128,19 +1143,40 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
     }
 
     if (g_coopView && mode == 0) g_menuPortalFunnel = false;
+    float ridePos[3], rideNormal[3];
     if (g_coopView && mode == 0) {
         const int slot = RadialSlot();
         if (slot >= 0 && slot < 2) {
             g_portalFunnel[slot].available = false;
-            const bool orange = strcmp(context, "Portal.Orange") == 0;
-            if (orange || strcmp(context, "Portal.Blue") == 0) {
+            const char* extra = FunnelExtraContext(context);
+            const bool portal = strncmp(context, "Portal.", 7) == 0;
+            if (extra && portal) {
                 typedef bool(__cdecl* ResolveRadial)(int, int);
                 const auto resolve = reinterpret_cast<ResolveRadial>(g_funnelClient + 0x3C1E10);
                 g_samplingPortalFunnel = &g_portalFunnel[slot];
                 resolve(slot, mode);
                 g_samplingPortalFunnel = nullptr;
                 if (g_portalFunnel[slot].available) {
-                    context = orange ? "Portal.Orange.SoloFunnel" : "Portal.Blue.SoloFunnel";
+                    context = extra;
+                    g_menuPortalFunnel = true;
+                }
+            }
+            // riding a funnel and looking along it: the ping ray starts inside the beam, which the beam loop skips
+            // (start solid), so the menu offers the ride on the beam the human is in
+            if (extra && !g_menuPortalFunnel && RidingFunnelTarget(ridePos, rideNormal)) {
+                if (extra == g_funnelContext) {
+                    // no section of its own: the funnel's menu, its move wedge (funnel_walk) going to the original target
+                    context = g_funnelContext;
+                    pos = ridePos;
+                    normal = rideNormal;
+                    handle = 0xFFFFFFFFu;
+                } else {
+                    RadialTarget& target = g_portalFunnel[slot].target;
+                    memcpy(target.pos, ridePos, sizeof(target.pos));
+                    memcpy(target.normal, rideNormal, sizeof(target.normal));
+                    target.handle = 0xFFFFFFFFu;
+                    g_portalFunnel[slot].available = true;
+                    context = extra;
                     g_menuPortalFunnel = true;
                 }
             }
@@ -1340,6 +1376,86 @@ static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
     }
     return false;
 }
+// The human inside a tractor beam, looking along it: the ray from the eye stays in the beam for SOLO_RIDE_LOOK units.
+// The beams as the menu's trace loops over them (client 0x3C224B): count [0xA21F30], list [0xA21F24] (each -0xA8C to the
+// entity), the beam's ends at +0xAA4 / +0xAB0, its radius +0xAC0. The point handed on is on the beam's surface ahead (as
+// a native beam hit: the script's SoloDirectFunnelPing matches it to the segment), the normal out of the beam.
+static constexpr float SOLO_RIDE_LOOK = 128.0f;
+static bool RidingFunnelTarget(float* outPos, float* outNormal) {
+    char* client = g_funnelClient;
+    if (!client) return false;
+    __try {
+        typedef void*(__cdecl * LocalFn)(int);
+        void* player = reinterpret_cast<LocalFn>(client + kGetLocalPlayer)(-1);
+        if (!player) return false;
+        typedef float*(__thiscall * EyeFn)(void*, float*);
+        float eyeBuf[3];
+        const float* eyeP = reinterpret_cast<EyeFn>((*reinterpret_cast<void***>(player))[0x27C / 4])(player, eyeBuf);
+        const float eye[3] = { eyeP[0], eyeP[1], eyeP[2] };
+        float fwd[3] = {};
+        typedef void(__thiscall * EyeVecFn)(void*, float*, float*, float*);
+        reinterpret_cast<EyeVecFn>(client + kEyeVectors)(player, fwd, nullptr, nullptr);
+        if (fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2] < 0.5f) return false;
+        const int count = *reinterpret_cast<int*>(client + 0xA21F30);
+        char** list = *reinterpret_cast<char***>(client + 0xA21F24);
+        if (!list || count <= 0 || count > 64) return false;
+        for (int i = 0; i < count; i++) {
+            if (!list[i]) continue;
+            const char* ent = list[i] - 0xA8C;
+            const float* s = reinterpret_cast<const float*>(ent + 0xAA4);
+            const float* e = reinterpret_cast<const float*>(ent + 0xAB0);
+            const float r = *reinterpret_cast<const float*>(ent + 0xAC0);
+            float u[3] = { e[0] - s[0], e[1] - s[1], e[2] - s[2] };
+            const float len = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+            if (len < 1.0f || r < 8.0f || r > 200.0f) continue;
+            for (float& c : u) c /= len;
+            const float rel[3] = { eye[0] - s[0], eye[1] - s[1], eye[2] - s[2] };
+            const float t = rel[0] * u[0] + rel[1] * u[1] + rel[2] * u[2];
+            if (t < -16.0f || t > len + 16.0f) continue;
+            const float w[3] = { rel[0] - u[0] * t, rel[1] - u[1] * t, rel[2] - u[2] * t };
+            const float ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+            const float rr = r + 16.0f;   // (the eye of a rider held on the axis is 28u off it; a little slack as the script's)
+            if (ww > rr * rr) continue;
+            // how far the view stays inside: the side (|w + fp s| = r) and the ends (0 .. len along the axis)
+            const float fa = fwd[0] * u[0] + fwd[1] * u[1] + fwd[2] * u[2];
+            const float fp[3] = { fwd[0] - u[0] * fa, fwd[1] - u[1] * fa, fwd[2] - u[2] * fa };
+            const float a = fp[0] * fp[0] + fp[1] * fp[1] + fp[2] * fp[2];
+            float inside = 100000.0f;
+            if (a > 1e-6f) {
+                const float b = w[0] * fp[0] + w[1] * fp[1] + w[2] * fp[2];
+                const float c = ww - rr * rr;
+                inside = (-b + sqrtf(b * b - a * c)) / a;
+            }
+            if (fa > 1e-4f) inside = fminf(inside, (len - t) / fa);
+            else if (fa < -1e-4f) inside = fminf(inside, -t / fa);
+            if (inside < SOLO_RIDE_LOOK) continue;
+            // a point on the surface ahead
+            const float ahead = fminf(inside, 192.0f);
+            const float q[3] = { eye[0] + fwd[0] * ahead, eye[1] + fwd[1] * ahead, eye[2] + fwd[2] * ahead };
+            float tq = (q[0] - s[0]) * u[0] + (q[1] - s[1]) * u[1] + (q[2] - s[2]) * u[2];
+            tq = fmaxf(0.0f, fminf(len, tq));
+            const float axis[3] = { s[0] + u[0] * tq, s[1] + u[1] * tq, s[2] + u[2] * tq };
+            float n[3] = { q[0] - axis[0], q[1] - axis[1], q[2] - axis[2] };
+            float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (nl < 1.0f) {   // looking straight down the axis: any side
+                n[0] = -u[1]; n[1] = u[0]; n[2] = 0.0f;
+                if (fabsf(u[2]) > 0.9f) { n[0] = 1.0f; n[1] = 0.0f; }
+                nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            }
+            for (int k = 0; k < 3; k++) {
+                outNormal[k] = n[k] / nl;
+                outPos[k] = axis[k] + outNormal[k] * r;
+            }
+            char msg[96];
+            _snprintf(msg, sizeof(msg), "radial: riding a funnel, looking along it (stays in %.0fu)", inside);
+            msg[sizeof(msg) - 1] = 0;
+            Log(msg);
+            return true;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: riding funnel fault"); }
+    return false;
+}
+
 // The menu sent the ping's signify (with the point behind the catwalk) just before this draw; the game makes the floor
 // mark from it on the server. The corrected point is kept here and put into that signify when it arrives
 // (ClientCommand, FixSignify), so the mark - and the script - get the catwalk / bridge point too.
