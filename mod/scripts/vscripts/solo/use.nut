@@ -1065,6 +1065,34 @@ Solo.tickFns.append(SoloLaserTick)
 	}
 }
 
+// Most maps want the beam bent square (90 degrees) to its next cube or panel; the bot's free aim at the ping point
+// came out a few degrees off (mp_coop_fan: 2-10 degrees, so the beam drifted far off at the end of the room).
+// Unless the ping is on a receiver, relay, turret or portal, a bend within this many degrees of a square one
+// (left, right or straight on, relative to the incoming beam) is snapped to it.
+::SOLO_LASER_SNAP_DEG <- 30.0
+::SOLO_LASER_SNAP_TOL <- 0.5   // (degrees: the bent beam's yaw is done within this)
+::SoloYawWrap <- function(a) {
+	while (a > 180.0) a -= 360.0
+	while (a < -180.0) a += 360.0
+	return a
+}
+// the snapped yaw for a bend from the incoming beam toward target, or null to aim freely
+::SoloLaserSnapYaw <- function(job, beam, point) {
+	if (("free" in job) && job.free) return null
+	foreach (cls in ["prop_laser_catcher", "prop_laser_relay"]) {
+		if (Entities.FindByClassnameWithin(null, cls, job.target, 48.0) != null) return null
+	}
+	local aim = SoloFlat(job.target - point)
+	if (aim.Length() < 8.0) return null
+	local want = SoloVecAng(aim)[1], flat = SoloFlat(beam.delta)
+	// a beam from straight above or below has no heading of its own: square to the world axes
+	local base = flat.Length() > 0.3 * beam.delta.Length() ? SoloVecAng(flat)[1] : 0.0
+	local rel = SoloYawWrap(want - base), snap = floor((rel + 45.0) / 90.0) * 90.0
+	if (fabs(snap) > 179.0 && flat.Length() > 0.3 * beam.delta.Length()) return null   // (straight back at the emitter)
+	if (fabs(SoloYawWrap(rel - snap)) > SOLO_LASER_SNAP_DEG) return null
+	return SoloYawWrap(base + snap)
+}
+
 ::SoloLaserClosest <- function(beam, pos) {
 	local t = SoloDot(pos - beam.start, beam.delta) / SoloDot(beam.delta, beam.delta)
 	return beam.start + beam.delta * (t < 0 ? 0.0 : (t > 1 ? 1.0 : t))
@@ -1200,7 +1228,7 @@ Solo.tickFns.append(SoloLaserTick)
 	foreach (beam in job.beams) {
 		if (beam.reflector == job.index) {
 			reflected = true
-			if ((SoloLaserClosest(beam, goal) - goal).Length() < job.slack) {
+			if (job.snapYaw == null && (job.point != null || job.free) && (SoloLaserClosest(beam, goal) - goal).Length() < job.slack) {
 				::SoloLaserBends++   // (map hints: mapfix/mp_coop_fan.nut)
 				SoloLaserFinish("봇: 레이저를 그쪽으로 굴절")
 				return
@@ -1255,9 +1283,18 @@ Solo.tickFns.append(SoloLaserTick)
 			best = bestBeam.start + bestBeam.delta * t
 		}
 		job.point = best
-		SoloLog("laser aim: beam at " + SoloVecStr(best) + (job.steep ? " (steep: hold at the target's height)" : "") + " -> " + SoloVecStr(job.target))
+		job.snapYaw <- SoloLaserSnapYaw(job, bestBeam, best)
+		SoloLog("laser aim: beam at " + SoloVecStr(best) + (job.steep ? " (steep: hold at the target's height)" : "") + " -> " + SoloVecStr(job.target)
+			+ (job.snapYaw != null ? format(" (square bend: yaw %.1f)", job.snapYaw) : " (free aim)"))
 	}
-	if (job.attempt >= 8 || best == null) {
+	// a square bend is done once the beam leaving the cube runs on the snapped heading
+	if (job.snapYaw != null && out != null && fabs(SoloYawWrap(SoloVecAng(SoloFlat(out.delta))[1] - job.snapYaw)) < SOLO_LASER_SNAP_TOL
+		&& (!job.steep || fabs(out.start.z - job.target.z) <= 3.0)) {
+		::SoloLaserBends++
+		SoloLaserFinish("봇: 레이저를 그쪽으로 굴절")
+		return
+	}
+	if (job.attempt >= (job.snapYaw != null ? 12 : 8) || best == null) {
 		SoloLaserFinish(reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음")
 		return
 	}
@@ -1272,9 +1309,7 @@ Solo.tickFns.append(SoloLaserTick)
 	}
 	if (aim.Length() < 8.0 || fwd.Length() < 0.1) { SoloLaserFinish("봇: 레이저 방향을 잡을 수 없음"); return }
 	local eye = SoloEyeAngles("bot")
-	local yawError = SoloVecAng(aim)[1] - SoloVecAng(fwd)[1]
-	if (yawError > 180) yawError -= 360
-	if (yawError < -180) yawError += 360
+	local yawError = SoloYawWrap((job.snapYaw != null ? job.snapYaw : SoloVecAng(aim)[1]) - SoloVecAng(fwd)[1])
 	// Close to the floor, intersect the bottom half of the cube instead of
 	// driving the grip into the floor to align the two centres.
 	local wantedZ = point.z + 12.0, nowZ = c.z
@@ -1290,7 +1325,7 @@ Solo.tickFns.append(SoloLaserTick)
 	SoloLog("laser aim: step " + job.attempt + " cube " + SoloVecStr(c) + " eye " + SoloVecStr(eye)
 		+ (out != null ? " bent " + SoloVecStr(out.start) + " dir " + SoloVecStr(SoloNorm(out.delta)) : "") + " -> " + angles)
 	local zTol = job.steep ? 3.0 : 6.0
-	if (fabs(yawError) >= 1.0 || (fabs(nowZ - wantedZ) > zTol && fabs(pitch - eye.x) > 1.0)) {
+	if (fabs(yawError) >= (job.snapYaw != null ? SOLO_LASER_SNAP_TOL : 1.0) || (fabs(nowZ - wantedZ) > zTol && fabs(pitch - eye.x) > 1.0)) {
 		SoloBotCmd(angles)
 		// the held cube trails the view: let it settle before measuring again (0.4 s read it mid-swing and the
 		// corrections overshot back and forth)
