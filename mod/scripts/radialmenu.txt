@@ -487,4 +487,93 @@
 			"icon"		"solo/cmd_portal2"
 		}
 	}
+	//--------------------------------------------------------------
+	// a portal with an excursion funnel on the ray before it (the plugin: PortalBranch): the portal's wedges and the funnel's ride
+	"Command,Portal.Orange.SoloFunnel"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"hud/commands/countdown"
+		}
+		"Center"
+		{
+			"command"	"look"
+			"icon"		"hud/commands/generic_look"
+		}
+		"South"
+		{
+			"command"	"move_here"
+			"icon"		"hud/commands/move_here"
+		}
+		"West"
+		{
+			"command"	"portal_enter"
+			"icon"		"hud/commands/portal_enter_wall"
+		}
+		"East"
+		{
+			"command"	"portal_exit"
+			"icon"		"hud/commands/portal_exit_wall"
+		}
+		"NorthWest"
+		{
+			"command"	"portal_place_wall"
+			"icon"		"solo/cmd_portal1"
+		}
+		"NorthEast"
+		{
+			"command"	"portal_place_floor"
+			"icon"		"solo/cmd_portal2"
+		}
+		"SouthWest"
+		{
+			"command"	"funnel_ride"
+			"icon"		"solo/cmd_funnel_ride"
+		}
+	}
+	//--------------------------------------------------------------
+	"Command,Portal.Blue.SoloFunnel"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"hud/commands/countdown"
+		}
+		"Center"
+		{
+			"command"	"look"
+			"icon"		"hud/commands/generic_look"
+		}
+		"South"
+		{
+			"command"	"move_here"
+			"icon"		"hud/commands/move_here"
+		}
+		"West"
+		{
+			"command"	"portal_enter"
+			"icon"		"hud/commands/portal_enter_wall"
+		}
+		"East"
+		{
+			"command"	"portal_exit"
+			"icon"		"hud/commands/portal_exit_wall"
+		}
+		"NorthWest"
+		{
+			"command"	"portal_place_wall"
+			"icon"		"solo/cmd_portal1"
+		}
+		"NorthEast"
+		{
+			"command"	"portal_place_floor"
+			"icon"		"solo/cmd_portal2"
+		}
+		"SouthWest"
+		{
+			"command"	"funnel_ride"
+			"icon"		"solo/cmd_funnel_ride"
+		}
+	}
 }
