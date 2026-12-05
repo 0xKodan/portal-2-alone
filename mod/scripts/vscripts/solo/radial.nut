@@ -280,6 +280,26 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	SoloLog("portal ping on " + p + ": aimed at " + SoloVecStr(hit) + " (" + format("%.0f", (hit - o).Length()) + " from its centre)")
 	return c
 }
+// Where the human's line of sight meets portal p's plane (the portal's centre when it looks along it or at its back,
+// or the point is off the portal)
+::SoloPortalAimPoint <- function(p) {
+	local n = p.GetForwardVector(), o = p.GetOrigin()
+	local eye = Solo.human.EyePosition(), dir = SoloEyeDir("human")
+	local den = SoloDot(dir, n)
+	if (den > -0.05) return o
+	local t = SoloDot(o - eye, n) / den
+	if (t <= 0) return o
+	local hit = eye + dir * t
+	return (hit - o).Length() > 64 ? o : hit
+}
+// A move ping on a portal (the entity, no point): a light bridge / catwalk the ping ray crossed on its way to the
+// portal is where a body stops - the ping ray passes it, a body does not (mp_coop_wall_5: standing on a bridge
+// right above a floor portal, the ping went through the bridge onto the portal and the bot walked into the portal).
+// The aim point on the portal goes to the same nearest-floor check as a point ping (SoloPingBodyFloor).
+::SoloSigIsPortalMove <- function(sig) {
+	if (sig.cmd != "move_here" || sig.ent < 0 || (fabs(sig.pos.x) < 65536 && fabs(sig.pos.z) < 65536)) return null
+	return SoloEntByIndex(sig.ent, "prop_portal")
+}
 // A ping on an open portal carries the portal (entity index) and no point: shoot onto that portal's own spot
 ::SoloSigOnPortal <- function(sig) {
 	if (sig.ent < 0 || (fabs(sig.pos.x) < 65536 && fabs(sig.pos.z) < 65536)) return sig
@@ -384,6 +404,24 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		if (sig.ent >= 0 && (fabs(sig.pos.x) > 65536 || fabs(sig.pos.z) > 65536)) {
 			local e = SoloEntAnyByIndex(sig.ent)
 			if (e == null) { SoloHud("가리킨 곳을 알 수 없음", 1.0); break }
+			// a light bridge / catwalk on the ray before the portal wins (SoloSigIsPortalMove; stacked: judged when stacked)
+			if (sig.cmd == "move_here" && e.GetClassname() == "prop_portal") {
+				if (!("bodyFloorChecked" in sig)) {
+					local aim = SoloPortalAimPoint(e)
+					SoloPingBodyFloor(aim, function(f) : (sig) {
+						sig.bodyFloorChecked <- true
+						sig.bodyFloor <- f
+						SoloRadialDo(sig)
+					})
+					break
+				}
+				if ("bodyFloor" in sig && sig.bodyFloor != null) {
+					SoloLog("move ping on " + e + ": a floor on the ray before it at " + SoloVecStr(sig.bodyFloor) + " - go there")
+					local d = SoloNorm(sig.bodyFloor - Solo.human.EyePosition())
+					SoloBotCommandMovePing({ pos = sig.bodyFloor, normal = Vector(0, 0, 1), dir = d, isFloor = true, isWall = false }, sig.bodyFloor)
+					break
+				}
+			}
 			// a portal an excursion funnel comes out of: "go there" = into that funnel (not "stand on top of the portal")
 			if (sig.cmd == "move_here" && e.GetClassname() == "prop_portal") {
 				local fch = null
