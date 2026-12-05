@@ -1178,6 +1178,37 @@ Solo.tickFns.append(SoloLaserTick)
 	return [image, best]
 }
 
+// Square bend into portal p: what the beam out of its partner q should land on. Another open portal that q faces
+// (mp_coop_fan: the bot's wall portal sends the beam out across the room, through the glass, into the human's
+// portal in the office on the far side - the ping on p means "on through there"). Returned as its centre's image
+// behind p (the point the bend aims at: a square line to it enters p at the offset that comes out of q on that
+// portal's centre), or null when there is none or the line would miss p's rim. No world trace: the far side is often
+// behind glass, which the laser crosses.
+::SoloLaserPortalFar <- function(p) {
+	if (!(p in SoloPortal.info) || !SoloPortal.info[p].open) return null
+	local k = SoloPortal.info[p], q = SoloPortalOfGroup(k.group, 1 - k.idx)
+	if (q == null || !q.IsValid() || !(q in SoloPortal.info) || !SoloPortal.info[q].open) return null
+	local qo = q.GetOrigin(), qf = q.GetForwardVector(), best = null, bestCos = 0.95
+	foreach (e, ek in SoloPortal.info) {
+		if (e == null || e == p || e == q || !e.IsValid() || !ek.open) continue
+		local c = e.GetOrigin(), v = c - qo, d = v.Length()
+		if (d < 64.0 || d > 4096.0) continue
+		local cs = SoloDot(v, qf) / d
+		if (cs <= bestCos || SoloDot(e.GetForwardVector(), v * -1.0) / d < 0.7) continue   // (q faces it, it faces q)
+		best = e
+		bestCos = cs
+	}
+	if (best == null) return null
+	local image = p.GetOrigin() + SoloLaserThrough(q, p, best.GetOrigin() - qo)
+	local r = image - p.GetOrigin()
+	if (fabs(SoloDot(r, p.GetLeftVector())) > 28.0) {
+		SoloLog("laser aim: " + best + " beyond " + q + " is out of line with " + p + "'s rim - aim at the portal's centre")
+		return null
+	}
+	SoloLog("laser aim: " + p + " -> " + q + " faces " + best + " at " + SoloVecStr(best.GetOrigin()) + " - aim at its image " + SoloVecStr(image))
+	return image
+}
+
 // An open portal a look ping lands on or near (on the wall around it, mp_coop_fan: the ping hit the wall 8u behind
 // the portal's plane, 20u beside its centre, and the square bend sent the beam 62u past its edge): the human means
 // "through the portal". Within SOLO_LASER_PORTAL_NEAR of its rim (64 x 112) and close to its plane; nearest wins.
