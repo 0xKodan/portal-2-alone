@@ -1189,6 +1189,9 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
                     pos ? pos[0] : 0.0f, pos ? pos[1] : 0.0f, pos ? pos[2] : 0.0f, t);
         Log(line);
     }
+    // the funnel menu's move (funnel_walk: past the funnel onto the floor behind it) is not one of the game's commands
+    // either: it is drawn as the game's own move ping (its icon, click and floor mark)
+    if (command && strcmp(command, "funnel_walk") == 0) command = "move_here";
     const char* icon = nullptr;
     for (const auto& own : kOwnPingIcons)
         if (command && strcmp(command, own.command) == 0) icon = own.icon;
