@@ -432,7 +432,10 @@
 			if (delay > latest) delay = latest
 		}
 		local found = false
-		foreach (wait in (fromBridge && delay > 0 ? [delay, delay * 0.5, 0.0] : [delay])) {
+		// Off the floor: a straight arc from the take-off first (a running jump onto the gel - the jump itself bounces,
+		// keeping the run's speed: SoloBotGelRunTick), the wait at the shelf's face only when that arc hits it
+		local waits = fromBridge ? (delay > 0 ? [delay, delay * 0.5, 0.0] : [delay]) : (delay > 0 ? [0.0, delay] : [0.0])
+		foreach (wait in waits) {
 			if (flight <= wait || distance > SOLO_WALK_SPEED * (flight - wait)) continue
 			if (!SoloGelArcClear(s, p, f, flight, wait, SOLO_GEL_SPEED)) continue
 			SoloPathPush(s, cur, f, distance + 90.0, "gel", null, { takeoff = p, delay = wait, fromBridge = fromBridge })
@@ -443,21 +446,86 @@
 	}
 }
 
+// A running jump onto the take-off gel (native, off the floor, the arc straight from the take-off: delay 0). Pressing jump
+// on repulsion gel bounces at once and keeps the run's speed, so the body leaves already moving toward the shelf at the
+// planned speed. A standing pop gets its sideways speed from the air control only (60 u/s along the key, then a curving
+// strafe): mp_coop_paint_redirect's 144u leap came down 46u short. Run-up spot: SOLO_GEL_RUNUP behind the take-off on the
+// same floor, else null (the standing pop).
+::SOLO_GEL_RUNUP <- 40.0
+::SoloGelRunUp <- function(wp) {
+	if (!SOLO_NATIVE_MOVE || wp.gel.fromBridge || wp.gel.delay > 0.0) return null
+	local takeoff = wp.gel.takeoff, flat = SoloFlat(wp.pos - takeoff), distance = flat.Length()
+	if (distance < 8.0) return null
+	local flight = SoloFallTime(SOLO_GEL_SPEED, takeoff.z - wp.pos.z)
+	if (flight <= 0) return null
+	local dir = flat * (1.0 / distance), speed = distance / flight
+	if (speed > SOLO_WALK_SPEED) speed = SOLO_WALK_SPEED
+	foreach (back in [SOLO_GEL_RUNUP, SOLO_GEL_RUNUP * 0.6]) {
+		local p = takeoff - dir * back
+		local f = SoloFindFloor(p.x, p.y, takeoff.z + 8, takeoff.z - 8)
+		if (f != null && !SoloInHazard(f) && SoloWalkable(f, takeoff))
+			return { from = f, dir = dir, speed = speed, vel = dir * speed, stage = 0 }
+	}
+	return null
+}
+
+::SoloBotGelRunTick <- function(t, m, g, wp, o, v) {
+	local bot = Solo.bot, r = g.run, takeoff = wp.gel.takeoff
+	if (r.stage == 0) {
+		local d = SoloFlat(r.from - o), gap = d.Length()
+		if (gap > 3.0 || !SoloOnGround(bot)) {
+			local want = SoloNorm(d) * (gap > 20 ? SOLO_WALK_SPEED : gap * 8.0)
+			SoloBotVel(Vector(want.x, want.y, v.z))
+			return
+		}
+		SoloBotVel(Vector(0, 0, v.z))
+		local check = SoloGelMovementProbe(m, t, [{ pos = takeoff }, { pos = takeoff - r.dir * 8.0 }])
+		if (check.paint == null && t - check.sent < 0.5) return
+		if (check.paint == null || (check.paint & 5) == 0) {
+			SoloLog("gel: no bounce paint at the take-off " + SoloVecStr(takeoff) +
+				(check.paint != null ? format(" (mask %d)", check.paint) : " (probe timed out)"))
+			SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
+			return
+		}
+		r.stage = 1
+		SoloLog(format("gel: run-up from %s at %.0f u/s, jump at %s", SoloVecStr(o), r.speed, SoloVecStr(takeoff)))
+		return
+	}
+	// running along the line through the take-off; jump there, a tick or two early for the command's delay
+	local off = SoloFlat(takeoff - o), along = SoloDot(off, r.dir), lane = off - r.dir * along
+	if (!SoloOnGround(bot) || along < -24.0) {
+		SoloLog("gel: run-up lost the take-off at " + SoloVecStr(o) + " vel " + SoloVecStr(v))
+		SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
+		return
+	}
+	local vel = r.vel + lane * 4.0
+	if (along <= SoloFlat(v).Length() * 0.034 + 1.0) {
+		SoloBotDriveJump(vel)
+		g.hopT <- t
+		m.wpT0 = t   // the flight gets its own time (the run-up and paint check used up part of it)
+		SoloLog(format("gel: running jump at %s, %.0f u/s toward %s", SoloVecStr(o), SoloFlat(v).Length(), SoloVecStr(wp.pos)))
+		return
+	}
+	SoloBotVel(Vector(vel.x, vel.y, v.z))
+}
+
 ::SoloBotGelTick <- function(t, m, wp, o, v) {
 	local bot = Solo.bot, takeoff = wp.gel.takeoff
 	if (t - m.wpT0 > 5.0) { SoloBotMoveDone(false, "봇: 파란 젤 점프 실패"); return }
-	if (!("gelMove" in m) || m.gelMove.k != m.k) m.gelMove <- { k = m.k, launched = null }
+	if (!("gelMove" in m) || m.gelMove.k != m.k) m.gelMove <- { k = m.k, launched = null, run = SoloGelRunUp(wp) }
 	local g = m.gelMove
-	// native: the jump itself is an ordinary one; the gel throws the body up when it comes back down on it - that bounce
-	// is the launch (tests/paint_bounce)
+	// native: a jump pressed on repulsion gel is itself the bounce - the engine throws the body up at once (~490 u/s),
+	// keeping the horizontal speed it had; it does not first jump normally and bounce on the way back down
 	if (g.launched == null && "hopT" in g) {
 		if (v.z > 300.0) {
 			g.launched = t; g.bounceT <- t
-			SoloLog(format("gel: bounced off the gel at %s vz %.0f", SoloVecStr(o), v.z))
+			SoloLog(format("gel: bounced off the gel at %s vz %.0f, %.0f u/s across", SoloVecStr(o), v.z, SoloFlat(v).Length()))
 		} else if (t - g.hopT > 1.5) SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
+		else if (g.run != null) SoloBotVel(Vector(g.run.vel.x, g.run.vel.y, v.z))
 		else SoloBotVel(Vector(0, 0, v.z))
 		return
 	}
+	if (g.launched == null && g.run != null) { SoloBotGelRunTick(t, m, g, wp, o, v); return }
 	if (g.launched == null) {
 		local d = SoloFlat(takeoff - o), distance = d.Length()
 		local fromBridge = wp.gel.fromBridge
@@ -499,6 +567,19 @@
 			m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
 			return
 		}
+	}
+	// Came down on the shelf but short of the landing point (mp_coop_paint_redirect: 46u short, then it stood there
+	// until the time limit): walk the rest when the floor joins up, else give up at once
+	if (t - g.launched > 0.3 && SoloOnGround(bot) && fabs(v.z) < 2.0 && fabs(o.z - wp.pos.z) <= 8) {
+		if (!("walkOn" in g)) {
+			g.walkOn <- SoloWalkable(o, wp.pos)
+			SoloLog(format("gel: came down %.0fu short of %s at %s - %s", distance, SoloVecStr(wp.pos), SoloVecStr(o),
+				g.walkOn ? "walking the rest" : "no walk from here"))
+		}
+		if (!g.walkOn) { SoloBotMoveDone(false, "봇: 파란 젤 점프 착지 지점에 못 감"); return }
+		local want = SoloNorm(d) * (distance * 8.0 < SOLO_WALK_SPEED ? distance * 8.0 : SOLO_WALK_SPEED)
+		SoloBotVel(Vector(want.x, want.y, v.z))
+		return
 	}
 	if (SOLO_NATIVE_MOVE) {
 		// native: the air control builds the sideways speed up over a few tenths of a second (not at once), so wait only
