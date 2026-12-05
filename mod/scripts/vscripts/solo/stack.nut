@@ -52,7 +52,19 @@
 	}
 	::SoloRadialWaitSecs = 0
 	// a move ping through a grating: resolved now, from where the human looks (at run time the eye is elsewhere)
-	if (sig.cmd == "funnel_ride") {
+	local pm = SoloSigIsPortalMove(sig)
+	if (pm != null) {
+		// a move ping on a portal: a light bridge / catwalk on the ray before it wins - judged now, from where the human
+		// looks (at run time the eye is elsewhere); none -> the portal itself, not judged again then
+		copy.bodyFloorChecked <- true
+		SoloPingBodyFloor(SoloPortalAimPoint(pm), function(f) : (copy) {
+			if (f == null) return
+			copy.pos = f; copy.normal = Vector(0, 0, 1); copy.ent = -1
+			copy.funnelEnt <- null   // a plain point now: no checks again at run time
+			if ("raw" in copy) copy.raw = SoloPingRawAt(copy.raw, f, copy.normal)
+			SoloLog("stack: move ping on a portal put on the floor on the ray before it at " + SoloVecStr(f))
+		})
+	} else if (sig.cmd == "funnel_ride") {
 		local fch = SoloDirectFunnelPing(sig.pos)
 		copy.funnelEnt <- fch != null ? ::SoloPingFunnelSeg.ent : null
 	} else if ((sig.cmd == "move_here" || sig.cmd == "funnel_walk") && fabs(sig.pos.x) < 65536) {
