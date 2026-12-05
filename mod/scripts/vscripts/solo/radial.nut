@@ -491,6 +491,9 @@ Solo.tickFns.append(SoloPanelWaitTick)
 			if (behind == null && e != null && e.GetClassname() == "prop_portal") {
 				portalAim = e
 				target = e.GetOrigin() + e.GetForwardVector() * 1.0
+				// the portal its partner faces on the far side (the beam goes on into it): line up on that one
+				local far = SoloLaserPortalFar(e)
+				if (far != null) target = far
 				goal = target
 				look.pos = target
 			}
