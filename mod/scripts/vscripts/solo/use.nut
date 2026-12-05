@@ -1338,16 +1338,17 @@ Solo.tickFns.append(SoloLaserTick)
 	return out
 }
 
-// A bent beam really stopped at a block (a wall the probe found, which a trace may not see: mp_coop_fan, the trace
-// ran clear where the beam stopped): taken as a wall across the beam's heading, 256u to each side and 64u up and
-// down. True when the line from -> to runs into one.
+// A bent beam really stopped at a block (an obstacle the probe found, which a trace may not see: mp_coop_fan, the trace
+// ran clear where the beam stopped at a low wall). Only the spot itself, 40u to each side and 64u up and down: the way
+// on is often right beside it (mp_coop_fan: a few steps along the beam the bent beam passes the low wall's end to the
+// receiver; a wide block threw those spots out too). True when the line from -> to runs into one.
 ::SoloLaserCrossesBlock <- function(job, from, to) {
 	if (!("blocks" in job)) return false
 	foreach (b in job.blocks) {
 		local s0 = SoloDot(SoloFlat(from - b.pt), b.dir), s1 = SoloDot(SoloFlat(to - b.pt), b.dir)
 		if (s0 >= -4.0 || s1 < -8.0) continue
 		local x = from + (to - from) * (-s0 / (s1 - s0)), v = x - b.pt
-		if (fabs(b.dir.x * v.y - b.dir.y * v.x) <= 256.0 && fabs(v.z) <= 64.0) return true
+		if (fabs(b.dir.x * v.y - b.dir.y * v.x) <= 40.0 && fabs(v.z) <= 64.0) return true
 	}
 	return false
 }
@@ -1405,7 +1406,7 @@ Solo.tickFns.append(SoloLaserTick)
 
 // The beam near the cube cannot be reached from where the bot stands (no floor to slide to, too far to slide):
 // start over from a reach spot instead, once per ping. True when the walk started.
-::SOLO_LASER_REACH_TRIES <- 3
+::SOLO_LASER_REACH_TRIES <- 6
 ::SoloLaserTryReach <- function(job, here) {
 	if (job.reached >= SOLO_LASER_REACH_TRIES) return false
 	local all = SoloLaserReachSpots(job), spots = []
