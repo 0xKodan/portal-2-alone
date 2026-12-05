@@ -248,7 +248,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if (open || !door.IsValid() || door.GetName() in SoloProximityDoors) continue
 		if (door.GetClassname() == "prop_dynamic") continue   // test_chamber_door.mdl: its own box below
 		boxes.append({ o = door.GetOrigin(), f = door.GetForwardVector(), l = door.GetLeftVector(), u = door.GetUpVector(),
-			mins = door.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 0), maxs = door.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 0) })
+			mins = door.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 0), maxs = door.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 0),
+			door = door })   // (door: left out by a doors-open search, SoloPathDoorsOpenNext)
 	}
 	// a light bridge standing on edge is a wall (mp_coop_turret_walls: the path went straight through one and the bot
 	// stuck against it). Its box is world-aligned around its origin (entfloor.nut).
@@ -277,7 +278,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		// shut: the whole doorway (panels 3u thick in the door plane)
 		if (e in SoloDoors ? !SoloDoors[e] : !SoloPropDoorOpen(e))
 			boxes.append({ o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector(),
-				mins = Vector(-3.0 - SOLO_HALF, -48.0, 0), maxs = Vector(3.0 + SOLO_HALF, 48.0, 138.0) })
+				mins = Vector(-3.0 - SOLO_HALF, -48.0, 0), maxs = Vector(3.0 + SOLO_HALF, 48.0, 138.0), door = e })
 	}
 	// prop_testchamber_door (portal_door_combined.mdl) frames its doorway the same way, invisible to TraceLine. Its .phy
 	// frame is an arch: posts at 51.6..64u either side of the middle up to 65u, then narrowing to 43.9u at 62..83u (a
@@ -335,7 +336,9 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	if (!("obstGrid" in SoloPath)) return false
 	local key = floor(p.x / SOLO_EF_CELL).tointeger() + " " + floor(p.y / SOLO_EF_CELL).tointeger()
 	if (!(key in SoloPath.obstGrid)) return false
+	local doorsOpen = SoloPath.search != null && "doorsOpen" in SoloPath.search
 	foreach (b in SoloPath.obstGrid[key]) {
+		if (doorsOpen && "door" in b) continue
 		if (p.x < b.lo.x || p.x > b.hi.x || p.y < b.lo.y || p.y > b.hi.y || p.z < b.lo.z || p.z > b.hi.z) continue
 		local d = p - b.o
 		local x = SoloDot(d, b.f), y = SoloDot(d, b.l), z = SoloDot(d, b.u)
@@ -695,7 +698,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 // Collect entity indices that the native MASK_PLAYERSOLID trace must ignore:
 // players, open/proximity doors (their arch frames remain in obstacles), non-door/phantom skips, cubes, portals.
 // Filtered to the search region (except players) so large maps like the hub don't bloat the command stream.
-::SoloPathNativeQueueSkips <- function(q, bx0, bx1, by0, by1) {
+::SoloPathNativeQueueSkips <- function(q, bx0, bx1, by0, by1, doorsOpen) {
 	local seen = {}, list = []
 	local inBox = function(e) : (bx0, bx1, by0, by1) {
 		local o = e.GetOrigin()
@@ -712,7 +715,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	if (Solo.ready) { add(Solo.human, true); add(Solo.bot, true) }
 	foreach (door, open in SoloDoors) {
 		if (!door.IsValid()) continue
-		if (!open && !(door.GetName() in SoloProximityDoors)) continue
+		if (!open && !doorsOpen && !(door.GetName() in SoloProximityDoors)) continue
 		if (!inBox(door)) continue
 		add(door, true)
 		if (door.GetClassname() == "prop_dynamic" && door.GetModelName() == "models/props_underground/test_chamber_door.mdl") {
@@ -790,7 +793,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	}
 	local bx0 = box[0] - 800.0, bx1 = box[1] + 800.0, by0 = box[2] - 800.0, by1 = box[3] + 800.0
 
-	SoloPathNativeQueueSkips(q, bx0, bx1, by0, by1)
+	local doorsOpen = "doorsOpen" in s
+	SoloPathNativeQueueSkips(q, bx0, bx1, by0, by1, doorsOpen)
 	foreach (h in SoloPath.hazards) {
 		if (h.maxs.x < bx0 || h.mins.x > bx1 || h.maxs.y < by0 || h.mins.y > by1) continue
 		q.append(format("cmd1 solo_path_box 0 %.0f %.0f %.0f %.0f %.0f %.0f",
@@ -814,6 +818,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	}
 	foreach (b in SoloPath.obstacles) {
 		if (b.hi.x < bx0 || b.lo.x > bx1 || b.hi.y < by0 || b.lo.y > by1) continue
+		if (doorsOpen && "door" in b) continue
 		// World-aligned obstacle: compact 6-number AABB (saves ~70% netchan bytes)
 		if (fabs(b.f.x - 1.0) < 0.001 && fabs(b.l.y - 1.0) < 0.001 && fabs(b.u.z - 1.0) < 0.001) {
 			q.append(format("cmd1 solo_path_box 2 %.0f %.0f %.0f %.0f %.0f %.0f",
@@ -942,6 +947,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	s.done(nv.reached ? path : null, path)
 }
 
+::SoloPathDoorsOpenNext <- false
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
 ::SoloPathStart <- function(from, goal, done, goalWaypoint = null) {
 	SoloPathCancel()
@@ -954,6 +960,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		cur = null, budget = SoloPath.budget, okTicks = 0, funnels = SoloFunnelEdges(),
 		guide = goalWaypoint == null && ::SoloMapPathGuide != null ? ::SoloMapPathGuide(from, goal) : null
 	}
+	// a search that takes every closed door as open (bot.nut SoloBotPartialDoor: is a closed door what stops the way?)
+	if (::SoloPathDoorsOpenNext) { SoloPath.search.doorsOpen <- true; ::SoloPathDoorsOpenNext = false }
 	SoloPathPortalCosts(SoloPath.search.portals, goal)
 	SoloPath.search.holes <- SoloFloorPortalHoles()
 	SoloPath.search.fsegs <- SoloFunnelSegs()
