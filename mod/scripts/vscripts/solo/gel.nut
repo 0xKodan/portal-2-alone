@@ -2,6 +2,11 @@
 ::SOLO_GEL_BATCH <- 12
 ::SOLO_GEL_SPEED <- 485.0 // bounce_paint_min_speed defaults to 500; leave a margin for the hull and tick timing
 ::SoloGelBatchId <- 0
+// Fastest sideways speed a descent leg may need. The flights are long (1.7s off the ledge, ~2.9s per rebound) and the
+// rebound keeps the speed it hit the gel with, so the air steering (strafing past the 60u/s key cap, drive.nut
+// SoloAirWish) builds well past the 170 a fling launch is held to. (Was SOLO_FLING_MAX_HSPEED * 0.85 = 144 after the
+// native port: every leg of mp_coop_paint_redirect's descent was "too fast" and the bot never found the way down.)
+::SOLO_GEL_DESCENT_HSPEED <- 272.0
 ::SoloMapGelDescent <- null
 ::SoloMapWallJump <- null
 ::SoloMapLongjumps <- null   // map fix: long jump runway lanes searched first (longjump.nut)
@@ -202,7 +207,7 @@
 	if (flight <= 0) return null
 	local speed = SoloFlat(to - from).Length() / flight
 	local why = null
-	if (speed > SOLO_FLING_MAX_HSPEED * 0.85) why = "too fast " + speed.tointeger()
+	if (speed > SOLO_GEL_DESCENT_HSPEED) why = "too fast " + speed.tointeger()
 	else if (!SoloGelArcClear(s, from, to, flight, 0.0, vz, board)) why = ::SoloGelArcWhy
 	if (why != null) {
 		// remember one reason per leg kind for the failure log (SoloGelPlanDescent)
