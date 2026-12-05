@@ -169,6 +169,8 @@
 	return f != null && fabs(f.z - o.z) <= 4
 }
 
+::SoloGelArcWhy <- ""   // why the last SoloGelArcClear said no (descent diagnostics)
+
 // Validate the feet/head and both sides along the planned arc, including any vertical rise before steering.
 ::SoloGelArcClear <- function(s, from, to, flight, delay, vz, board = null) {
 	local delta = SoloFlat(to - from), dir = SoloNorm(delta)
@@ -178,12 +180,14 @@
 		local t = flight * (i / 12.0)
 		local fraction = t <= delay ? 0.0 : (t - delay) / (flight - delay)
 		local p = from + delta * fraction + Vector(0, 0, vz * t - SOLO_GRAVITY * t * t * 0.5)
-		if (SoloInHazard(p) || SoloPathCrossesFunnel(s, prev, p, i >= 11 ? board : null)) return false
+		if (SoloInHazard(p)) { ::SoloGelArcWhy = "hazard@" + i; return false }
+		if (SoloPathCrossesFunnel(s, prev, p, i >= 11 ? board : null)) { ::SoloGelArcWhy = "beam@" + i; return false }
 		foreach (z in [4.0, 68.0]) {
 			local a = prev + Vector(0, 0, z), b = p + Vector(0, 0, z)
-			if (SoloSegmentBlocked(a, b) || SoloSegmentInEntSolid(a, b, 0.0)) return false
+			if (SoloSegmentBlocked(a, b)) { ::SoloGelArcWhy = "blocked@" + i; return false }
+			if (SoloSegmentInEntSolid(a, b, 0.0)) { ::SoloGelArcWhy = "entsolid@" + i; return false }
 			foreach (off in [Vector(0, 0, 0), side, side * -1]) {
-				if (SoloTrace(a + off, b + off, SoloIgnore()).hit) return false
+				if (SoloTrace(a + off, b + off, SoloIgnore()).hit) { ::SoloGelArcWhy = "wall@" + i + " " + SoloVecStr(b + off); return false }
 			}
 		}
 		prev = p
@@ -197,7 +201,17 @@
 	local flight = SoloFallTime(vz, from.z - to.z)
 	if (flight <= 0) return null
 	local speed = SoloFlat(to - from).Length() / flight
-	if (speed > SOLO_FLING_MAX_HSPEED * 0.85 || !SoloGelArcClear(s, from, to, flight, 0.0, vz, board)) return null
+	local why = null
+	if (speed > SOLO_FLING_MAX_HSPEED * 0.85) why = "too fast " + speed.tointeger()
+	else if (!SoloGelArcClear(s, from, to, flight, 0.0, vz, board)) why = ::SoloGelArcWhy
+	if (why != null) {
+		// remember one reason per leg kind for the failure log (SoloGelPlanDescent)
+		if ("descentWhy" in s) {
+			local k = (board != null ? "board " : "leg ") + SoloKey(to)
+			if (!(k in s.descentWhy)) s.descentWhy[k] <- SoloVecStr(from) + " -> " + SoloVecStr(to) + ": " + why
+		}
+		return null
+	}
 	return { from = from, to = to, vz = vz, flight = flight }
 }
 
@@ -234,21 +248,38 @@
 }
 
 ::SoloGelDescentExits <- function(s, route, boards, from, legs, vz) {
+	// (the same last bounce comes up once per earlier landing: a failed one is not worked out again)
+	local memo = SoloKey(from) + "/" + (vz / 25.0).tointeger()
+	if (!("descentDead" in s)) s.descentDead <- {}
+	if (memo in s.descentDead) return []
 	local exits = []
 	foreach (board in boards) {
 		local sg = board.seg
 		local along = SoloDot(from - sg.s, sg.f)
 		local entries = [along, along - 48.0, along + 48.0]
-		if ("boardNear" in route) entries.insert(0, SoloDot(route.boardNear - sg.s, sg.f))
+		if ("boardNear" in route) {
+			// The beam lands wherever the human's wall portal is: also try along it on both sides of the usual point
+			// (mp_coop_paint_redirect: a portal 41u off the tested spot left every planned board point unreachable).
+			local near = SoloDot(route.boardNear - sg.s, sg.f)
+			entries = [near]
+			for (local k = 48.0; k <= 144.0; k += 48.0) { entries.append(near - k); entries.append(near + k) }
+			entries.extend([along, along - 48.0, along + 48.0])
+		}
+		local level = fabs(sg.f.z) < 0.1
 		foreach (a in entries) {
 			if (a < 24 || a > sg.len - 24) continue
 			local count = exits.len()
 			local axis = sg.s + sg.f * a
 			local side = SoloNorm(Vector(-sg.f.y, sg.f.x, 0))
 			if (SoloDot(from - axis, side) < 0) side *= -1
-			// Board a horizontal beam below its axis to keep the descending arc clear of overhead lips.
-			local p = axis + side * 32 - Vector(0, 0, fabs(sg.f.z) < 0.1 ? 60 : 36)
-			local last = SoloGelDescentLeg(s, from, p, vz, sg.ent)
+			// Board a horizontal beam below its axis to keep the descending arc clear of overhead lips; failing that, a
+			// little nearer to (or straight under) the axis.
+			local last = null
+			foreach (o in (level ? [[32, 60], [0, 60], [32, 36], [0, 36]] : [[32, 36]])) {
+				local p = axis + side * o[0] - Vector(0, 0, o[1])
+				last = SoloGelDescentLeg(s, from, p, vz, sg.ent)
+				if (last != null) break
+			}
 			if (last == null) continue
 			local flight = clone legs
 			flight.append(last)
@@ -263,6 +294,7 @@
 			if (exits.len() > count) break
 		}
 	}
+	if (exits.len() == 0) s.descentDead[memo] <- true
 	return exits
 }
 
@@ -272,8 +304,18 @@
 	local legs = []
 	local boards = SoloGelDescentBoards(s, route)
 	if (boards.len() == 0) { SoloLog("gel: descent beam does not reach a usable exit"); return }
+	s.descentWhy <- {}
 	local exits = SoloGelDescentRoute(s, route, landings, boards, lip, legs, SOLO_JUMP_SPEED)
-	if (exits.len() == 0) { SoloLog("gel: descent has no reachable funnel exit from sampled paint"); return }
+	if (exits.len() == 0) {
+		local counts = ""
+		foreach (l in landings) counts += " " + l.len()
+		SoloLog("gel: descent has no reachable funnel exit from sampled paint (painted landings" + counts + ", " + boards.len() + " beam boards)")
+		local n = 0
+		foreach (k, why in s.descentWhy) if (n++ < 12) SoloLog("gel:   failed " + why)
+		delete s.descentWhy
+		return
+	}
+	delete s.descentWhy
 	local cost = null
 	foreach (x in exits) {
 		local c = x.cost + (s.goal - x.pos).Length()
