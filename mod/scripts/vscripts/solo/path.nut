@@ -718,12 +718,17 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if (!open && !doorsOpen && !(door.GetName() in SoloProximityDoors)) continue
 		if (!inBox(door)) continue
 		add(door, true)
-		if (door.GetClassname() == "prop_dynamic" && door.GetModelName() == "models/props_underground/test_chamber_door.mdl") {
+		// its panels collide through phys_bone_followers of the same model, not the door entity: skipping only the door
+		// left a shut prop_testchamber_door's panels in the doors-open search (bot.nut SoloBotPartialDoor) and it found
+		// no way either (mp_coop_fling_crushers transition_exit_doorway_2: panels 65u either side of the middle, 45u up).
+		// The frame's root follower at the floor stays: its arch is solid either way.
+		local mdl = door.GetModelName()
+		if (mdl != null && mdl != "" && mdl.slice(0, 1) != "*") {
 			local o = door.GetOrigin(), e = null
-			while ((e = Entities.FindByModel(e, "models/props_underground/test_chamber_door.mdl")) != null) {
+			while ((e = Entities.FindByModel(e, mdl)) != null) {
 				if (e.GetClassname() != "phys_bone_follower") continue
 				local d = e.GetOrigin() - o
-				if (d.z >= 40 && SoloFlat(d).Length() <= 64) add(e, true)
+				if (d.z >= 40 && SoloFlat(d).Length() <= 96) add(e, true)
 			}
 		}
 	}
