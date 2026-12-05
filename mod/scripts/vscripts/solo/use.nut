@@ -1570,7 +1570,7 @@ Solo.tickFns.append(SoloSwapHandTick)
 		return
 	}
 	local arm = function() : (b, door) {
-		SoloUse.wait = { dest = b.dest, hit = b.hit, until = Time() + 25.0, nextTry = Time(), door = door, tries = 0 }
+		SoloUse.wait = { dest = b.dest, hit = b.hit, nextTry = Time(), door = door, tries = 0 }
 		SoloHud("봇: 문 앞에서 대기 - 열리면 통과", 1.5)
 	}
 	if (b.front != null && (Solo.bot.GetOrigin() - b.front).Length() > 48) {
@@ -1584,7 +1584,7 @@ Solo.tickFns.append(SoloSwapHandTick)
 ::SoloUseTickWait <- function(t) {
 	local w = SoloUse.wait
 	if (SoloBot.move != null || SoloPath.search != null || t < w.nextTry) return
-	if (t > w.until) { SoloUse.wait = null; SoloHud("문이 안 열림 - 대기 취소", 1.5); return }
+	// (no time limit: waits until the door lets it through or the user gives another order)
 	if ((Solo.bot.GetOrigin() - w.dest).Length() < 40) { SoloUse.wait = null; SoloHud("봇: 문 통과", 1.0); return }
 	w.nextTry = t + 0.25
 	if (w.door != null && w.door.IsValid() && (w.door in SoloDoors) && !SoloDoorPassable(w.door)) return   // still shut or still opening
