@@ -287,10 +287,12 @@
 		if (F == null || SoloInHazard(F)) continue
 		if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 64) continue
 		if (SoloFlat(F - hp).Length() < 36 && fabs(F.z - hp.z) < 64) continue   // (the human stands there)
+		if (SoloCubeBlocks(F)) continue   // (a cube lies there: the bot climbed it and twitched on top, mp_coop_fan)
 		out.append({ pos = F, cost = (F - from).Length() + fabs(F.z - from.z) })
 	}
 	foreach (L in SoloFireLedgeSpots(aimAt, from)) {
 		if (awayFrom != null && SoloFlat(L.pos - awayFrom).Length() < 64) continue
+		if (SoloCubeBlocks(L.pos)) continue
 		out.append(L)
 	}
 	out.sort(function(x, y) { return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0) })   // (no <=> in this Squirrel)
@@ -495,6 +497,7 @@
 		if (F == null || SoloInHazard(F)) continue
 		if (SoloFlat(F - Solo.human.GetOrigin()).Length() < 40) continue   // (the human stands there)
 		if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 12) continue
+		if (SoloCubeBlocks(F)) continue
 		local dup = false
 		foreach (o in out) if (SoloFlat(o.pos - F).Length() < 16) { dup = true; break }
 		if (dup) continue
@@ -866,6 +869,68 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		out += " | " + c + " " + e.GetName() + " " + SoloVecStr(e.GetOrigin())
 	}
 	return out
+}
+
+// Loose cubes on the floor near `pos` (not carried by anyone): the native path search skips them (solo_path_skip -
+// they move), so a walk could run straight into one. Its centre must be within the body's height around `pos`.
+::SOLO_CUBE_RADIUS <- 22.0   // half a cube's width, a little more (it may lie turned)
+::SoloLooseCubes <- function(pos, r) {
+	local out = [], held = ("SoloPickEvents" in getroottable()) ? SoloPickEvents.holder : {}
+	foreach (cls in SOLO_CUBE_CLASSES) {
+		local c = null
+		while ((c = Entities.FindByClassnameWithin(c, cls, pos, r + 40)) != null) {
+			if (c == SoloUse.held || ((c in held) && held[c] != null)) continue
+			local cp = c.GetCenter()
+			if (cp.z < pos.z - 8 || cp.z > pos.z + 72 || SoloFlat(cp - pos).Length() > r) continue
+			out.append(c)
+		}
+	}
+	return out
+}
+// a body standing at `pos` would overlap a loose cube
+::SoloCubeBlocks <- function(pos) {
+	foreach (c in SoloLooseCubes(pos, SOLO_HALF + SOLO_CUBE_RADIUS)) return true
+	return false
+}
+// a loose cube right in front of the body (walking toward `to`)
+::SoloCubeAhead <- function(o, to) {
+	local f = SoloNorm(SoloFlat(to - o))
+	foreach (c in SoloLooseCubes(o, 64.0)) {
+		local p = SoloFlat(c.GetCenter() - o), a = SoloDot(p, f)
+		if (a > 0 && a < SOLO_HALF + SOLO_CUBE_RADIUS + 12 && fabs(p.x * f.y - p.y * f.x) < SOLO_HALF + SOLO_CUBE_RADIUS) return c
+	}
+	return null
+}
+// the loose cube the bot stands on, or null
+::SoloCubeUnder <- function(o) {
+	foreach (c in SoloLooseCubes(o - Vector(0, 0, 40), SOLO_HALF + SOLO_CUBE_RADIUS + 4)) {
+		local dz = o.z - c.GetCenter().z
+		if (dz > 6 && dz < 36) return c
+	}
+	return null
+}
+// Steer the walking direction around loose cubes on the line to the waypoint `to`: pass a cube in front with the
+// body clear of it, on the side the line already leans to. Never wider than the waypoint itself is from the cube
+// (a waypoint right beside one is still walked up to).
+::SoloCubeAvoid <- function(o, want, to) {
+	local spd = want.Length()
+	if (spd < 1.0) return want
+	local f = want * (1.0 / spd), s = Vector(-f.y, f.x, 0)
+	local reach = SoloFlat(to - o).Length() + 8
+	local best = null, bestA = 9999.0
+	foreach (c in SoloLooseCubes(o, 140.0)) {
+		local cp = c.GetCenter(), p = SoloFlat(cp - o), a = SoloDot(p, f), l = SoloDot(p, s)
+		if (a < -4 || a > reach) continue
+		local C = SOLO_HALF + SOLO_CUBE_RADIUS + 8
+		local g = SoloFlat(to - cp).Length()
+		if (g < C) C = g
+		if (fabs(l) >= C || a >= bestA) continue
+		best = { a = a, l = l, C = C }; bestA = a
+	}
+	if (best == null) return want
+	local sg = best.l >= 0 ? -1.0 : 1.0   // pass on the other side of it
+	local aim = f * (best.a > 8 ? best.a : 8.0) + s * (best.l + sg * best.C)
+	return SoloNorm(aim) * spd
 }
 
 // Local wall avoidance: side and forward-diagonal rays at knee height; a wall or corner closer than the body
@@ -1530,6 +1595,15 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// thrown up by something else (a fling trigger) this very tick: still "on the ground" by the trace, but the
 	// walking velocity must not replace the throw's sideways speed
 	if (SoloOnGround(bot) && !(v.z > 150 && !m.jumped)) {
+		// up on a loose cube (climbed by a stuck-jump) with the waypoint down beside it: walk off its far side
+		// instead of pushing toward a point under our own feet (it twitched and jumped on the spot)
+		local under = SoloCubeUnder(o)
+		if (under != null && wp.pos.z < o.z - 12) {
+			local away = SoloNorm(SoloFlat(o - under.GetCenter()))
+			local g = dist > 1 ? SoloNorm(d) : away
+			want = (away.Length() < 0.5 || SoloDot(g, away) > 0.3 ? g : away) * SOLO_WALK_SPEED
+		}
+		else want = SoloCubeAvoid(o, want, wp.pos)
 		if (dist > 24) want = SoloWallNudge(o, want)
 		SoloBotVel(Vector(want.x, want.y, v.z))
 	}
@@ -1559,7 +1633,15 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			&& SoloFlat(o - SoloExitLift.target.floor).Length() < 100
 		if (progressed < 6.0 && atTube) { /* wait for SoloExitLiftTick */ }
 		else if (progressed < 6.0) {
-			if (!m.jumped) { m.jumped = true; SoloBotJump(); SoloLog("bot stuck -> jump") }
+			// a loose cube in front (or under us): a jump only climbs onto it - never jump
+			local cubeBy = SoloCubeAhead(o, wp.pos) != null || SoloCubeUnder(o) != null
+			if (cubeBy && last && dist < 48 && fabs(wp.pos.z - o.z) < 40) {
+				// the destination is right against the cube (a body cannot stand there): this is as close as it gets
+				SoloLog("bot: a cube sits at the destination - stopping beside it at " + SoloVecStr(o))
+				SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "")
+				return
+			}
+			if (!m.jumped && !cubeBy) { m.jumped = true; SoloBotJump(); SoloLog("bot stuck -> jump") }
 			else if (wp.type == "jump" && !("duckTried" in m)) { m.duckTried <- true; SoloBotDuckJump() }
 			else if (last && !precise && wp.type == "walk" && dist < 40 && fabs(wp.pos.z - o.z) < 24) {
 				// pressed against an invisible clip/edge right next to the destination: that is "arrived"
