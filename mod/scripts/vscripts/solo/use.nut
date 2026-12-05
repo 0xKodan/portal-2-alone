@@ -1151,6 +1151,23 @@ Solo.tickFns.append(SoloLaserTick)
 	return [image, best]
 }
 
+// An open portal a look ping lands on or near (on the wall around it, mp_coop_fan: the ping hit the wall 8u behind
+// the portal's plane, 20u beside its centre, and the square bend sent the beam 62u past its edge): the human means
+// "through the portal". Within SOLO_LASER_PORTAL_NEAR of its rim (64 x 112) and close to its plane; nearest wins.
+::SOLO_LASER_PORTAL_NEAR <- 48.0
+::SoloLaserPortalNear <- function(pos) {
+	local best = null, bestD = 99999.0
+	foreach (p, k in SoloPortal.info) {
+		if (p == null || !p.IsValid() || !k.open) continue
+		local r = pos - p.GetOrigin(), n = SoloDot(r, p.GetForwardVector())
+		local l = fabs(SoloDot(r, p.GetLeftVector())), u = fabs(SoloDot(r, p.GetUpVector()))
+		if (n < -24.0 || n > 48.0 || l > 32.0 + SOLO_LASER_PORTAL_NEAR || u > 56.0 + SOLO_LASER_PORTAL_NEAR) continue
+		local d = r.Length()
+		if (d < bestD) { bestD = d; best = p }
+	}
+	return best
+}
+
 ::SoloLaserExtend <- function(job, i, done) {
 	local request = job.request
 	for (; i < job.beams.len() && i < 8; i++) {
