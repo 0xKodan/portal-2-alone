@@ -1263,6 +1263,118 @@ Solo.tickFns.append(SoloLaserTick)
 	done()
 }
 
+// Spots on the beams where the bot can stand and hold the cube on a beam, sending it toward the ping: a look ping
+// with the cube far from every beam walks there first (the cube used to have to be right at a beam already).
+// Along each beam every 24u: the bend's heading there (square or straight at the target, as the aim will turn it),
+// the stand point behind the cube on that heading at the hold reach for the beam's height, a floor there with room
+// for the body clear of every beam, and the cube's spot in view. Nearest first, a clear line to the target preferred.
+// Returns [{ floor, point, yaw, pitch, clear }].
+::SOLO_LASER_REACH_STEP <- 24.0
+::SOLO_LASER_REACH_MAX <- 2048.0
+::SoloLaserReachSpots <- function(job) {
+	local bo = Solo.bot.GetOrigin(), eyeH = Solo.bot.EyePosition().z - bo.z
+	if (eyeH < 56.0 || eyeH > 72.0) eyeH = 64.0
+	local own = job.index, cands = []
+	foreach (beam in job.beams) {
+		if (beam.reflector == own) continue
+		local len = beam.delta.Length()
+		if (len < 48.0) continue
+		for (local s = 32.0; s <= len - 16.0 && cands.len() < 1500; s += SOLO_LASER_REACH_STEP) {
+			local P = beam.start + beam.delta * (s / len)
+			local yaw = SoloLaserSnapYaw(job, beam, P), snap = yaw != null
+			if (!snap) {
+				local aim = SoloFlat(job.target - P)
+				if (aim.Length() < 32.0) continue
+				yaw = SoloVecAng(aim)[1]
+			}
+			local r = yaw / SOLO_DEG, D = Vector(cos(r), sin(r), 0), rough = P - D * 60.0
+			local d = SoloFlat(rough - bo).Length()
+			if (d > SOLO_LASER_REACH_MAX) continue
+			cands.append({ P = P, yaw = yaw, D = D, snap = snap, d = d + fabs(P.z - 40.0 - bo.z) })
+		}
+	}
+	cands.sort(function(a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0) })
+	local out = [], clearN = 0, tried = 0
+	foreach (cd in cands) {
+		if (tried >= 120 || clearN >= 3 || out.len() >= 6) break
+		local P = cd.P, D = cd.D, near = false
+		foreach (o in out) if (SoloFlat(o.point - P).Length() < 48.0) { near = true; break }
+		if (near) continue
+		tried++
+		// the cube's centre sits 12u above the beam (as the aim holds it); its reach drops as the view tilts
+		local want = P.z + 12.0
+		local f0 = SoloFindFloor(P.x - D.x * 60.0, P.y - D.y * 60.0, P.z - 4.0, P.z - 112.0)
+		if (f0 == null) continue
+		local h = (want - (f0.z + eyeH)) / SOLO_HOLD_DIST
+		if (h < -0.8 || h > 0.8 || want < f0.z + 18.0) continue
+		local reach = SOLO_HOLD_DIST * sqrt(1.0 - h * h), st = P - D * reach
+		local f = SoloFindFloor(st.x, st.y, P.z - 4.0, P.z - 112.0)
+		if (f == null || fabs(f.z - f0.z) > 8.0 || SoloInHazard(f)) continue
+		h = (want - (f.z + eyeH)) / SOLO_HOLD_DIST
+		if (h < -0.8 || h > 0.8) continue
+		if (SoloInEntSolid(f + Vector(0, 0, SOLO_KNEE), SOLO_HALF)) continue
+		// the body stays out of every beam (it would cut the beam and burn)
+		local body = f + Vector(0, 0, 36.0), hitBeam = false
+		foreach (b in job.beams) {
+			if (b.reflector == own) continue
+			local cp = SoloLaserClosest(b, body)
+			if (SoloFlat(cp - body).Length() < 22.0 && cp.z > f.z - 2.0 && cp.z < f.z + 76.0) { hitBeam = true; break }
+		}
+		if (hitBeam) continue
+		local eye = f + Vector(0, 0, eyeH), cube = Vector(P.x, P.y, want)
+		if (SoloTrace(eye, cube, SoloIgnore()).hit || SoloInEntSolid(cube, 0.0)) continue
+		// the bent beam's way on: straight at the target, or along the square heading as far as the target
+		local far = job.target
+		if (cd.snap) far = P + D * SoloFlat(job.target - P).Length()
+		local clear = SoloTrace(P + D * 20.0, far, SoloIgnore()).frac > 0.97
+		if (clear) clearN++
+		local pitch = -atan2(h, sqrt(1.0 - h * h)) * SOLO_DEG
+		out.append({ floor = f, point = P, yaw = cd.yaw, pitch = pitch, clear = clear })
+	}
+	// a clear line to the target first, then nearest (out is already nearest first)
+	local res = []
+	foreach (o in out) if (o.clear) res.append(o)
+	foreach (o in out) if (!o.clear) res.append(o)
+	return res
+}
+
+// The beam near the cube cannot be reached from where the bot stands (no floor to slide to, too far to slide):
+// start over from a reach spot instead, once per ping. True when the walk started.
+::SoloLaserTryReach <- function(job) {
+	if (job.reached >= 1) return false
+	local spots = SoloLaserReachSpots(job)
+	if (spots.len() == 0) return false
+	SoloLog("laser aim: the beam by the cube is out of reach from here - walk to a spot on a beam")
+	job.reached++
+	job.point = null
+	job.snapYaw = null
+	job.steep = false
+	job.attempt = 0
+	SoloLaserReach(job, spots, 0)
+	return true
+}
+
+// Walk to spots[i] holding the cube, turn to its heading and measure again (the usual aim takes over from there);
+// a spot the bot cannot get to tries the next one.
+::SoloLaserReach <- function(job, spots, i) {
+	local sp = spots[i]
+	SoloLog(format("laser aim: no beam at the cube - walk to %s to hold it on the beam at %s (yaw %.1f, pitch %.1f%s)",
+		SoloVecStr(sp.floor), SoloVecStr(sp.point), sp.yaw, sp.pitch, sp.clear ? "" : ", line to the target unclear"))
+	SoloHud("봇: 레이저를 굴절시킬 자리로 이동", 1.2)
+	job.reaching <- true
+	SoloBotGoToThen(sp.floor, null, function(ok) : (job, spots, i, sp) {
+		if (SoloUse.laser != job) return
+		job.reaching = false
+		if (!ok && SoloFlat(Solo.bot.GetOrigin() - sp.floor).Length() > 32.0) {
+			if (i + 1 < spots.len()) { SoloLog("laser aim: could not reach " + SoloVecStr(sp.floor) + " - try the next spot"); SoloLaserReach(job, spots, i + 1); return }
+			SoloLaserFinish("봇: 레이저를 굴절시킬 자리까지 못 감")
+			return
+		}
+		SoloBotCmd(format("setang %.2f %.2f 0", sp.pitch, sp.yaw))
+		SoloLater(0.8, function() : (job) { if (SoloUse.laser == job) SoloLaserProbe(job) })
+	})
+}
+
 ::SoloLaserSampleDone <- function(request) {
 	if (SoloLasers.req == request) {
 		SoloLasers.req = 0
@@ -1342,6 +1454,20 @@ Solo.tickFns.append(SoloLaserTick)
 					return
 				}
 			}
+			// no beam at hand: walk to a spot where the cube can sit on a beam and send it toward the ping
+			if (job.reached < 1) {
+				local spots = SoloLaserReachSpots(job)
+				if (spots.len() > 0) { job.reached++; SoloLaserReach(job, spots, 0); return }
+				if (job.beams.len() > 0) {
+					SoloLog("laser aim: no spot to hold the cube on any beam;" + parts)
+					SoloLaserFinish("봇: 레이저를 굴절시킬 자리가 없음")
+					return
+				}
+			} else {
+				SoloLog("laser aim: still no beam at the cube " + SoloVecStr(c) + " after walking to the spot;" + parts)
+				SoloLaserFinish("봇: 큐브에 레이저가 닿지 않음")
+				return
+			}
 			SoloLog("laser aim: no beam within 128u of the cube " + SoloVecStr(c) + " - just look; beams:" + parts)
 			SoloUse.laser = null; SoloLookAt(job.sig, job.target); return
 		}
@@ -1419,6 +1545,7 @@ Solo.tickFns.append(SoloLaserTick)
 
 	local origin = Solo.bot.GetOrigin(), shift = SoloFlat(point - c)
 	if (shift.Length() < 5.0 || shift.Length() > 160.0) {
+		if (!reflected && shift.Length() > 160.0 && SoloLaserTryReach(job)) return
 		SoloLaserFinish(reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음")
 		return
 	}
@@ -1448,6 +1575,7 @@ Solo.tickFns.append(SoloLaserTick)
 			if (floor == null) SoloLog("laser aim: no room to slide the cube " + format("%.0fu", sl) + " toward the portal's line (" + why + ")")
 		}
 		if (floor == null) {
+			if (!reflected && SoloLaserTryReach(job)) return
 			SoloLaserFinish("봇: 레이저에 큐브를 맞출 자리가 없음")
 			return
 		}
