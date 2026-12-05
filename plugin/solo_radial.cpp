@@ -1035,6 +1035,19 @@ struct FunnelWalkTarget {
 static FunnelWalkTarget g_funnelWalk[2];
 static FunnelWalkTarget* g_samplingFunnelWalk = nullptr;
 
+// A ping on an open portal: client 0x3C21BF takes the portal's menu (Portal.Orange / Portal.Blue) as soon as the ray
+// meets a portal (UTIL_Portal_FirstAlongRay) and never looks at tractor beams. A second pass skips that branch with the
+// trace cut at the portal (PortalBranch) so the beam loop runs: a beam on the ray before the portal gives the menu
+// "Portal.Orange.SoloFunnel" / "Portal.Blue.SoloFunnel" (radialmenu.txt: the portal's wedges and funnel_ride), its
+// funnel_ride sent at the point on the beam (SignifyFunnelRadial).
+static constexpr size_t kPortalBranchSite = 0x3C21BF;
+static const unsigned char kPortalBranchOriginal[] = { 0x85, 0xFF, 0x74, 0x48, 0x8B, 0xCF };
+static char* g_portalBranchContinue = nullptr;   // 0x3C21C5: the portal's menu
+static char* g_portalBranchNone = nullptr;       // 0x3C220B: no portal on the ray
+static FunnelWalkTarget g_portalFunnel[2];
+static FunnelWalkTarget* g_samplingPortalFunnel = nullptr;
+static bool g_menuPortalFunnel = false;   // the menu open now is a portal's with a funnel in front of it
+
 static int RadialSlot() {
     void* engine = *reinterpret_cast<void**>(g_funnelClient + 0x9AA22C);
     typedef int(__thiscall* GetActiveSlot)(void*);
@@ -1103,10 +1116,34 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
         g_samplingFunnelWalk->available = true;
         return;
     }
+    if (g_samplingPortalFunnel) {
+        if (strcmp(context, g_funnelContext) == 0) {
+            RadialTarget& target = g_samplingPortalFunnel->target;
+            memcpy(target.pos, pos, sizeof(target.pos));
+            memcpy(target.normal, normal, sizeof(target.normal));
+            target.handle = handle;
+            g_samplingPortalFunnel->available = true;
+        }
+        return;
+    }
 
+    if (g_coopView && mode == 0) g_menuPortalFunnel = false;
     if (g_coopView && mode == 0) {
         const int slot = RadialSlot();
         if (slot >= 0 && slot < 2) {
+            g_portalFunnel[slot].available = false;
+            const bool orange = strcmp(context, "Portal.Orange") == 0;
+            if (orange || strcmp(context, "Portal.Blue") == 0) {
+                typedef bool(__cdecl* ResolveRadial)(int, int);
+                const auto resolve = reinterpret_cast<ResolveRadial>(g_funnelClient + 0x3C1E10);
+                g_samplingPortalFunnel = &g_portalFunnel[slot];
+                resolve(slot, mode);
+                g_samplingPortalFunnel = nullptr;
+                if (g_portalFunnel[slot].available) {
+                    context = orange ? "Portal.Orange.SoloFunnel" : "Portal.Blue.SoloFunnel";
+                    g_menuPortalFunnel = true;
+                }
+            }
             g_funnelWalk[slot].available = false;
             if (strcmp(context, g_funnelContext) == 0) {
                 typedef bool(__cdecl* ResolveRadial)(int, int);
@@ -1131,6 +1168,19 @@ static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* comma
     const auto signify = reinterpret_cast<Signify>(g_funnelClient + 0x3C4770);
     if (command && strcmp(command, "countdown") == 0) g_signifyWait = g_stackStacking ? g_waitSecs : 0;
     if (command && strcmp(command, "countdown") == 0 && g_stackStacking) g_stackWaitPicked = g_waitSecs;
+    if (g_coopView && g_menuPortalFunnel && command && strcmp(command, "funnel_ride") == 0) {
+        // the portal's menu with a funnel before it: ride from the point on the beam, not the portal's
+        const int slot = RadialSlot();
+        if (slot >= 0 && slot < 2 && g_portalFunnel[slot].available) {
+            char* fields = static_cast<char*>(panel) + 0x21C;
+            RadialTarget original;
+            memcpy(&original, fields, sizeof(original));
+            memcpy(fields, &g_portalFunnel[slot].target, sizeof(RadialTarget));
+            signify(panel, command);
+            memcpy(fields, &original, sizeof(original));
+            return;
+        }
+    }
     if (!g_coopView || strcmp(command, "funnel_walk") != 0) {
         signify(panel, command);
         return;
@@ -1390,6 +1440,38 @@ static void __declspec(naked) SkipBeamLoopWhileSampling() {
     }
 }
 
+// client 0x3C21BF (edi: the portal on the ray, [ebp-8]: its fraction of the ray [ebp-164h] -> [ebp-78h], the trace at
+// [ebp-60h]): while sampling a portal's menu go on as if there were no portal, the trace's end cut to the portal
+static void __declspec(naked) PortalBranch() {
+    __asm {
+        test edi, edi
+        je no_portal
+        cmp dword ptr [g_samplingPortalFunnel], 0
+        jne cut_at_portal
+        mov ecx, edi
+        jmp dword ptr [g_portalBranchContinue]
+    cut_at_portal:
+        movss xmm0, dword ptr [ebp-8]
+        movss xmm1, dword ptr [ebp-78h]
+        subss xmm1, dword ptr [ebp-60h]
+        mulss xmm1, xmm0
+        addss xmm1, dword ptr [ebp-60h]
+        movss dword ptr [ebp-54h], xmm1
+        movss xmm1, dword ptr [ebp-74h]
+        subss xmm1, dword ptr [ebp-5Ch]
+        mulss xmm1, xmm0
+        addss xmm1, dword ptr [ebp-5Ch]
+        movss dword ptr [ebp-50h], xmm1
+        movss xmm1, dword ptr [ebp-70h]
+        subss xmm1, dword ptr [ebp-58h]
+        mulss xmm1, xmm0
+        addss xmm1, dword ptr [ebp-58h]
+        movss dword ptr [ebp-4Ch], xmm1
+    no_portal:
+        jmp dword ptr [g_portalBranchNone]
+    }
+}
+
 static void __declspec(naked) TagFunnelTrace() {
     __asm {
         cmp byte ptr [g_coopView], 0
@@ -1437,6 +1519,7 @@ static const FunnelPatch kFunnelPatches[] = {
     { kFunnelTraceSite, kFunnelTraceOriginal, sizeof(kFunnelTraceOriginal), 0xE9, reinterpret_cast<unsigned>(&TagFunnelTrace) },
     { kFunnelMenuSite, kFunnelMenuOriginal, sizeof(kFunnelMenuOriginal), 0xE9, reinterpret_cast<unsigned>(&SelectFunnelContext) },
     { kFunnelLoopSite, g_funnelLoopOriginal, sizeof(g_funnelLoopOriginal), 0xE9, reinterpret_cast<unsigned>(&SkipBeamLoopWhileSampling) },
+    { kPortalBranchSite, kPortalBranchOriginal, sizeof(kPortalBranchOriginal), 0xE9, reinterpret_cast<unsigned>(&PortalBranch) },
     { kRadialSetupSite, kRadialSetupOriginal, sizeof(kRadialSetupOriginal), 0xE8, reinterpret_cast<unsigned>(&SetupFunnelRadial) },
     { kRadialSignifySite, kRadialSignifyOriginal, sizeof(kRadialSignifyOriginal), 0xE8, reinterpret_cast<unsigned>(&SignifyFunnelRadial) },
     { kPartnerPingSite, kPartnerPingOriginal, sizeof(kPartnerPingOriginal), 0xE8, reinterpret_cast<unsigned>(&PartnerPing) },
@@ -1461,6 +1544,8 @@ static void PatchFunnelMenu() {
     g_isNoPortalSurface = client + 0x2A4170;
     g_funnelLoopContinue = client + kFunnelLoopSite + sizeof(g_funnelLoopOriginal);
     g_afterFunnelLoop = client + 0x3C24DC; // keep the native trace against hard-light bridges
+    g_portalBranchContinue = client + kPortalBranchSite + sizeof(kPortalBranchOriginal);
+    g_portalBranchNone = client + 0x3C220B;
     for (const auto& patch : kFunnelPatches) {
         char* site = client + patch.rva;
         unsigned char code[] = { patch.opcode, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90 };
