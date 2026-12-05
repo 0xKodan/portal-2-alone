@@ -1110,7 +1110,7 @@ Solo.tickFns.append(SoloLaserTick)
 	return p
 }
 // the bent beam passes the portal's centre closely enough (its rim is 32u to each side)
-::SOLO_LASER_PORTAL_LINE_TOL <- 12.0
+::SOLO_LASER_PORTAL_LINE_TOL <- 20.0
 ::SoloLaserPortalLineOk <- function(job, out) {
 	if (!("portalAim" in job) || job.portalAim == null) return true
 	local r = job.snapYaw / SOLO_DEG, perp = Vector(-sin(r), cos(r), 0)
@@ -1394,8 +1394,31 @@ Solo.tickFns.append(SoloLaserTick)
 	local dest = origin + shift
 	local floor = SoloFindFloor(dest.x, dest.y, origin.z + 16, origin.z - 16)
 	if (floor == null || SoloInHazard(floor) || !SoloWalkableWide(origin, floor)) {
-		SoloLaserFinish("봇: 레이저에 큐브를 맞출 자리가 없음")
-		return
+		// sliding the cube into a portal's line: the full slide can end close to a wall (mp_coop_fan: 99u along the
+		// beam toward the wall the beam stops at - the wide 21u margin refused it). Take the body's own margin, and
+		// if even that fails the shortest slide that still puts the bent beam inside the portal's rim.
+		floor = null
+		if (("portalAim" in job) && job.portalAim != null && job.snapYaw != null) {
+			local sl = shift.Length(), dir = shift * (1.0 / sl), why = ""
+			local r = job.snapYaw / SOLO_DEG, perp = Vector(-sin(r), cos(r), 0)
+			local off0 = out != null ? fabs(SoloDot(SoloFlat(job.target - out.start), perp)) : sl
+			for (local back = 0.0; back <= sl - 4.0; back += 4.0) {
+				if (off0 - (sl - back) > SOLO_LASER_PORTAL_LINE_TOL && back > 0.0) break   // (no longer inside the rim)
+				local q = origin + dir * (sl - back)
+				local f = SoloFindFloor(q.x, q.y, origin.z + 16, origin.z - 16)
+				if (f == null) { why = "no floor"; continue }
+				if (SoloInHazard(f)) { why = "hazard"; continue }
+				if (!SoloWalkableW(origin, f, SOLO_HALF + 2)) { why = "not walkable"; continue }
+				floor = f
+				if (back > 0.0) SoloLog(format("laser aim: slide shortened by %.0fu (%s at the full slide)", back, why))
+				break
+			}
+			if (floor == null) SoloLog("laser aim: no room to slide the cube " + format("%.0fu", sl) + " toward the portal's line (" + why + ")")
+		}
+		if (floor == null) {
+			SoloLaserFinish("봇: 레이저에 큐브를 맞출 자리가 없음")
+			return
+		}
 	}
 	SoloBotFollow([{ pos = floor, type = "walk", portal = null, arrive = 4.0 }], floor, function(ok) : (job, angles) {
 		if (SoloUse.laser != job) return
