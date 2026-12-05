@@ -616,7 +616,7 @@
 		finish(path); SoloHud("봇: 이동", 0.8); return
 	}
 	SoloHud("봇: 경로 계산 중...", 1.0)
-	SoloPathStart(from, dest, function(path, partial) : (finish, dest, tail, onDone) {
+	SoloPathStart(from, dest, function(path, partial) : (finish, from, dest, tail, onDone) {
 		// a "partial" path that ends right next to the goal is the path (mp_coop_fan: a launch spot at a ledge's edge,
 		// 10u past the last grid point - the move was dropped as unreachable)
 		if (path == null && partial != null && partial.len() > 0) {
@@ -631,19 +631,20 @@
 		else if (tail != null) {
 			// a follow-up (e.g. entering a portal / an exit tube) only makes sense from the real destination - but a
 			// closed door on the way is waited for, then the whole move is tried again
-			local last = partial[partial.len() - 1].pos
-			local door = onDone != SoloDoorFrontDone ? SoloClosedDoorBetween(last, dest) : null
-			if (door != null) { SoloBotWaitAtDoor(door, partial, last, dest, function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }); return }
-			SoloHud("봇이 그곳까지 갈 경로를 못 찾음", 1.5)
-			if (onDone != null) onDone(false)
+			local fail = function() : (onDone) {
+				SoloHud("봇이 그곳까지 갈 경로를 못 찾음", 1.5)
+				if (onDone != null) onDone(false)
+			}
+			if (onDone == SoloDoorFrontDone) { fail(); return }
+			SoloBotPartialDoor(from, dest, partial, function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }, fail)
 		} else {
-			local last = partial[partial.len() - 1].pos
 			// The way ends at a closed door with the goal behind it: walk up and wait for it to open.
-			local door = SoloClosedDoorBetween(last, dest)
-			if (door != null) { SoloBotWaitAtDoor(door, partial, last, dest, function() : (dest) { SoloBotGoToThen(dest, null, null) }); return }
-			if ((last - Solo.bot.GetOrigin()).Length() < 40) { SoloHud("봇: 길이 막혀 있음 (닫힌 문일 수 있음)", 1.8); return }
-			SoloHud("경로를 못 찾음 - 가장 가까운 곳까지 이동", 1.5)
-			SoloBotFollow(partial, dest, null)
+			SoloBotPartialDoor(from, dest, partial, function() : (dest) { SoloBotGoToThen(dest, null, null) }, function() : (partial, dest) {
+				local last = partial[partial.len() - 1].pos
+				if ((last - Solo.bot.GetOrigin()).Length() < 40) { SoloHud("봇: 길이 막혀 있음 (닫힌 문일 수 있음)", 1.8); return }
+				SoloHud("경로를 못 찾음 - 가장 가까운 곳까지 이동", 1.5)
+				SoloBotFollow(partial, dest, null)
+			})
 		}
 	})
 	if (SoloPath.search != null) SoloPath.search.retry <- function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }
@@ -671,6 +672,51 @@
 	}
 	if (front != null) SoloBotGoToThen(front, [], SoloDoorFrontDone)   // (SoloDoorFrontDone: no door handling again)
 	else if ((last - Solo.bot.GetOrigin()).Length() >= 40) SoloBotFollow(partial, last, null)
+}
+
+// A search ended PARTIAL: is a closed door what stops it? The door near where it stopped (a ping just past the door),
+// else search again with every closed door taken as open and look for a closed door on that way. The partial search
+// stops at the spot nearest the goal, which for a goal further past the door can be anywhere (mp_coop_fling_crushers:
+// in front of a window 190u from the exit door) - the bot went there and stopped instead of waiting at the door.
+// `retry` runs once the door opens, `fail` when no closed door is in the way.
+::SoloBotPartialDoor <- function(from, dest, partial, retry, fail) {
+	local last = partial[partial.len() - 1].pos
+	local door = SoloClosedDoorBetween(last, dest)
+	if (door != null) { SoloBotWaitAtDoor(door, partial, last, dest, retry); return }
+	local any = false
+	foreach (d, open in SoloDoors)
+		if (!open && d.IsValid() && !(d.GetName() in SoloProximityDoors)) { any = true; break }
+	if (!any) { fail(); return }
+	SoloLog("partial path: search again with the closed doors open")
+	SoloRefreshObstacles()   // (door boxes carry their door, for the doors-open search to leave out)
+	::SoloPathDoorsOpenNext = true
+	SoloPathStart(from, dest, function(path, part) : (dest, retry, fail) {
+		local hit = path != null ? SoloDoorOnPath(path) : null
+		if (hit == null) { SoloLog("doors-open search: " + (path == null ? "no way either" : "no closed door on the way")); fail(); return }
+		local before = path.slice(0, hit.i + 1)
+		SoloLog("doors-open search: the way goes through closed door " + hit.door)
+		SoloBotWaitAtDoor(hit.door, before, before[before.len() - 1].pos, dest, retry)
+	})
+	::SoloPathDoorsOpenNext = false   // (SoloPathStart took it; never left on for a later search)
+}
+
+// The first tracked closed door a path walks through: { door, i } with path[i] the waypoint before it
+::SoloDoorOnPath <- function(path) {
+	for (local i = 1; i < path.len(); i++) {
+		local b = path[i]
+		if (b.type != "walk" && b.type != "jump") continue   // (into a portal / funnel: no walking between)
+		local a = path[i - 1].pos, ab = SoloFlat(b.pos - a), len2 = SoloDot(ab, ab)
+		local zlo = (a.z < b.pos.z ? a.z : b.pos.z) - 40, zhi = (a.z > b.pos.z ? a.z : b.pos.z) + 200
+		foreach (door, open in SoloDoors) {
+			if (open || !door.IsValid() || door.GetName() in SoloProximityDoors) continue
+			local c = door.GetClassname() == "prop_dynamic" ? door.GetOrigin() + door.GetUpVector() * 69.0 : door.GetCenter()
+			if (c.z < zlo || c.z > zhi) continue
+			local k = len2 > 1.0 ? SoloDot(SoloFlat(c - a), ab) / len2 : 0.0
+			if (k < 0.0) k = 0.0; else if (k > 1.0) k = 1.0
+			if (SoloFlat(c - (a + ab * k)).Length() < 72.0) return { door = door, i = i - 1 }
+		}
+	}
+	return null
 }
 
 // A tracked closed door near `from` that stands between it and `goal`
