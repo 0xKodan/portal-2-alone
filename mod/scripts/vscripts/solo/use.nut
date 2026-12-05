@@ -1101,8 +1101,13 @@ Solo.tickFns.append(SoloLaserTick)
 	local k = SoloDot(beam.delta, perp)
 	if (fabs(k) < 0.3 * beam.delta.Length()) return null
 	local s = SoloDot(job.target - beam.start, perp) / k
-	s = s < 0.0 ? 0.0 : (s > 1.0 ? 1.0 : s)
-	return beam.start + beam.delta * s
+	if (s < 0.0) s = 0.0
+	// past the beam's end: the beam stops at the held cube itself (mp_coop_fan: it ended at the cube, 68u short of
+	// the portal's line, and the bot slid the cube back to that end again and again). The world on (TraceLine sees no
+	// cubes) says how much further it really runs.
+	local p = beam.start + beam.delta * s
+	if (s > 1.0 && SoloTrace(beam.start + beam.delta, p, Solo.bot).hit) return null
+	return p
 }
 // the bent beam passes the portal's centre closely enough (its rim is 32u to each side)
 ::SOLO_LASER_PORTAL_LINE_TOL <- 12.0
