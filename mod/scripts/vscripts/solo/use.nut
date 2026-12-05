@@ -1093,6 +1093,28 @@ Solo.tickFns.append(SoloLaserTick)
 	return SoloYawWrap(base + snap)
 }
 
+// Square bend into a plain portal: the point on the incoming beam from which a beam on the snapped heading runs
+// through the portal's centre (the heading is square to the beam, so sliding along the beam moves the bent beam
+// sideways), or null when the heading runs along the beam (straight on: sliding does not move it).
+::SoloLaserPortalLine <- function(job, beam) {
+	local r = job.snapYaw / SOLO_DEG, D = Vector(cos(r), sin(r), 0), perp = Vector(-D.y, D.x, 0)
+	local k = SoloDot(beam.delta, perp)
+	if (fabs(k) < 0.3 * beam.delta.Length()) return null
+	local s = SoloDot(job.target - beam.start, perp) / k
+	s = s < 0.0 ? 0.0 : (s > 1.0 ? 1.0 : s)
+	return beam.start + beam.delta * s
+}
+// the bent beam passes the portal's centre closely enough (its rim is 32u to each side)
+::SOLO_LASER_PORTAL_LINE_TOL <- 12.0
+::SoloLaserPortalLineOk <- function(job, out) {
+	if (!("portalAim" in job) || job.portalAim == null) return true
+	local r = job.snapYaw / SOLO_DEG, perp = Vector(-sin(r), cos(r), 0)
+	local off = SoloDot(SoloFlat(job.target - out.start), perp)
+	if (fabs(off) <= SOLO_LASER_PORTAL_LINE_TOL) return true
+	SoloLog(format("laser aim: the bent beam passes %.0fu beside the portal centre - slide the cube", off))
+	return false
+}
+
 ::SoloLaserClosest <- function(beam, pos) {
 	local t = SoloDot(pos - beam.start, beam.delta) / SoloDot(beam.delta, beam.delta)
 	return beam.start + beam.delta * (t < 0 ? 0.0 : (t > 1 ? 1.0 : t))
@@ -1301,12 +1323,21 @@ Solo.tickFns.append(SoloLaserTick)
 		}
 		job.point = best
 		job.snapYaw <- SoloLaserSnapYaw(job, bestBeam, best)
+		// square bend into a portal: hold the cube where the bent beam's line passes the portal's centre
+		if (job.snapYaw != null && ("portalAim" in job) && job.portalAim != null && !job.steep) {
+			local p2 = SoloLaserPortalLine(job, bestBeam)
+			if (p2 != null && SoloFlat(p2 - best).Length() <= 160.0) {
+				SoloLog("laser aim: square bend into " + job.portalAim + " - hold the cube at " + SoloVecStr(p2) + " on the beam")
+				best = p2
+				job.point = best
+			}
+		}
 		SoloLog("laser aim: beam at " + SoloVecStr(best) + (job.steep ? " (steep: hold at the target's height)" : "") + " -> " + SoloVecStr(job.target)
 			+ (job.snapYaw != null ? format(" (square bend: yaw %.1f)", job.snapYaw) : " (free aim)"))
 	}
 	// a square bend is done once the beam leaving the cube runs on the snapped heading
 	if (job.snapYaw != null && out != null && fabs(SoloYawWrap(SoloVecAng(SoloFlat(out.delta))[1] - job.snapYaw)) < SOLO_LASER_SNAP_TOL
-		&& (!job.steep || fabs(out.start.z - job.target.z) <= 3.0)) {
+		&& (!job.steep || fabs(out.start.z - job.target.z) <= 3.0) && SoloLaserPortalLineOk(job, out)) {
 		::SoloLaserBends++
 		SoloLaserFinish("봇: 레이저를 그쪽으로 굴절")
 		return
