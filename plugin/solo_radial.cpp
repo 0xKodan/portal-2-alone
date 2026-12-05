@@ -1225,7 +1225,12 @@ static const unsigned char kOwnPingOriginal[] = { 0xE8, 0x6E, 0xEF, 0xFF, 0xFF }
 // 0x27C, a Vector returned through a hidden pointer). Local player: client 0x8DF20 (C_BasePlayer::GetLocalPlayer(-1)).
 static constexpr size_t kGetLocalPlayer = 0x8DF20;
 static constexpr unsigned SOLO_PING_BODY_MASK = 0x1 | 0x2 | 0x8 | 0x4000;   // solid, window, grate, moveable (= radial.nut)
-static bool PingBodyFloor(const float* pos, float* out) {
+// A move ping on a portal carries the portal and no point (FLT_MAX): the menu's ping ray went through it. Its ray is the
+// eye along the view (0x3C2013: C_BasePlayer::EyeVectors, client 0x4E550, thiscall (Vector* fwd, Vector* right, Vector* up)).
+// Our trace does not see portals: it meets the surface the portal is on, which is no floor before the portal. Only what
+// a portal cannot be on counts there - an entity (a light bridge), a grating, a model (a catwalk: "**studio**").
+static constexpr size_t kEyeVectors = 0x4E550;
+static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
     if (!g_enginetrace || !g_funnelClient) return false;
     typedef void*(__cdecl * LocalFn)(int);
     void* player = reinterpret_cast<LocalFn>(g_funnelClient + kGetLocalPlayer)(-1);
@@ -1233,6 +1238,16 @@ static bool PingBodyFloor(const float* pos, float* out) {
     typedef float*(__thiscall * EyeFn)(void*, float*);
     float eyeBuf[3];
     const float* eye = reinterpret_cast<EyeFn>((*reinterpret_cast<void***>(player))[0x27C / 4])(player, eyeBuf);
+    float far_[3];
+    const float* pos = aim;
+    if (viaPortal) {
+        float fwd[3] = {};
+        typedef void(__thiscall * EyeVecFn)(void*, float*, float*, float*);
+        reinterpret_cast<EyeVecFn>(g_funnelClient + kEyeVectors)(player, fwd, nullptr, nullptr);
+        if (fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2] < 0.5f) return false;
+        for (int i = 0; i < 3; i++) far_[i] = eye[i] + fwd[i] * 8192.0f;
+        pos = far_;
+    }
     float d[3] = { pos[0] - eye[0], pos[1] - eye[1], pos[2] - eye[2] };
     const float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     if (len < 64.0f) return false;
@@ -1255,6 +1270,15 @@ static bool PingBodyFloor(const float* pos, float* out) {
         const float frac = *reinterpret_cast<const float*>(tr + 44);
         const float e[3] = { pos[0] - end[0], pos[1] - end[1], pos[2] - end[2] };
         if (frac >= 0.999f || e[0] * e[0] + e[1] * e[1] + e[2] * e[2] <= 24.0f * 24.0f) return false;
+        if (viaPortal) {
+            void* hitEnt = *reinterpret_cast<void* const*>(tr + 76);
+            const int contents = *reinterpret_cast<const int*>(tr + 48);
+            const char* surface = *reinterpret_cast<const char* const*>(tr + 60);
+            void* world = g_edictBase ? EdictEnt(g_edictBase) : nullptr;
+            const bool notPortalable = (hitEnt && hitEnt != world) || (contents & 0x8) || (surface && strcmp(surface, "**studio**") == 0);
+            // the portal's own surface (or anything a portal could be on): the ping ray reached the portal first
+            if (!notPortalable) return false;
+        }
         if (normal[2] > 0.7f) {
             for (int i = 0; i < 3; i++) out[i] = end[i];
             return true;
@@ -1266,21 +1290,30 @@ static bool PingBodyFloor(const float* pos, float* out) {
 // The menu sent the ping's signify (with the point behind the catwalk) just before this draw; the game makes the floor
 // mark from it on the server. The corrected point is kept here and put into that signify when it arrives
 // (ClientCommand, FixSignify), so the mark - and the script - get the catwalk / bridge point too.
-struct PingFix { bool on; float from[3], to[3]; unsigned long at; };
+// A move ping on a portal (the portal's entity, no point) put on a bridge before it becomes a plain point ping: its
+// entity goes too (-1), so nobody (the script, the server's mark) takes it for "onto the portal".
+struct PingFix { bool on; bool portal; float from[3], to[3]; unsigned long at; };
 static PingFix g_pingFix = {};
 static void __cdecl OwnPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
     const bool move = command && (strcmp(command, "move_here") == 0 || strcmp(command, "funnel_walk") == 0);
-    if (move && pos && fabsf(pos[0]) < 65536.0f && fabsf(pos[1]) < 65536.0f && fabsf(pos[2]) < 65536.0f) {
+    const bool point = pos && fabsf(pos[0]) < 65536.0f && fabsf(pos[1]) < 65536.0f && fabsf(pos[2]) < 65536.0f;
+    const bool viaPortal = move && pos && !point && target && strcmp(command, "move_here") == 0;
+    if (move && pos && (point || viaPortal)) {
         float floor[3];
         bool on = false;
-        __try { on = PingBodyFloor(pos, floor); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: ping floor trace fault"); on = false; }
+        __try { on = PingBodyFloor(pos, floor, viaPortal); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: ping floor trace fault"); on = false; }
         if (on) {
             static const float up[3] = { 0.0f, 0.0f, 1.0f };
             char line[160];
-            _snprintf_s(line, sizeof(line), _TRUNCATE, "move ping icon: on the nearest floor on the ray at %.1f %.1f %.1f (the ping went on to %.1f %.1f %.1f)",
-                        floor[0], floor[1], floor[2], pos[0], pos[1], pos[2]);
+            if (viaPortal)
+                _snprintf_s(line, sizeof(line), _TRUNCATE, "move ping icon: on the floor on the ray before the portal at %.1f %.1f %.1f",
+                            floor[0], floor[1], floor[2]);
+            else
+                _snprintf_s(line, sizeof(line), _TRUNCATE, "move ping icon: on the nearest floor on the ray at %.1f %.1f %.1f (the ping went on to %.1f %.1f %.1f)",
+                            floor[0], floor[1], floor[2], pos[0], pos[1], pos[2]);
             Log(line);
             g_pingFix.on = true;
+            g_pingFix.portal = viaPortal;
             for (int i = 0; i < 3; i++) { g_pingFix.from[i] = pos[i]; g_pingFix.to[i] = floor[i]; }
             g_pingFix.at = GetTickCount();
             g_pingOwn = true;
@@ -1304,6 +1337,8 @@ static void FixSignify(CCommand& a) {
     static char nums[6][32];
     const float vals[6] = { g_pingFix.to[0], g_pingFix.to[1], g_pingFix.to[2], 0.0f, 0.0f, 1.0f };
     for (int i = 0; i < 6; i++) { _snprintf_s(nums[i], sizeof(nums[i]), _TRUNCATE, "%.2f", vals[i]); a.argv[4 + i] = nums[i]; }
+    static char noEnt[] = "-1";
+    if (g_pingFix.portal) a.argv[2] = noEnt;
     // ArgS() too: "signify" + the rest
     char full[sizeof(a.argSBuffer)]; size_t n = 0;
     for (int i = 0; i < a.argc && n < sizeof(full) - 1; i++) {
