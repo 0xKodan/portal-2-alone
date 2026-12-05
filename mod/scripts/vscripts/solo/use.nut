@@ -1331,10 +1331,25 @@ Solo.tickFns.append(SoloLaserTick)
 		// far as the target. Checked later with the engine's laser trace (SoloLaserReachFrom).
 		local far = Vector(job.target.x, job.target.y, cube.z)
 		if (cd.snap) far = cube + D * SoloFlat(job.target - P).Length()
+		if (SoloLaserCrossesBlock(job, cube + D * 20.0, far)) continue
 		local pitch = -atan2(h, sqrt(1.0 - h * h)) * SOLO_DEG
 		out.append({ floor = f, point = P, yaw = cd.yaw, pitch = pitch, from = cube + D * 20.0, to = far })
 	}
 	return out
+}
+
+// A bent beam really stopped at a block (a wall the probe found, which a trace may not see: mp_coop_fan, the trace
+// ran clear where the beam stopped): taken as a wall across the beam's heading, 256u to each side and 64u up and
+// down. True when the line from -> to runs into one.
+::SoloLaserCrossesBlock <- function(job, from, to) {
+	if (!("blocks" in job)) return false
+	foreach (b in job.blocks) {
+		local s0 = SoloDot(SoloFlat(from - b.pt), b.dir), s1 = SoloDot(SoloFlat(to - b.pt), b.dir)
+		if (s0 >= -4.0 || s1 < -8.0) continue
+		local x = from + (to - from) * (-s0 / (s1 - s0)), v = x - b.pt
+		if (fabs(b.dir.x * v.y - b.dir.y * v.x) <= 256.0 && fabs(v.z) <= 64.0) return true
+	}
+	return false
 }
 
 // Where a bent beam checked from a reach spot counts as arriving: the pinged portal (its wall stops the trace at the
@@ -1390,11 +1405,14 @@ Solo.tickFns.append(SoloLaserTick)
 
 // The beam near the cube cannot be reached from where the bot stands (no floor to slide to, too far to slide):
 // start over from a reach spot instead, once per ping. True when the walk started.
-::SoloLaserTryReach <- function(job) {
-	if (job.reached >= 1) return false
-	local spots = SoloLaserReachSpots(job)
+::SOLO_LASER_REACH_TRIES <- 3
+::SoloLaserTryReach <- function(job, here) {
+	if (job.reached >= SOLO_LASER_REACH_TRIES) return false
+	local all = SoloLaserReachSpots(job), spots = []
+	// not the spot the cube is at now (that is what failed)
+	foreach (sp in all) if (here == null || SoloFlat(sp.point - here).Length() >= 48.0) spots.append(sp)
 	if (spots.len() == 0) return false
-	SoloLog("laser aim: the beam by the cube is out of reach from here - walk to a spot on a beam")
+	SoloLog("laser aim: walk to another spot on a beam")
 	job.reached++
 	job.point = null
 	job.snapYaw = null
@@ -1475,7 +1493,15 @@ Solo.tickFns.append(SoloLaserTick)
 			if (d < outDist) { out = beam; outDist = d }
 			continue
 		}
-		local p = SoloLaserClosest(beam, c), d = (p - c).Length()
+		local p = SoloLaserClosest(beam, c)
+		// a beam the cube itself stops ends at the cube's near face, short of its centre: the closest point is that end,
+		// and moving the cube onto it pushed the end back again, so the bot backed away along the beam step by step
+		// (mp_coop_fan: 159 -> 143 -> 125). The cube is already on that beam's line: take the line itself.
+		if ((beam.start + beam.delta - c).Length() < 40.0) {
+			local tl = SoloDot(c - beam.start, beam.delta) / SoloDot(beam.delta, beam.delta)
+			if (tl > 1.0) p = beam.start + beam.delta * tl
+		}
+		local d = (p - c).Length()
 		if (d >= nearest || (d > 1.0 && SoloTrace(c, p, Solo.bot).hit)) continue
 		best = p
 		bestBeam = beam
@@ -1593,9 +1619,27 @@ Solo.tickFns.append(SoloLaserTick)
 		return
 	}
 
+	// aimed right but stopped short (a wall or panel between the cube and the target: mp_coop_fan, the bent beam ran
+	// straight at the receiver and ended at a wall 330u on): sliding the cube cannot get past that, another spot can
+	if (out != null) {
+		local g = SoloLaserReachGoal(job), od = SoloFlat(out.delta), ol = od.Length()
+		if (ol > 1.0) {
+			local u = od * (1.0 / ol), gv = SoloFlat(g - out.start), along = SoloDot(gv, u)
+			local off = fabs(u.x * gv.y - u.y * gv.x)
+			if (along > 0.0 && off <= 32.0 && ol < along - 48.0) {
+				local end = out.start + out.delta
+				if (!("blocks" in job)) job.blocks <- []
+				job.blocks.append({ pt = end, dir = u })
+				SoloLog(format("laser aim: the bent beam heads at the target but stops at %s, %.0fu short - try another spot", SoloVecStr(end), along - ol))
+				if (SoloLaserTryReach(job, c)) return
+				SoloLaserFinish("봇: 레이저가 중간에 막힘 (굴절시킬 다른 자리 없음)")
+				return
+			}
+		}
+	}
 	local origin = Solo.bot.GetOrigin(), shift = SoloFlat(point - c)
 	if (shift.Length() < 5.0 || shift.Length() > 160.0) {
-		if (!reflected && shift.Length() > 160.0 && SoloLaserTryReach(job)) return
+		if (!reflected && shift.Length() > 160.0 && SoloLaserTryReach(job, c)) return
 		SoloLaserFinish(reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음")
 		return
 	}
@@ -1625,7 +1669,7 @@ Solo.tickFns.append(SoloLaserTick)
 			if (floor == null) SoloLog("laser aim: no room to slide the cube " + format("%.0fu", sl) + " toward the portal's line (" + why + ")")
 		}
 		if (floor == null) {
-			if (!reflected && SoloLaserTryReach(job)) return
+			if (!reflected && SoloLaserTryReach(job, c)) return
 			SoloLaserFinish("봇: 레이저에 큐브를 맞출 자리가 없음")
 			return
 		}
