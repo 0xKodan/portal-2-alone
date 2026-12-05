@@ -339,6 +339,7 @@
 	return out
 }
 // ask the engine about each spot in turn (one per answer); the first that sees the target wins
+::SOLO_FIRE_UNREACH_MAX <- 3
 ::SoloFireSpotEngine <- function(idx, ping, aimAt, list, i) {
 	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud("봇이 쏠 수 있는 자리를 못 찾음", 1.5); SoloFireResume(ping); return }
 	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
@@ -346,8 +347,19 @@
 	::SoloShotReq = { kind = "spot", aimAt = aim, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
 		local next = function() : (idx, ping, aimAt, list, i) { SoloFireSpotEngine(idx, ping, aimAt, list, i + 1) }
 		if (!clear) { next(); return }
-		if ("walk" in list[i]) SoloFireGoVia(idx, ping, list[i].walk, [{ pos = list[i].pos, type = "walk", portal = null, arrive = 3.0 }], next)
-		else SoloFireGo(idx, ping, list[i].pos, next)
+		// a spot that sees the target but has no way to it: try the next, up to SOLO_FIRE_UNREACH_MAX of them
+		// (mp_coop_fan: the bot behind the observation glass, the target in the chamber - all 18 spots that saw it were
+		// across the glass or on the floor below, each a full path search plus a doors-open one, ~6s of the bot standing
+		// there "computing" before it gave up)
+		local unreach = function() : (ping, next) {
+			ping.fireUnreach <- ("fireUnreach" in ping ? ping.fireUnreach : 0) + 1
+			if (ping.fireUnreach < SOLO_FIRE_UNREACH_MAX) { next(); return }
+			SoloLog("fire: " + ping.fireUnreach + " spots that see the target are out of reach - giving up")
+			SoloHud("봇이 쏠 자리까지 못 감", 1.5)
+			SoloFireResume(ping)
+		}
+		if ("walk" in list[i]) SoloFireGoVia(idx, ping, list[i].walk, [{ pos = list[i].pos, type = "walk", portal = null, arrive = 3.0 }], unreach)
+		else SoloFireGo(idx, ping, list[i].pos, unreach)
 	} }
 	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", Solo.bot.entindex(), e.x, e.y, e.z, aim.x, aim.y, aim.z))
 }
