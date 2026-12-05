@@ -147,7 +147,26 @@
 ::SOLO_DOOR_SKIP <- {
 	mp_coop_paint_crazy_box = ["exit_ramp_box_push_door", "fling_lift_box_push_door"]
 }
+// Doors the map opens itself on spawn (logic_auto OnMapSpawn -> relay -> Open, delay 0-2s), before SoloDoorsScan adds
+// its OnOpen output: they were taken as shut forever. mp_coop_fan: the bot walked up to the open security door
+// (door_open-...) and waited there for it to "open". Found by following every co-op BSP's OnMapSpawn outputs.
+// A later Close still reaches SoloDoorShut.
+::SOLO_DOOR_SPAWN_OPEN <- {
+	mp_coop_fan = ["door_open-security_3_door_right", "door_open-security_3_door_left"]
+	mp_coop_laser_tbeam = ["lift_1_door_ride", "lift_2_door_ride"]
+	mp_coop_lobby_2 = ["track5-door_paint-security_3_door_right", "track5-door_paint-security_3_door_left"]
+	mp_coop_lobby_3 = ["track5-door_paint-security_3_door_right", "track5-door_paint-security_3_door_left"]
+	mp_coop_paint_bridge = ["airlock_1-door1-door_upper", "airlock_1-door1-door_lower"]
+	mp_coop_paint_longjump_intro = ["airlock_1-door1-door_upper", "airlock_1-door1-door_lower"]
+	mp_coop_paint_speed_fling = ["airlock1-door1-door_upper", "airlock1-door1-door_lower"]
+	mp_coop_paint_walljumps = ["airlock_1-door1-door_upper", "airlock_1-door1-door_lower"]
+	mp_coop_start = ["player_1_portalgun_door_pedistal_removal_lvl2", "player_2_portalgun_door_pedistal_removal_lvl2"]
+	mp_coop_tbeam_redirect = ["door_01", "@exit_door"]
+	mp_coop_tripleaxis = ["crusher_cover_door"]
+	mp_coop_wall_5 = ["camera_door-security_3_door_right", "camera_door-security_3_door_left"]
+}
 ::SoloDoorsScan <- function() {
+	local spawnOpen = GetMapName() in SOLO_DOOR_SPAWN_OPEN ? SOLO_DOOR_SPAWN_OPEN[GetMapName()] : []
 	local map = GetMapName(), skip = clone SOLO_DOOR_SKIP_ANY
 	if (map in SOLO_DOOR_SKIP) foreach (s in SOLO_DOOR_SKIP[map]) skip.append(s)
 	foreach (cls in SOLO_DOOR_CLASSES) {
@@ -160,7 +179,8 @@
 				continue
 			}
 			if (e in SoloDoors) continue
-			SoloDoors[e] <- false     // doors start closed in test chambers
+			SoloDoors[e] <- spawnOpen.find(n) != null   // doors start closed in test chambers, but for these
+			if (SoloDoors[e]) SoloLog("door open at map spawn: " + e)
 			foreach (o in ["OnOpen", "OnFullyOpen"])
 				EntFireByHandle(e, "AddOutput", o + " !self:RunScriptCode:SoloDoorState(self):0:-1", 0, null, null)
 			foreach (o in ["OnClose", "OnFullyClosed"])
