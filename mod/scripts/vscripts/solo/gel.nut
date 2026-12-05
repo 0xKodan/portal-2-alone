@@ -482,10 +482,18 @@
 		// Off the floor: a straight arc from the take-off first (a running jump onto the gel - the jump itself bounces,
 		// keeping the run's speed: SoloBotGelRunTick), the wait at the shelf's face only when that arc hits it
 		local waits = fromBridge ? (delay > 0 ? [delay, delay * 0.5, 0.0] : [delay]) : (delay > 0 ? [0.0, delay] : [0.0])
+		local straightWhy = ""   // why the straight arc (a running jump) was not taken, for the move's log
 		foreach (wait in waits) {
-			if (flight <= wait || distance > SOLO_WALK_SPEED * (flight - wait)) continue
-			if (!SoloGelArcClear(s, p, f, flight, wait, SOLO_GEL_SPEED)) continue
-			SoloPathPush(s, cur, f, distance + 90.0, "gel", null, { takeoff = p, delay = wait, fromBridge = fromBridge })
+			if (flight <= wait || distance > SOLO_WALK_SPEED * (flight - wait)) {
+				if (wait == 0.0) straightWhy = format("too far for the flight (%.0fu in %.2fs)", distance, flight)
+				continue
+			}
+			if (!SoloGelArcClear(s, p, f, flight, wait, SOLO_GEL_SPEED)) {
+				if (wait == 0.0) straightWhy = "straight arc " + ::SoloGelArcWhy
+				continue
+			}
+			SoloPathPush(s, cur, f, distance + 90.0, "gel", null,
+				{ takeoff = p, delay = wait, fromBridge = fromBridge, straightWhy = straightWhy })
 			found = true
 			break
 		}
@@ -500,7 +508,12 @@
 // same floor, else null (the standing pop).
 ::SOLO_GEL_RUNUP <- 40.0
 ::SoloGelRunUp <- function(wp) {
-	if (!SOLO_NATIVE_MOVE || wp.gel.fromBridge || wp.gel.delay > 0.0) return null
+	if (!SOLO_NATIVE_MOVE || wp.gel.fromBridge) return null
+	if (wp.gel.delay > 0.0) {
+		SoloLog(format("gel: standing jump - the plan waits %.2fs at the shelf's face (%s)", wp.gel.delay,
+			"straightWhy" in wp.gel ? wp.gel.straightWhy : "planned before the running jump"))
+		return null
+	}
 	local takeoff = wp.gel.takeoff, flat = SoloFlat(wp.pos - takeoff), distance = flat.Length()
 	if (distance < 8.0) return null
 	local flight = SoloFallTime(SOLO_GEL_SPEED, takeoff.z - wp.pos.z)
@@ -512,7 +525,10 @@
 		local f = SoloFindFloor(p.x, p.y, takeoff.z + 8, takeoff.z - 8)
 		if (f != null && !SoloInHazard(f) && SoloWalkable(f, takeoff))
 			return { from = f, dir = dir, speed = speed, vel = dir * speed, stage = 0 }
+		SoloLog("gel: no run-up " + back + "u behind the take-off: " + (f == null ? "no floor" :
+			SoloInHazard(f) ? "hazard" : "no walk to the take-off") + " at " + SoloVecStr(f != null ? f : p))
 	}
+	SoloLog("gel: standing jump - no room to run up to " + SoloVecStr(takeoff))
 	return null
 }
 
@@ -564,10 +580,16 @@
 	// native: a jump pressed on repulsion gel is itself the bounce - the engine throws the body up at once (~490 u/s),
 	// keeping the horizontal speed it had; it does not first jump normally and bounce on the way back down
 	if (g.launched == null && "hopT" in g) {
+		// which bounce it was: the jump's own (at once, still low) or a landing one after an ordinary jump (rose, then fell)
+		if (!("hopZ" in g)) { g.hopZ <- o.z; g.peakZ <- o.z; g.fell <- false }
 		if (v.z > 300.0) {
 			g.launched = t; g.bounceT <- t
-			SoloLog(format("gel: bounced off the gel at %s vz %.0f, %.0f u/s across", SoloVecStr(o), v.z, SoloFlat(v).Length()))
-		} else if (t - g.hopT > 1.5) SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
+			SoloLog(format("gel: bounced off the gel at %s vz %.0f, %.0f u/s across, %.2fs after the jump%s", SoloVecStr(o), v.z,
+				SoloFlat(v).Length(), t - g.hopT, g.fell ? format(" - LANDING bounce: an ordinary jump first (rose %.0fu)", g.peakZ - g.hopZ) : ""))
+		} else if (v.z < -20.0) g.fell = true
+		if (o.z > g.peakZ) g.peakZ = o.z
+		if (g.launched != null) {}
+		else if (t - g.hopT > 1.5) SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
 		else if (g.run != null) SoloBotVel(Vector(g.run.vel.x, g.run.vel.y, v.z))
 		else SoloBotVel(Vector(0, 0, v.z))
 		return
@@ -576,8 +598,11 @@
 	if (g.launched == null) {
 		local d = SoloFlat(takeoff - o), distance = d.Length()
 		local fromBridge = wp.gel.fromBridge
-		if (distance > (fromBridge ? 1.0 : 5.0)) {
-			local speed = fromBridge && distance < 2 ? 18.0 : distance * 9.0
+		// native: right onto the take-off cell - the jump only bounces when pressed on the gel; stopping up to 5u short
+		// left the centre off the blot, so an ordinary jump went up and the bounce came only on landing on its edge
+		local close = fromBridge ? 1.0 : (SOLO_NATIVE_MOVE ? 1.5 : 5.0)
+		if (distance > close) {
+			local speed = SOLO_NATIVE_MOVE && distance < 2 ? 18.0 : distance * 9.0
 			local want = SoloNorm(d) * (speed < SOLO_WALK_SPEED ? speed : SOLO_WALK_SPEED)
 			SoloBotVel(Vector(want.x, want.y, v.z))
 			return
@@ -588,9 +613,14 @@
 		// of a gel blot (or a bridge segment boundary) its centre can stand on the unpainted side.
 		local samples = [{ pos = Vector(o.x, o.y, takeoff.z) }, { pos = takeoff }]
 		local check = SoloGelMovementProbe(m, t, samples)
-		if (check.paint != null && (check.paint & 5) != 0) {
-			// native: a jump on repulsion gel - the engine bounces the body up by itself
-			if (SOLO_NATIVE_MOVE) { SoloBotDriveJump(Vector(0, 0, 0)); g.hopT <- t; return }
+		// native: the gel must be under the bot itself (the first sample); the old way also took the take-off cell alone
+		if (check.paint != null && (check.paint & (SOLO_NATIVE_MOVE && !fromBridge ? 1 : 5)) != 0) {
+			// native: a jump on repulsion gel - the engine bounces the body up at once
+			if (SOLO_NATIVE_MOVE) {
+				SoloBotDriveJump(Vector(0, 0, 0)); g.hopT <- t
+				SoloLog(format("gel: standing jump at %s (take-off %s, paint mask %d)", SoloVecStr(o), SoloVecStr(takeoff), check.paint))
+				return
+			}
 			bot.SetVelocity(Vector(0, 0, SOLO_GEL_SPEED))
 			g.launched = t
 			SoloLog("gel: bounce " + SoloVecStr(o) + " -> " + SoloVecStr(wp.pos) + " vz=" + SOLO_GEL_SPEED)
