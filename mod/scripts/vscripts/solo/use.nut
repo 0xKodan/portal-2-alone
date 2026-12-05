@@ -1587,7 +1587,7 @@ Solo.tickFns.append(SoloSwapHandTick)
 	if (t > w.until) { SoloUse.wait = null; SoloHud("문이 안 열림 - 대기 취소", 1.5); return }
 	if ((Solo.bot.GetOrigin() - w.dest).Length() < 40) { SoloUse.wait = null; SoloHud("봇: 문 통과", 1.0); return }
 	w.nextTry = t + 0.25
-	if (w.door != null && w.door.IsValid() && (w.door in SoloDoors) && !SoloDoors[w.door]) return   // still shut
+	if (w.door != null && w.door.IsValid() && (w.door in SoloDoors) && !SoloDoorPassable(w.door)) return   // still shut or still opening
 	local from = SoloBotFloor()
 	w.tries++
 	SoloLog("door open -> pass (try " + w.tries + ")")

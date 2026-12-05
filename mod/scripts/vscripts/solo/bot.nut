@@ -695,9 +695,9 @@
 	local w = SoloBot.doorWait
 	if (w == null) return
 	if (!w.door.IsValid() || t > w.until) { SoloBot.doorWait = null; SoloHud("문이 안 열림 - 대기 취소", 1.5); return }
-	if (!(w.door in SoloDoors) || !SoloDoors[w.door] || SoloBot.move != null || SoloPath.search != null) return
+	if (!SoloDoorPassable(w.door) || SoloBot.move != null || SoloPath.search != null) return
 	SoloBot.doorWait = null
-	SoloLog("door opened -> re-plan to " + SoloVecStr(w.dest))
+	SoloLog("door fully open -> re-plan to " + SoloVecStr(w.dest))
 	if ("retry" in w && w.retry != null) w.retry(); else SoloBotGoToThen(w.dest, null, null)
 }
 Solo.tickFns.append(SoloBotDoorWaitTick)

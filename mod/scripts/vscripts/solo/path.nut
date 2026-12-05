@@ -168,8 +168,38 @@
 		}
 	}
 }
-::SoloDoorState <- function(door) { if (!(door in SoloDoors) || !SoloDoors[door]) SoloLog("door open: " + door); SoloDoors[door] <- true }
-::SoloDoorShut <- function(door) { if (!(door in SoloDoors) || SoloDoors[door]) SoloLog("door shut: " + door); SoloDoors[door] <- false }
+// SoloDoors[door] turns true on OnOpen - the door only STARTS moving then. A move waiting at a closed door must wait
+// for it to finish (SoloDoorPassable): since path search moved into the plugin the re-plan is instant, and the bot
+// walked into the still-sliding panels, was taken as blocked by a shut door and stopped.
+// Both OnOpen and OnFullyOpen call SoloDoorState (outputs added once per map), so a second call while already open,
+// on a later tick, is OnFullyOpen.
+::SoloDoorOpenAt <- {}
+::SoloDoorFull <- {}
+::SOLO_DOOR_OPEN_WAIT <- 2.5   // no OnFullyOpen seen this long after OnOpen: take it as open anyway
+::SoloDoorState <- function(door) {
+	if (!(door in SoloDoors) || !SoloDoors[door]) {
+		SoloLog("door open: " + door)
+		SoloDoorOpenAt[door] <- Time(); SoloDoorFull[door] <- false
+	} else if (door in SoloDoorOpenAt && Time() > SoloDoorOpenAt[door] && !SoloDoorFull[door]) {
+		SoloLog("door fully open: " + door)
+		SoloDoorFull[door] <- true
+	}
+	SoloDoors[door] <- true
+}
+::SoloDoorShut <- function(door) {
+	if (!(door in SoloDoors) || SoloDoors[door]) SoloLog("door shut: " + door)
+	SoloDoors[door] <- false
+	if (door in SoloDoorOpenAt) delete SoloDoorOpenAt[door]
+	if (door in SoloDoorFull) delete SoloDoorFull[door]
+}
+// Open far enough to walk through: fully open, not just started moving
+::SoloDoorPassable <- function(door) {
+	if (!(door in SoloDoors) || !SoloDoors[door]) return false
+	// test_chamber_door.mdl (polled): panels all the way out
+	if (door.GetClassname() == "prop_dynamic") return !(door in SoloPropDoorLast) || SoloPropDoorLast[door] >= 30.0
+	if (!(door in SoloDoorOpenAt)) return true   // opened before a script reload
+	return SoloDoorFull[door] || Time() - SoloDoorOpenAt[door] > SOLO_DOOR_OPEN_WAIT
+}
 
 // Is a test_chamber_door.mdl prop open? Nothing tells the mod (a logic_relay plays its animation): read its two panels'
 // bone followers, which slide sideways from the middle to 31.7u out in about a second (tests/dbg_lj_door_anim.nut).
