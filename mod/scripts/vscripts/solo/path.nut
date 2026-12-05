@@ -175,7 +175,7 @@
 // on a later tick, is OnFullyOpen.
 ::SoloDoorOpenAt <- {}
 ::SoloDoorFull <- {}
-::SOLO_DOOR_OPEN_WAIT <- 2.5   // no OnFullyOpen seen this long after OnOpen: take it as open anyway
+::SOLO_DOOR_OPEN_WAIT <- 0.7   // no OnFullyOpen seen this long after OnOpen: take it as open anyway
 ::SoloDoorState <- function(door) {
 	if (!(door in SoloDoors) || !SoloDoors[door]) {
 		SoloLog("door open: " + door)
