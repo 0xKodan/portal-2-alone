@@ -26,6 +26,7 @@
 		raw = raw   // the command as the game got it (a stacked ping is shown with it when it is done: SoloStackPing)
 	}
 	if (!SoloRequireReady()) return
+	sig = SoloSigPortalAim(sig)
 	// pinged the void: no usable position. Portal pings are fine - they go by the portal's entity index, and their ray
 	// (through the portal) often ends in the void.
 	// Same for pings at an entity (cube, button ...): the entity index is what counts.
@@ -255,6 +256,30 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	if (sig.cmd == "portal_place_wall") return 0
 	if (sig.cmd == "portal_place_floor") return 1
 	return SoloPickPortalSlot()
+}
+// A portal-place ping on an open portal carries the portal (entity index) and no point (FLT_MAX: the
+// ping ray went through it). Where the human aimed is where their line of sight meets the portal's plane - the view
+// stays put while the ping menu is open, so it is still the ping's ray. Worked out the moment the ping arrives (a
+// stacked ping runs later, when the human looks elsewhere), so the new portal goes where the ping was, not exactly
+// onto the old one. Off the portal (more than 64 from its centre) -> null, and SoloSigOnPortal keeps the old spot.
+::SoloSigPortalAim <- function(sig) {
+	if (sig.ent < 0 || fabs(sig.pos.x) < 65536) return sig
+	if (sig.cmd != "portal_place_wall" && sig.cmd != "portal_place_floor") return sig
+	local p = SoloEntByIndex(sig.ent, "prop_portal")
+	if (p == null) return sig
+	local n = p.GetForwardVector(), o = p.GetOrigin()
+	local eye = Solo.human.EyePosition(), dir = SoloEyeDir("human")
+	local den = SoloDot(dir, n)
+	if (den > -0.05) return sig   // looking along it or at its back
+	local t = SoloDot(o - eye, n) / den
+	if (t <= 0) return sig
+	local hit = eye + dir * t
+	if ((hit - o).Length() > 64) { SoloLog("portal ping: aim misses " + p + " by " + (hit - o).Length() + " - its own spot"); return sig }
+	local c = {}
+	foreach (k, v in sig) c[k] <- v
+	c.pos = hit; c.normal = n
+	SoloLog("portal ping on " + p + ": aimed at " + SoloVecStr(hit) + " (" + format("%.0f", (hit - o).Length()) + " from its centre)")
+	return c
 }
 // A ping on an open portal carries the portal (entity index) and no point: shoot onto that portal's own spot
 ::SoloSigOnPortal <- function(sig) {
