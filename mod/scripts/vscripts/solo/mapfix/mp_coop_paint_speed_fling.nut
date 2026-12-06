@@ -76,7 +76,9 @@
 	move = ["착지 후 갈 곳에 이동 지시 추가", "+mouse_menu"]
 	run = ["포털을 옮긴 뒤 행동 실행", "solo_stack"]
 }
-::SoloSpeedFlingHints <- { next = 0.0, shown = "", team = 0, wasDead = false, reshowAt = 0.0 }
+// done: steps the player already followed. A failed run that starts the loop again
+// must not walk the player through the same steps a second time.
+::SoloSpeedFlingHints <- { next = 0.0, shown = "", team = 0, wasDead = false, reshowAt = 0.0, done = {} }
 
 ::SoloSpeedFlingHintTick <- function(t) {
 	local h = SoloSpeedFlingHints
@@ -92,6 +94,12 @@
 	local want = "", m = SoloBot.move
 	if (m != null && ("portalRun" in m)) {
 		local r = m.portalRun
+		if (r.phase != "probe") h.done[r.loop ? "loop" : "fling"] <- true
+		if (r.loop && r.phase != "probe" && SoloStack.on) {
+			h.done.stack <- true
+			foreach (it in SoloStack.items) if (it.cmd == "move_here") h.done.move <- true
+			if (SoloStack.run != null && ("move" in h.done)) h.done.run <- true
+		}
 		if (r.loop && r.phase != "probe" && SoloStack.run == null) {
 			if (r.phase == "run" && !SoloStack.on) want = "stack"
 			else if (SoloStack.on) {
@@ -108,6 +116,8 @@
 			if (r.loop) break
 		}
 	}
+	if (SoloStack.run != null && h.shown == "run") h.done.run <- true
+	if (want in h.done) want = ""
 	if (want == h.shown) return
 	if (h.shown != "") SoloHintEnd("solo_hint_speed_fling_" + h.shown)
 	h.shown = want
