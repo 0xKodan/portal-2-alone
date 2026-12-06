@@ -36,6 +36,8 @@ ICONS += CD_ICONS
 # 20: ride the faith plate (catapult_ride), 21 / 22: a floor button - put a cube on it / stand on it,
 # 23: look with a reflection cube in hand (art_icons())
 ICONS += ["solo/cmd_catapult", "solo/cmd_floor_put", "solo/cmd_floor_stand", "solo/cmd_laser_cube"]
+# 24: the bot dies (bot_die: goo / a deadly pit's menu)
+ICONS += ["solo/cmd_bot_die"]
 PANEL_TALL = 150          # the element: the bottom 150 units of the screen, full width
 BG = "0 0 0 180"          # the swap counter's own box colour
 FONT = "GamerTag"         # the swap counter's font
@@ -174,6 +176,8 @@ ART_ICONS = {
     "lever_pull_art": "cmd_lever",          # pull the lever (lever_pull): its stick swung over, the old place ghosted
     "funnel_ride_art": "cmd_funnel_ride",   # ride the excursion funnel: floating up through its rings (its chamber sign)
     "laser_cube_art": "cmd_laser_cube",     # look while the bot carries a reflection cube: the cube bends the laser
+    "bot_die_art": "cmd_bot_die",           # the bot dies (bot_die: goo / a deadly pit's menu): the chamber signs'
+                                            # goo pictogram (materials/signage/signage_overlay_toxic), its frame cut off
 }
 
 

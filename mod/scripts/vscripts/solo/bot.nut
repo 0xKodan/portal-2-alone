@@ -2075,6 +2075,28 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			o.x, o.y, o.z, f.x, f.y, f.z, l.x, l.y, l.z, u.x, u.y, u.z, SoloEntIndex(e)))
 	}
 	SoloSendLeverTargets()   // (use.nut)
+	SoloSendHazardTargets()
+}
+// Goo and deadly pits for the plugin's ping menu (solo_radial_hazard): a ping that goes down into one of these boxes gets
+// radialmenu.txt "World.SoloHazard", whose wedge kills the bot (bot_die). The same trigger_hurt boxes the paths keep out
+// of (path.nut SoloRefreshHazards), less the doors' own and the moving ones (crushers and the like: no goo, no pit)
+::SoloSendHazardTargets <- function() {
+	local e = null, n = 0
+	while ((e = Entities.FindByClassname(e, "trigger_hurt")) != null) {
+		if (e.GetName().find("door") != null || e.GetMoveParent() != null) continue
+		local box = SoloEntWorldBox(e)
+		SoloServerCmd(format("cmd1 solo_radial_hazard %.2f %.2f %.2f %.2f %.2f %.2f", box.mins.x, box.mins.y, box.mins.z,
+			box.maxs.x, box.maxs.y, box.maxs.z))
+		n++
+	}
+	SoloLog("ping menu: " + n + " goo / pit boxes sent")
+}
+// the bot dies where it is (bot_die): it respawns as a co-op player does, its portals go with it
+::SoloBotDie <- function() {
+	SoloBotStop()
+	SoloLog("bot_die: the bot kills itself at " + SoloVecStr(Solo.bot.GetOrigin()))
+	SoloBotCmd("kill")
+	SoloHud("봇: 죽음", 1.0)
 }
 // true while riding a throw: skip the move's steering this tick
 ::SoloBotRideFling <- function(t, m) {

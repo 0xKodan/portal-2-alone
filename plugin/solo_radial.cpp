@@ -1769,12 +1769,14 @@ static constexpr size_t kCountdown3Icon = 0x81BD50;   // "icon_countdown_3"
 //   lever_pull     the lever's ping menu (radialmenu.txt "Entity.SoloLever")        -> cmd_lever
 //   catapult_ride  the faith plate's (radialmenu.txt "Entity.SoloCatapult")         -> cmd_catapult
 //   funnel_ride    the funnel's (radialmenu.txt "World.SoloFunnel")                 -> cmd_funnel_ride
+//   bot_die        goo or a deadly pit's (radialmenu.txt "World.SoloHazard")        -> cmd_bot_die
 static constexpr size_t kLookIconPush = 0x3C3CC8;   // push "icon_look"
 static constexpr size_t kLookIconName = 0x81BDA4;   // "icon_look"
 static const struct { const char* command; const char* icon; } kOwnPingIcons[] = {
     { "lever_pull", "icon_lever_pull" },
     { "catapult_ride", "icon_catapult_ride" },
     { "funnel_ride", "icon_funnel_ride" },
+    { "bot_die", "icon_bot_die" },
 };
 
 static void ShowPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
@@ -2201,11 +2203,18 @@ static void UnpatchFunnelMenu() {
 // trace either (it goes on to the wall behind): their box, sent by the script (solo_radial_lever), gets its own menu -
 // "Entity.SoloLever", whose ping is "pull the lever" (lever_pull).
 static const char kLeverContext[] = "Entity.SoloLever";
+// Goo and deadly pits: the trigger_hurt boxes (world-aligned), sent by the script (solo_radial_hazard, solo/bot.nut
+// SoloSendHazardTargets). A ping whose ray goes down into one through its top gets "World.SoloHazard", whose wedge
+// kills the bot (bot_die) - for when the bot has to die (to respawn, or to drop its portals).
+static const char kHazardContext[] = "World.SoloHazard";
+// the native ray may stop on the goo's surface, a little over the trigger's top: it may come in this far past its end
+static constexpr float kHazardReach = 32.0f;
 struct CatapultTarget {
     float origin[3];
     float axes[3][3];
     float mins[3], maxs[3];
     bool lever;
+    bool hazard;
     int ent;   // the entity outlined while aimed at: a faith plate, a lever's model (0: none, no outline)
 };
 static std::vector<CatapultTarget> g_catapultTargets;
@@ -2258,15 +2267,41 @@ static float CatapultHit(const CatapultTarget& plate, const float* start, const 
     return enter;
 }
 
-static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float* pos, float* normal) {
+// The hazard box the ray goes down into through its top, at most kHazardReach past the ray's end: the entry point
+static bool HazardHit(const float* ray, float* entry) {
+    float d[3], len = 0;
+    for (int i = 0; i < 3; ++i) { d[i] = ray[3 + i] - ray[i]; len += d[i] * d[i]; }
+    len = sqrtf(len);
+    if (len < 1.0f || d[2] >= 0) return false;   // going down only
+    float best = FLT_MAX;
+    for (const CatapultTarget& box : g_catapultTargets) {
+        if (!box.hazard) continue;
+        const float t = (box.maxs[2] - ray[2]) / d[2];   // where the ray crosses the box's top
+        if (t < 0 || t * len > len + kHazardReach || t >= best) continue;
+        const float x = ray[0] + d[0] * t, y = ray[1] + d[1] * t;
+        if (x < box.mins[0] || x > box.maxs[0] || y < box.mins[1] || y > box.maxs[1]) continue;
+        best = t;
+        entry[0] = x; entry[1] = y; entry[2] = box.maxs[2];
+    }
+    return best != FLT_MAX;
+}
+
+static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float* pos, float* normal, void* traceEnt) {
     const CatapultTarget* best = nullptr;
     float nearest = 1.0f;
     for (const CatapultTarget& plate : g_catapultTargets) {
+        if (plate.hazard) continue;
         const float hit = CatapultHit(plate, ray, ray + 3, nearest);
         if (hit <= nearest) { nearest = hit; best = &plate; }
     }
     g_catapultPickEnt = nullptr;
-    if (!best) return false;
+    if (!best) {
+        // goo / a deadly pit - not when the native trace hit an entity (a cube floating over it keeps its own menu)
+        if (traceEnt || !HazardHit(ray, pos)) return false;
+        memcpy(context, kHazardContext, sizeof(kHazardContext));
+        normal[0] = 0; normal[1] = 0; normal[2] = 1;
+        return true;
+    }
     if (best->lever) {
         // the ping goes on the box's centre, facing the human
         memcpy(context, kLeverContext, sizeof(kLeverContext));
@@ -2308,6 +2343,7 @@ static void __declspec(naked) SelectCatapultContext() {
         jne native_context
         cmp dword ptr [ebp-24h], offset g_funnelContext
         je native_context
+        push dword ptr [ebp-14h]                     // the native trace entity (none: 0)
         lea eax, [ebp-84h]                           // menu normal
         push eax
         lea eax, [ebp-6Ch]                           // menu position
@@ -2317,7 +2353,7 @@ static void __declspec(naked) SelectCatapultContext() {
         lea eax, [ebp-60h]                           // trace start and end positions
         push eax
         call SelectCatapultTarget
-        add esp, 16
+        add esp, 20
         test al, al
         je native_context
         mov esi, dword ptr [g_catapultPickEnt]       // the plate's entity (outlined), or none; its origin is sent
@@ -3133,6 +3169,7 @@ public:
                 memcpy(plate.mins, mins, sizeof(mins));
                 memcpy(plate.maxs, maxs, sizeof(maxs));
                 plate.lever = false;
+                plate.hazard = false;
                 plate.ent = args.argc == 14 ? atoi(args.argv[13]) : 0;
                 g_catapultTargets.push_back(plate);
             }
@@ -3151,8 +3188,23 @@ public:
                     lever.maxs[i] = static_cast<float>(atof(args.argv[16 + i]));
                 }
                 lever.lever = true;
+                lever.hazard = false;
                 lever.ent = args.argc == 20 ? atoi(args.argv[19]) : 0;
                 g_catapultTargets.push_back(lever);
+            }
+            return PLUGIN_STOP;
+        }
+        // goo / a deadly pit: a trigger_hurt's world box, mins and maxs (solo/bot.nut SoloSendHazardTargets)
+        if (_stricmp(args.argv[0], "solo_radial_hazard") == 0 && args.argc == 7) {
+            if (g_coopView && g_catapultMenuSite) {
+                CatapultTarget box = {};
+                for (int i = 0; i < 3; ++i) {
+                    box.mins[i] = static_cast<float>(atof(args.argv[1 + i]));
+                    box.maxs[i] = static_cast<float>(atof(args.argv[4 + i]));
+                    box.axes[i][i] = 1.0f;
+                }
+                box.hazard = true;
+                g_catapultTargets.push_back(box);
             }
             return PLUGIN_STOP;
         }
