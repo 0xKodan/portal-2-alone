@@ -61,6 +61,31 @@
 	return SoloFlingClear(L, v, level ? P.z + 10.0 : P.z) ? v : null
 }
 
+// Walking off the edge instead of jumping (native only): a floor portal far below and close past the edge
+// (mp_coop_paint_longjump_intro: the ledge at z 896, the portal at -192 some 60u out). Any jump that comes down that
+// close past the edge leaves so slowly that the body lands back on the ledge, so no launch was found and a far-off
+// ledge was picked that the bot could not reach. A walk-off starts falling only once the hull is past the edge, and
+// the long fall leaves the air control plenty of time to put the body on the portal.
+::SOLO_FLING_DROP_MIN_H <- 160.0      // the fall has to be this high (~0.6 s) for the air control to aim the landing
+::SOLO_FLING_DROP_MIN_SPEED <- 60.0   // walk-off speed at least this: the hull leaves the edge quickly
+::SoloFlingDropVelocity <- function(L, P) {
+	if (!SOLO_NATIVE_MOVE) return null
+	local h = L.z - P.z
+	if (h < SOLO_FLING_DROP_MIN_H) return null
+	local d = SoloFlat(P - L)
+	if (d.Length() < 1.0) return null
+	local dir = SoloNorm(d)
+	// the launch spot is 8-16u short of the edge: 40u on, the whole hull (16 each way) is past it
+	local s = L + dir * 40.0
+	if (SoloFindFloor(s.x, s.y, L.z + 4, L.z - 24) != null) return null
+	local t = sqrt(2.0 * (h - 6.0) / SOLO_GRAVITY)
+	local speed = SoloDot(SoloFlat(P - (L + dir * 24.0)), dir) / t
+	if (speed < SOLO_FLING_DROP_MIN_SPEED) speed = SOLO_FLING_DROP_MIN_SPEED
+	if (speed > SOLO_FLING_MAX_HSPEED) return null
+	local v = dir * speed
+	return SoloFlingClear(s, Vector(v.x, v.y, 0), P.z) ? Vector(v.x, v.y, 0) : null
+}
+
 // Refine a candidate toward the drop, leaving 8–16u between the launch point and the edge.
 ::SoloFlingLedge <- function(f, P) {
 	local d = SoloFlat(P - f), dist = d.Length()
@@ -88,6 +113,8 @@
 		local v = SoloFlingVelocity(f, P)
 		if (v != null) return { pos = f, v = v }
 	}
+	local dv = SoloFlingDropVelocity(spot, P)
+	if (dv != null) return { pos = spot, v = dv, drop = true }
 	return null
 }
 
@@ -462,6 +489,17 @@
 	local f = SoloFling.s
 	local o = Solo.bot.GetOrigin(), from = SoloBotFloor()
 	local near = f.portal.IsValid() && (from - f.launch.pos).Length() < 12 && fabs(o.z - from.z) < 6
+	if ("drop" in f.launch) {
+		// walk off: keep the planned speed toward the edge, no jump; the air tick steers once the fall starts
+		if (!near && f.phase != "run") { SoloFling.s = null; SoloHud("봇: 현재 위치에서 포탈로 뛸 수 없음", 1.5); return }
+		local dv = f.launch.v
+		f.phase = "air"; f.t0 = Time(); f.last = o; f.descending <- false; f.takeoff <- o; f.drop <- dv
+		SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
+		SoloBotDriveWish(dv, 0)
+		SoloHud("봇: 포탈로 뛰어듦", 1.0)
+		SoloLog("fling: walking off the edge from " + SoloVecStr(o) + " v " + SoloVecStr(dv))
+		return
+	}
 	local v = near ? SoloFlingVelocity(from, f.portal.GetOrigin()) : null
 	// already running at it: a few units off the planned takeoff, the planned jump is still the one to take
 	if (v == null && near && f.phase == "run") v = f.launch.v
@@ -524,6 +562,21 @@
 		SoloLog("fling: exited " + SoloVecStr(f.last) + " -> " + SoloVecStr(o) + " v " + SoloVecStr(v))
 		SoloLog("fling: through the portal at speed " + v.Length())
 		return
+	}
+	if ("drop" in f && !f.descending) {
+		// walking to the edge: a slope or lip on the ledge must not count as the fall, only leaving the floor does
+		f.last = o
+		if (v.z < -40 && !SoloOnGround(bot)) f.descending = true
+		else {
+			if (t - f.t0 > 1.5 || !f.portal.IsValid()) {
+				SoloFling.s = null; SoloBotBrake()
+				SoloLog("fling: did not walk off the edge at " + SoloVecStr(o) + " v " + SoloVecStr(v))
+				SoloHud("봇: 포탈에 못 들어감", 1.2)
+				return
+			}
+			SoloBotDriveWish(f.drop, 0)
+			return
+		}
 	}
 	if (v.z < -10 || o.z < f.last.z - 1) f.descending = true
 	f.last = o
