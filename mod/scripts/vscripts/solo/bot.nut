@@ -2095,47 +2095,45 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 // The bot goes and dies (bot_die): not where the ping is, but at the nearest goo / deadly pit it can walk to - it walks
 // to the brink and leaps in, and respawns as a co-op player does (its portals go with it). Never a plain "kill" on
 // the spot: a bot bursting for no reason looks wrong.
-// A brink: a floor spot just outside a hazard box (SoloPath.hazards), not lower than its top, with nothing to stand on
-// over the box beside it (the leap goes down into it).
-::SOLO_DIE_SCAN_STEP <- 48.0     // along a hazard box's sides
-::SOLO_DIE_OUT <- 28.0           // the brink spot, this far out of the box (the body's half and a little)
-::SOLO_DIE_IN <- 64.0            // the leap's aim, this far into the box
-::SOLO_DIE_RANGE <- 3000.0       // brinks farther than this from the bot are not tried
-::SOLO_DIE_TRIES <- 3            // the nearest brinks tried one after another when there is no way to one
-::SOLO_DIE_LEAP_SECS <- 4.0      // the leap gives up (the bot did not die) after this
-::SoloDieLeap <- null            // { from, to, t0, jumped } the leap under way (SoloDieLeapTick)
+// A brink: where a walk straight out from the bot runs off its floor over a hazard box (SoloPath.hazards) - the box's
+// top open below the next step. The walkable floors may lie over a box too (mp_coop_catapult_catch: one goo box under
+// the whole room, the floors above its top), so it is the floor's end that counts, not the box's side.
+::SOLO_DIE_DIRS <- 24             // walks straight out from the bot
+::SOLO_DIE_STEP <- 24.0           // a walk's step
+::SOLO_DIE_RANGE <- 1200.0        // a walk's length
+::SOLO_DIE_IN <- 40.0             // the leap's aim, this far past the floor's end
+::SOLO_DIE_TRIES <- 3             // the nearest brinks tried one after another when there is no way to one
+::SOLO_DIE_LEAP_SECS <- 4.0       // the leap gives up (the bot did not die) after this
+::SoloDieLeap <- null             // { from, to, t0, jumped } the leap under way (SoloDieLeapTick)
+
+// the hazard box whose top is open under (x, y) from zTop down (nothing solid between), or null
+::SoloDieHazardBelow <- function(x, y, zTop) {
+	foreach (h in SoloPath.hazards) {
+		if (x < h.mins.x || x > h.maxs.x || y < h.mins.y || y > h.maxs.y || h.maxs.z > zTop) continue
+		local tr = SoloTrace(Vector(x, y, zTop), Vector(x, y, h.maxs.z - 1), SoloIgnore())
+		if (!tr.hit || tr.pos.z <= h.maxs.z + 1) return h
+	}
+	return null
+}
 
 ::SoloDieBrinks <- function() {
-	local o = Solo.bot.GetOrigin(), list = []
-	foreach (h in SoloPath.hazards) {
-		local lo = h.mins, hi = h.maxs
-		// the four sides: a point on the side, the outward direction
-		local sides = [
-			[Vector(lo.x, lo.y, 0), Vector(hi.x, lo.y, 0), Vector(0, -1, 0)],
-			[Vector(lo.x, hi.y, 0), Vector(hi.x, hi.y, 0), Vector(0, 1, 0)],
-			[Vector(lo.x, lo.y, 0), Vector(lo.x, hi.y, 0), Vector(-1, 0, 0)],
-			[Vector(hi.x, lo.y, 0), Vector(hi.x, hi.y, 0), Vector(1, 0, 0)]
-		]
-		foreach (s in sides) {
-			local a = s[0], b = s[1], out = s[2], len = (b - a).Length()
-			local n = (len / SOLO_DIE_SCAN_STEP).tointeger() + 1
-			for (local i = 0; i <= n; i++) {
-				local k = n > 0 ? i.tofloat() / n : 0.5
-				local p = a + (b - a) * k
-				local edge = Vector(p.x, p.y, o.z)
-				if (SoloFlat(edge - o).Length() > SOLO_DIE_RANGE) continue
-				local c = edge + out * SOLO_DIE_OUT
-				local f = SoloFindFloor(c.x, c.y, o.z + 200, hi.z - 8)
-				if (f == null || f.z < hi.z - 8 || SoloInHazard(f)) continue
-				if (SoloInEntSolid(f + Vector(0, 0, SOLO_KNEE), SOLO_HALF)) continue
-				local q = edge - out * SOLO_DIE_IN
-				// over the box beside it: nothing to stand on above its top (or only a floor in the hazard - goo's bottom)
-				local g = SoloFindFloor(q.x, q.y, f.z + 32, hi.z - 4)
-				if (g != null && !SoloInHazard(g)) continue
-				// the way in is open at chest height
-				if (SoloTrace(f + Vector(0, 0, 30), Vector(q.x, q.y, f.z + 30), SoloIgnore()).hit) continue
-				list.append({ spot = f, to = Vector(q.x, q.y, hi.z), d = (f - o).Length() })
+	local start = SoloBotFloor(), list = []
+	local n = (SOLO_DIE_RANGE / SOLO_DIE_STEP).tointeger()
+	for (local i = 0; i < SOLO_DIE_DIRS; i++) {
+		local ang = i * 2.0 * PI / SOLO_DIE_DIRS, dir = Vector(cos(ang), sin(ang), 0)
+		local p = start
+		for (local k = 0; k < n; k++) {
+			local next = p + dir * SOLO_DIE_STEP
+			if (SoloTrace(p + Vector(0, 0, 30), next + Vector(0, 0, 30), SoloIgnore()).hit) break   // a wall
+			local f = SoloFindFloor(next.x, next.y, p.z + 24, p.z - 40)
+			if (f != null && !SoloInHazard(f)) { p = f; continue }
+			// the floor ends: open into a hazard below?
+			local h = SoloDieHazardBelow(next.x, next.y, p.z + 8)
+			if (h != null) {
+				local to = p + dir * (SOLO_DIE_STEP + SOLO_DIE_IN)
+				list.append({ spot = p, to = Vector(to.x, to.y, h.maxs.z), d = k * SOLO_DIE_STEP })
 			}
+			break
 		}
 	}
 	list.sort(function(a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0) })
