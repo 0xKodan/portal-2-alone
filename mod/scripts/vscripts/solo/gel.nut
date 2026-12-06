@@ -366,7 +366,7 @@
 	if (g.launched == null) {
 		local d = SoloFlat(leg.from - o)
 		if (t - g.started > 4.0 || fabs(o.z - leg.from.z) > 24) {
-			SoloBotMoveDone(false, "봇: 파란 젤로 뛰어들 위치에 못 감")
+			SoloBotMoveFail("no_path", "봇: 파란 젤로 뛰어들 위치에 못 감")
 			return false
 		}
 		if (d.Length() > 5 || !SoloOnGround(bot)) {
@@ -384,7 +384,7 @@
 		foreach (sg in SoloFunnelSegs())
 			if (sg.ent == descent.seg.ent && (sg.s - descent.seg.s).Length() < 8) live = true
 		foreach (i, p in points) if (check.paint == null || ((check.paint >> (i * 2)) & 1) == 0) live = false
-		if (!live) { SoloBotMoveDone(false, "봇: 파란 젤 점프 경로가 바뀜"); return false }
+		if (!live) { SoloBotMoveFail("no_path", "봇: 파란 젤 점프 경로가 바뀜"); return false }
 		g.launched = t
 		g.deadline = t + leg.flight + 0.55
 		local want = SoloFlat(leg.to - o) * (1.0 / leg.flight)
@@ -413,7 +413,7 @@
 			local next = legs[g.leg]
 			local vz = next.vz - SOLO_GRAVITY * elapsed
 			local flight = SoloFallTime(vz, o.z - next.to.z)
-			if (flight <= 0) { SoloBotMoveDone(false, "봇: 파란 젤 반동이 부족함"); return false }
+			if (flight <= 0) { SoloBotMoveFail("no_path", "봇: 파란 젤 반동이 부족함"); return false }
 			g.deadline = t + flight + 0.55
 			local want = SoloFlat(next.to - o) * (1.0 / flight)
 			if (want.Length() > SOLO_FLING_MAX_HSPEED) want = SoloNorm(want) * SOLO_FLING_MAX_HSPEED
@@ -428,7 +428,7 @@
 	if (t > g.deadline || (!last && o.z < leg.to.z - 16)) {
 		SoloLog(format("gel: descent leg %d missed %s at %s, vel %s",
 			g.leg, SoloVecStr(leg.to), SoloVecStr(o), SoloVecStr(v)))
-		SoloBotMoveDone(false, last ? "봇: 파란 젤에서 유도 터널에 못 들어감" : "봇: 파란 젤 플랫폼에 착지 못 함")
+		SoloBotMoveFail("no_path", last ? "봇: 파란 젤에서 유도 터널에 못 들어감" : "봇: 파란 젤 플랫폼에 착지 못 함")
 		return false
 	}
 	local remain = SoloFallTime(v.z, o.z - leg.to.z)
@@ -591,7 +591,7 @@
 	local check = SoloGelMovementProbe(m, t, [{ pos = takeoff }, { pos = takeoff - r.dir * 8.0 }])
 	if (check.paint != null && (check.paint & 5) == 0) {
 		SoloLog(format("gel: no bounce paint at the take-off %s (mask %d)", SoloVecStr(takeoff), check.paint))
-		SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
+		SoloBotMoveFail("no_path", "봇: 출발점에서 파란 젤 반동을 얻지 못함")
 		return
 	}
 	local off = SoloFlat(takeoff - o), along = SoloDot(off, r.dir), lane = off - r.dir * along
@@ -616,7 +616,7 @@
 	// running along the line through the take-off; jump there, a tick or two early for the command's delay
 	if (!SoloOnGround(bot) || along < -24.0) {
 		SoloLog("gel: run-up lost the take-off at " + SoloVecStr(o) + " vel " + SoloVecStr(v))
-		SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
+		SoloBotMoveFail("no_path", "봇: 출발점에서 파란 젤 반동을 얻지 못함")
 		return
 	}
 	local vel = r.vel + lane * 4.0
@@ -634,7 +634,7 @@
 
 ::SoloBotGelTick <- function(t, m, wp, o, v) {
 	local bot = Solo.bot, takeoff = wp.gel.takeoff
-	if (t - m.wpT0 > 5.0) { SoloBotMoveDone(false, "봇: 파란 젤 점프 실패"); return }
+	if (t - m.wpT0 > 5.0) { SoloBotMoveFail("no_path", "봇: 파란 젤 점프 실패"); return }
 	if (!("gelMove" in m) || m.gelMove.k != m.k) m.gelMove <- { k = m.k, launched = null,
 		run = "runUp" in wp.gel ? (wp.gel.runUp != null ? clone wp.gel.runUp : null) : SoloGelRunUp(wp) }
 	local g = m.gelMove
@@ -651,7 +651,7 @@
 		} else if (v.z < -20.0) g.fell = true
 		if (o.z > g.peakZ) g.peakZ = o.z
 		if (g.launched != null) {}
-		else if (t - g.hopT > 1.5) SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
+		else if (t - g.hopT > 1.5) SoloBotMoveFail("no_path", "봇: 출발점에서 파란 젤 반동을 얻지 못함")
 		else if (g.run != null) SoloBotVel(Vector(g.run.vel.x, g.run.vel.y, v.z))
 		else SoloBotVel(Vector(0, 0, v.z))
 		return
@@ -689,7 +689,7 @@
 		} else if (check.paint != null || t - check.sent > 0.5) {
 			SoloLog("gel: no bounce paint at " + SoloVecStr(o) + " / takeoff " + SoloVecStr(takeoff) +
 				(check.paint != null ? format(" (mask %d)", check.paint) : " (probe timed out)"))
-			SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
+			SoloBotMoveFail("no_path", "봇: 출발점에서 파란 젤 반동을 얻지 못함")
 		}
 		return
 	}
@@ -715,7 +715,7 @@
 			SoloLog(format("gel: came down %.0fu short of %s at %s - %s", distance, SoloVecStr(wp.pos), SoloVecStr(o),
 				g.walkOn ? "walking the rest" : "no walk from here"))
 		}
-		if (!g.walkOn) { SoloBotMoveDone(false, "봇: 파란 젤 점프 착지 지점에 못 감"); return }
+		if (!g.walkOn) { SoloBotMoveFail("no_path", "봇: 파란 젤 점프 착지 지점에 못 감"); return }
 		local want = SoloNorm(d) * (distance * 8.0 < SOLO_WALK_SPEED ? distance * 8.0 : SOLO_WALK_SPEED)
 		SoloBotVel(Vector(want.x, want.y, v.z))
 		return
@@ -809,7 +809,7 @@
 		why = "came to rest short of the landing"
 	if (why != null) {
 		SoloLog("wall jump stopped (" + why + ") at " + SoloVecStr(o) + " vel " + SoloVecStr(v))
-		SoloBotMoveDone(false, "봇: 반발 젤 벽 점프 실패")
+		SoloBotMoveFail("no_path", "봇: 반발 젤 벽 점프 실패")
 		return
 	}
 	if (!state.launched) {
@@ -821,12 +821,12 @@
 			if (check.paint != null) {
 				state.checked = true
 				local now = route.pick(check.paint)
-				if (now == null) { SoloBotMoveDone(false, "봇: 마주 보는 두 벽에 반발 젤이 필요함"); return }
+				if (now == null) { SoloBotMoveFail("no_path", "봇: 마주 보는 두 벽에 반발 젤이 필요함"); return }
 				if (state.side == null || now.run.x != state.side.run.x || now.run.y != state.side.run.y) state.run = false
 				state.side = now
 			} else if (t - check.sent >= 0.5) {
 				state.checked = true
-				if (state.side == null) { SoloBotMoveDone(false, "봇: 마주 보는 두 벽에 반발 젤이 필요함"); return }
+				if (state.side == null) { SoloBotMoveFail("no_path", "봇: 마주 보는 두 벽에 반발 젤이 필요함"); return }
 			}
 			if (state.side == null) { SoloBotVel(Vector(0, 0, v.z)); return }
 		}

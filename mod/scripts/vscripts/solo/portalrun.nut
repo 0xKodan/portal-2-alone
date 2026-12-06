@@ -144,7 +144,7 @@
 		return
 	}
 	if (!r.entry.IsValid() || !r.exit.IsValid() || !SoloPortalOpen(r.entry) || !SoloPortalOpen(r.exit)) {
-		SoloBotMoveDone(false, "봇: 포탈이 닫힘"); return
+		SoloBotMoveFail("portal_closed", "봇: 포탈이 닫힘"); return
 	}
 	if (r.phase == "probe") {
 		if (r.probe.painted == null && t - r.probe.sent < 0.35) return
@@ -162,7 +162,7 @@
 		if ("speedRun" in m) delete m.speedRun
 	}
 	if (SoloPortalKey(r.entry) != r.entryKey || t - m.wpT0 > 6.0) {
-		SoloBotMoveDone(false, "봇이 포탈에 못 들어감"); return
+		SoloBotMoveFail("portal_enter_fail", "봇이 포탈에 못 들어감"); return
 	}
 	local crossed = SoloPortalRunCrossed(m, o, v, t)
 	m.lastOrg = o; m.lastCheckT = t

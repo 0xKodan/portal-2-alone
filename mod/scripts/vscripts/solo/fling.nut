@@ -406,7 +406,7 @@
 	// at all, or a patchy strip while a plain fling from a ledge also works: take the plain fling.
 	if (f.plannedMove != null && (ahead == 0 || painted * 3 < ahead)) {
 		SoloLog("propulsion fling: runway not painted (" + painted + "/" + ahead + ") - the planned fling is off")
-		SoloPropFlingFail(f, "봇: 활주로의 주황 젤이 바뀜 - 다시 지시해 주세요")
+		SoloPropFlingFail(f, SoloBriefMsg("fling_cant", "봇: 활주로의 주황 젤이 바뀜 - 다시 지시해 주세요"))
 		return
 	}
 	if (ahead == 0 || painted == 0 || (painted * 2 < ahead && SoloFlingLaunch(f.portal) != null)) {
@@ -435,7 +435,7 @@
 	f.phase = "go"
 	SoloBotGoToThen(f.start, [{ pos = f.start, type = "walk", portal = null, arrive = 4.0 }], function(ok) : (f, begin) {
 		if (SoloFling.s != f) return
-		if (!ok) { SoloPropFlingFail(f, "봇이 활주로 출발점까지 못 감"); return }
+		if (!ok) { SoloPropFlingFail(f, SoloBriefMsg("fling_cant", "봇이 활주로 출발점까지 못 감")); return }
 		begin()
 	})
 	SoloHud("봇: 활주로 출발점으로 이동", 1.2)
@@ -455,7 +455,7 @@
 	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity()
 	local done = function(msg) : (f) {
 		SoloBotHoldForward(false)
-		SoloPropFlingFail(f, msg)
+		SoloPropFlingFail(f, SoloBriefMsg("portal_enter_fail", msg))
 	}
 	if (bot.GetHealth() <= 0 || bot.GetMoveParent() != null) { done(null); return }
 	if ((o - f.last).Length() > 72) {
@@ -516,7 +516,7 @@
 
 ::SoloFlingOrdinary <- function(portal) {
 	local L = SoloFlingLaunch(portal)
-	if (L == null) { SoloFling.s = null; SoloHud("봇: 포탈로 뛰어들 자리를 못 찾음", 1.5); return }
+	if (L == null) { SoloFling.s = null; SoloHud(SoloBriefMsg("fling_cant", "봇: 포탈로 뛰어들 자리를 못 찾음"), 1.5); return }
 	SoloLog("fling: " + ("drop" in L ? "walk-off " : "") + "launch " + SoloVecStr(L.pos) + " v " + SoloVecStr(L.v) + " -> portal " + SoloVecStr(portal.GetOrigin()))
 	local f = { portal = portal, phase = "go", t0 = Time(), last = Solo.bot.GetOrigin(), launch = L }
 	SoloFling.s = f
@@ -528,7 +528,7 @@
 	if (SoloSettled() && (Solo.bot.GetOrigin() - start).Length() < 4) { SoloFlingRunOrLaunch(f); return }
 	SoloBotGoToThen(start, [{ pos = start, type = "walk", portal = null, arrive = 4.0 }], function(ok) : (f) {
 		if (SoloFling.s != f) return
-		if (!ok) { SoloFling.s = null; SoloHud("봇이 뛰어들 자리까지 못 감", 1.5); return }
+		if (!ok) { SoloFling.s = null; SoloHud(SoloBriefMsg("fling_cant", "봇이 뛰어들 자리까지 못 감"), 1.5); return }
 		SoloFlingRunOrLaunch(f)
 	})
 	SoloHud("봇: 포탈로 뛰어들 자리로 이동", 1.2)
@@ -570,7 +570,7 @@
 	if (!SoloOnGround(bot) || t - f.t0 > 2.0 || !f.portal.IsValid()) {
 		SoloFling.s = null; SoloBotBrake()
 		SoloLog("fling: run-up broke off at " + SoloVecStr(o))
-		SoloHud("봇: 포탈에 못 들어감", 1.2)
+		SoloHud(SoloBriefMsg("portal_enter_fail", "봇: 포탈에 못 들어감"), 1.2)
 		return
 	}
 	local vh = SoloFlat(f.launch.v), dir = SoloNorm(vh)
@@ -587,7 +587,7 @@
 	local near = f.portal.IsValid() && (from - f.launch.pos).Length() < 12 && fabs(o.z - from.z) < 6
 	if ("drop" in f.launch) {
 		// walk off: keep the planned speed toward the edge, no jump; the air tick steers once the fall starts
-		if (!near && f.phase != "run") { SoloFling.s = null; SoloHud("봇: 현재 위치에서 포탈로 뛸 수 없음", 1.5); return }
+		if (!near && f.phase != "run") { SoloFling.s = null; SoloHud(SoloBriefMsg("fling_cant", "봇: 현재 위치에서 포탈로 뛸 수 없음"), 1.5); return }
 		local dv = f.launch.v
 		f.phase = "air"; f.t0 = Time(); f.last = o; f.descending <- false; f.takeoff <- o; f.drop <- dv
 		SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
@@ -599,7 +599,7 @@
 	local v = near ? SoloFlingVelocity(from, f.portal.GetOrigin()) : null
 	// already running at it: a few units off the planned takeoff, the planned jump is still the one to take
 	if (v == null && near && f.phase == "run") v = f.launch.v
-	if (v == null) { SoloFling.s = null; SoloHud("봇: 현재 위치에서 포탈로 뛸 수 없음", 1.5); return }
+	if (v == null) { SoloFling.s = null; SoloHud(SoloBriefMsg("fling_cant", "봇: 현재 위치에서 포탈로 뛸 수 없음"), 1.5); return }
 	f.phase = "air"; f.t0 = Time(); f.last = o; f.descending <- false; f.takeoff <- o; f.jumpV <- v
 	SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
 	SoloBotFace(f.portal.GetOrigin())
@@ -619,7 +619,7 @@
 		if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { SoloFling.s = null; return }
 		local plannedMove = ("plannedMove" in f) ? f.plannedMove : null
 		if (t - f.t0 > (plannedMove != null ? 6.0 : 4.0)) {
-			SoloFling.s = null; SoloHud("봇: 포탈에서 나온 뒤 착지하지 못함")
+			SoloFling.s = null; SoloHud(SoloBriefMsg("blocked", "봇: 포탈에서 나온 뒤 착지하지 못함"))
 			if (plannedMove != null && plannedMove.onDone != null) plannedMove.onDone(false)
 			return
 		}
@@ -641,7 +641,7 @@
 	if (f.phase == "probe") {
 		if (f.probe.paint == null) {
 			if (t - f.probe.sent < 0.5) return
-			if (f.plannedMove != null) { SoloLog("propulsion fling: no paint reply"); SoloPropFlingFail(f, "봇: 활주로의 젤을 확인하지 못함"); return }
+			if (f.plannedMove != null) { SoloLog("propulsion fling: no paint reply"); SoloPropFlingFail(f, SoloBriefMsg("fling_cant", "봇: 활주로의 젤을 확인하지 못함")); return }
 			SoloLog("propulsion fling: no paint reply, trying an ordinary fling")
 			SoloFling.s = null; SoloFlingOrdinary(f.portal); return
 		}
@@ -667,7 +667,7 @@
 			if (t - f.t0 > 3.0 || !f.portal.IsValid()) {
 				SoloFling.s = null; SoloBotBrake()
 				SoloLog("fling: did not walk off the edge at " + SoloVecStr(o) + " v " + SoloVecStr(v))
-				SoloHud("봇: 포탈에 못 들어감", 1.2)
+				SoloHud(SoloBriefMsg("portal_enter_fail", "봇: 포탈에 못 들어감"), 1.2)
 				return
 			}
 			// the centre past the edge with the hull still on a rounded lip: the slow walk crept along it at 10 u/s
@@ -687,7 +687,7 @@
 		SoloBotBrake()
 		if (landed) SoloLog("fling: landed before portal at " + SoloVecStr(o) + " v " + SoloVecStr(v))
 		if (stayedOnLedge) SoloLog("fling: did not lift off at " + SoloVecStr(o) + " v " + SoloVecStr(v))
-		SoloHud("봇: 포탈에 못 들어감", 1.2)
+		SoloHud(SoloBriefMsg("portal_enter_fail", "봇: 포탈에 못 들어감"), 1.2)
 		return
 	}
 	// the first ticks: keep the jump's key held (a tick without input lets go of it and the jump left with less speed)
@@ -857,6 +857,6 @@ Solo.tickFns.append(SoloFlingTick)
 	local ok = portal.IsValid() && (portal in SoloPortal.info) && SoloPortalOpen(portal) && SoloPropFlingTry(portal, wp.gel.start, m)
 	if (ok) return
 	SoloLog("propulsion fling: planned run from " + SoloVecStr(wp.gel.start) + " is gone")
-	SoloHud("봇: 주황 젤 활주로로 포탈에 뛰어들 수 없음", 1.5)
+	SoloHud(SoloBriefMsg("fling_cant", "봇: 주황 젤 활주로로 포탈에 뛰어들 수 없음"), 1.5)
 	if (m.onDone != null) m.onDone(false)
 }

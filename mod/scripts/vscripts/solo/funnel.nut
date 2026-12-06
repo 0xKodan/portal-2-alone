@@ -319,7 +319,7 @@
 }
 
 ::SoloBotFunnelDeckTick <- function(t, m, wp, w, o, v, loc) {
-	if (t - m.fpT > 5.0) { SoloBotMoveDone(false, "봇: 터널 끝 캣워크에 내려오지 못함"); return }
+	if (t - m.fpT > 5.0) { SoloBotMoveFail("blocked", "봇: 터널 끝 캣워크에 내려오지 못함"); return }
 	local bot = Solo.bot, onDeck = fabs(o.z - w.deck.z) < 8 && SoloOnGround(bot)
 	if (m.fp == "out") {
 		if (onDeck && SoloFlat(w.deck - o).Length() < 24) {
@@ -362,7 +362,7 @@
 	if (!("fp" in m) || m.fpK != m.k) { m.fp <- "in"; m.fpK <- m.k; m.fpT <- t; m.fpJ <- 0.0; if ("fpA" in m) delete m.fpA; if ("fpLeap" in m) delete m.fpLeap; m.fpW <- wp.portal }
 	local w = m.fpW   // the funnel being ridden (after a change: the second one)
 	local loc = SoloFunnelLocate(w.chain, c)
-	if (t - m.fpT > 25.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
+	if (t - m.fpT > 25.0) { SoloBotMoveFail("funnel_stuck", "봇: 유도 터널에서 못 나옴"); return }
 	if (m.fp == "in") {
 		if ("descent" in w && !SoloBotGelDescentTick(t, m, w.descent, o, v)) return
 		if (loc != null && loc.d < SOLO_FUNNEL_R - 6) {
@@ -370,15 +370,15 @@
 			if (w.a1 == null) { SoloBotFinishFunnelRide(m, "봇: 유도 터널 탑승"); return }
 			return
 		}
-		if (t - m.fpT > 8.0) { SoloBotMoveDone(false, "봇이 유도 터널에 못 들어감"); return }
+		if (t - m.fpT > 8.0) { SoloBotMoveFail("funnel_no_path", "봇이 유도 터널에 못 들어감"); return }
 		if ("leapSeg" in w) {
 			// The beam can already slow the fall while the centre of the body is still outside its radius.
 			if (m.fpJ != 0.0 && t - m.fpJ > 2.5) {
-				SoloBotMoveDone(false, "봇이 유도 터널에 못 들어감")
+				SoloBotMoveFail("funnel_no_path", "봇이 유도 터널에 못 들어감")
 				return
 			}
 			if (m.fpJ == 0.0 && SoloOnGround(bot)) {
-				if (!SoloFunnelCanLeap(o, w.leapSeg)) { SoloBotMoveDone(false, "봇이 유도 터널로 뛸 자리를 못 찾음"); return }
+				if (!SoloFunnelCanLeap(o, w.leapSeg)) { SoloBotMoveFail("funnel_no_path", "봇이 유도 터널로 뛸 자리를 못 찾음"); return }
 				m.fpJ = t
 				v.z = SOLO_JUMP_SPEED
 				SoloLog("funnel: jumping into vertical beam from " + SoloVecStr(o))
@@ -425,7 +425,7 @@
 	}
 	if (m.fp == "ride") {
 		if (loc == null) {   // dropped out early (a portal hop puts us at the next segment's start - located again next tick)
-			if (t - m.fpT > 1.0 && SoloOnGround(bot)) { SoloBotMoveDone(false, "봇이 유도 터널에서 떨어짐"); return }
+			if (t - m.fpT > 1.0 && SoloOnGround(bot)) { SoloBotMoveFail("blocked", "봇이 유도 터널에서 떨어짐"); return }
 			return
 		}
 		if (SoloDot(v, w.chain[loc.i].f) < -40) {   // pushed the other way: a reversed beam
@@ -477,12 +477,12 @@
 			local f = w.chain[loc.i].f, d = x.to - c, ahead = SoloDot(d, f), lat = SoloFlat(d - f * ahead).Length()
 			if (fabs(f.z) < 0.5 && ahead > lat * 0.75 + 8.0) {
 				if (!("fxWait" in m)) { m.fxWait <- t; SoloLog(format("funnel: riding on %.0fu before crossing %.0fu over", ahead, lat)) }
-				if (t - m.fxWait > 20.0) { SoloBotMoveDone(false, "봇: 다른 유도 터널로 못 갈아탐"); return }
+				if (t - m.fxWait > 20.0) { SoloBotMoveFail("funnel_stuck", "봇: 다른 유도 터널로 못 갈아탐"); return }
 				m.fpT = t   // (the crossing's own time starts once it goes across)
 				return
 			}
 		}
-		if (t - m.fpT > 5.0) { SoloBotMoveDone(false, "봇: 다른 유도 터널로 못 갈아탐"); return }
+		if (t - m.fpT > 5.0) { SoloBotMoveFail("funnel_stuck", "봇: 다른 유도 터널로 못 갈아탐"); return }
 		if (loc != null && loc.d < SOLO_FUNNEL_R + 4) SoloFunnelStep(m, x.to)   // still in the first one
 		else if (SOLO_NATIVE_MOVE) {   // across the open air (air control), slowing down onto the other beam's axis
 			local vd = SoloFlat(x.to - c) * 4.0
@@ -501,7 +501,7 @@
 		if (loc == null || loc.d > SOLO_FUNNEL_R + 2) { m.fp = "down"; return }
 		// standing on the floor below already (a beam just above the floor still "holds" a body standing there)
 		if (SoloOnGround(bot) && v.z > -1 && fabs(o.z - T.z) < 24) { m.fp = "down"; return }
-		if (t - m.fpT > 4.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 못 나옴"); return }
+		if (t - m.fpT > 4.0) { SoloBotMoveFail("funnel_stuck", "봇: 유도 터널에서 못 나옴"); return }
 		// out toward the exit: sideways, and down when the floor is below (mp_coop_tbeam_redirect: in a doorway the sides
 		// were the door frame; the floor was 28u under the feet)
 		SoloFunnelStep(m, T + Vector(0, 0, 36))
@@ -550,12 +550,12 @@
 	local d = T + Vector(0, 0, 36) - c, ahead = SoloDot(d, f), latv = SoloFlat(d - f * ahead), lat = latv.Length()
 	if (ahead > lat * 0.75 + 8.0) {
 		if (!("foT" in m) || m.foK != m.k) { m.foT <- t; m.foK <- m.k; m.foA <- hold.along; m.foAT <- t; SoloLog(format("funnel: riding on %.0fu before getting out %.0fu over (centre %.0fu off the axis)", ahead, lat, hold.d)) }
-		if (t - m.foT > 20.0) { SoloBotMoveDone(false, "봇: 유도 터널에서 내릴 곳까지 못 감"); return false }
+		if (t - m.foT > 20.0) { SoloBotMoveFail("funnel_stuck", "봇: 유도 터널에서 내릴 곳까지 못 감"); return false }
 		m.fpT = t   // (the way out's own time starts once it goes out)
 		if (hold.along > m.foA + 4) { m.foA = hold.along; m.foAT = t }
 		// back onto the axis (a body pinned off it at a rim stays there), and once held up a little under it
 		local axis = sg.s + f * SoloDot(c - sg.s, f), held = t - m.foAT
-		if (held > 4.0) { SoloLog("funnel: held up at along " + hold.along + " - staying in the beam"); SoloBotMoveDone(false, "봇: 유도 터널 안에서 막힘"); return false }
+		if (held > 4.0) { SoloLog("funnel: held up at along " + hold.along + " - staying in the beam"); SoloBotMoveFail("funnel_stuck", "봇: 유도 터널 안에서 막힘"); return false }
 		local sink = held > 0.5 ? SOLO_FUNNEL_SINK : 0.0
 		if (held > 0.5 && !("foSink" in m)) { m.foSink <- true; SoloLog(format("funnel: held up at along %.0f at %s - sinking under the axis", hold.along, SoloVecStr(c))) }
 		local off = axis - Vector(0, 0, sink) - c
@@ -568,7 +568,7 @@
 	local fl = SoloFindFloor(P.x, P.y, c.z - 30.0, c.z - 200.0)
 	if (fl == null || SoloInHazard(fl)) {
 		SoloLog("funnel: no floor beside the beam at " + SoloVecStr(P) + " - staying in it")
-		SoloBotMoveDone(false, "봇: 유도 터널 옆에 내릴 바닥이 없음")
+		SoloBotMoveFail("no_floor", "봇: 유도 터널 옆에 내릴 바닥이 없음")
 		return false
 	}
 	m.fpGo <- true; m.fpGoK <- m.k
@@ -761,7 +761,7 @@
 	SoloBot.doorWait = null
 	SoloLog("funnel ping: searching reachable entry near " + SoloVecStr(guide))
 	SoloPathStart(from, guide, function(path, partial) {
-		if (path == null) { SoloHud("봇: 유도 터널까지 갈 길을 못 찾음", 1.5); return }
+		if (path == null) { SoloHud(SoloBriefMsg("funnel_no_path", "봇: 유도 터널까지 갈 길을 못 찾음"), 1.5); return }
 		SoloBotFollow(path, path[path.len() - 1].pos, null)
 	}, function(p) : (chain) {
 		if (SoloFunnelEntry(chain, p) == null) return null

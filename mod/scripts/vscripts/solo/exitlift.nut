@@ -154,7 +154,7 @@
 		SoloBotGoToThen(lift.entry, [{ pos = lift.floor, type = "walk", portal = null, arrive = 6.0 }], function(ok) : (lift) {
 			if (SoloExitLift.target != lift || !lift.ent.IsValid()) return
 			SoloExitLift.target = null
-			SoloHud(SoloInLift(lift, Solo.bot) ? "봇: 엔딩 리프트 탑승" : "봇이 엔딩 리프트까지 못 감", 1.5)
+			SoloHud(SoloInLift(lift, Solo.bot) ? "봇: 엔딩 리프트 탑승" : SoloBriefMsg("lift_no_path", "봇이 엔딩 리프트까지 못 감"), 1.5)
 		})
 		return
 	}
@@ -166,7 +166,7 @@
 			SoloHud("봇: 엔딩 리프트 탑승 (위치 보정)", 1.5)
 			return
 		}
-		SoloHud("봇이 엔딩 리프트까지 못 감", 1.5)
+		SoloHud(SoloBriefMsg("lift_no_path", "봇이 엔딩 리프트까지 못 감"), 1.5)
 	}
 	local appr = SoloExitApproach(lift)
 	if (appr == null) { SoloBotGoToThen(lift.floor, null, null); return }
