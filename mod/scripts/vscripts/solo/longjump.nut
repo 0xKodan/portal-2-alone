@@ -135,6 +135,31 @@
 	return true
 }
 
+// A long jump the native search found (path.nut SoloPathNativeEnd, waypoint type 11): [11, land xyz, start xyz, dir xy,
+// blue xyz, orange, h, flight, cells, gapLo, gapHi]. The strip's cells are counted back from the bounce cell the way
+// SoloLongjumpLandings walks them; bit k-1 of the gap masks (k 1..20, 21..40) marks a bare one. The live check before
+// the run asks the same thinned strip cells and the bounce cell.
+::SoloLongjumpNativeRun <- function(raw) {
+	if (raw.len() < 18) return null
+	local start = Vector(raw[4], raw[5], raw[6]), dir = Vector(raw[7], raw[8], 0), p = Vector(raw[9], raw[10], raw[11])
+	local count = raw[15].tointeger(), gapLo = raw[16].tointeger(), gapHi = raw[17].tointeger()
+	local step = fabs(dir.x) > 0.1 && fabs(dir.y) > 0.1 ? SOLO_CELL * 1.4142 : SOLO_CELL
+	local cells = [], last = p
+	for (local k = 1; k <= count; k++) {
+		local f = SoloPropulsionFloor(p - dir * (step * k), last.z)
+		if (f == null) break
+		last = f
+		local bare = k <= 20 ? (gapLo & (1 << (k - 1))) != 0 : (gapHi & (1 << (k - 21))) != 0
+		if (!bare) cells.append(f)
+	}
+	if (cells.len() == 0) { SoloLog("path native: long jump strip has no floor in the script"); return null }
+	local samples = [], n = cells.len() < 10 ? cells.len() : 10
+	for (local i = 0; i < n; i++) samples.append({ pos = cells[(i * cells.len() / n).tointeger()] })
+	samples.append({ pos = p })
+	return { start = start, dir = dir, takeoff = p - dir * (step * 0.5), blue = p, orange = raw[12].tofloat(),
+		h = raw[13].tofloat(), vz = SOLO_LONGJUMP_VZ, flight = raw[14].tofloat(), samples = samples }
+}
+
 // ---- Runways the map fix names: searched first ----------------------------------------------------------------------
 // Found the ordinary way, a runway comes up only once the search has walked onto its bounce cells and probed the strip
 // behind them, a dozen cells per round trip, eight directions per painted cell: in mp_coop_paint_longjump_intro (the

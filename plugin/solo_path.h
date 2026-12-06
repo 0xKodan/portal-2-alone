@@ -33,6 +33,12 @@ static constexpr float PROP_MAX = 800.0f;
 static constexpr float PROP_ACCEL = 500.0f;
 static constexpr float PROP_RAMP_ACCEL = 1000.0f;
 static constexpr int PROP_SAMPLES = 12;
+// long jump: a propulsion strip straight into bounce paint (longjump.nut SOLO_LONGJUMP_*)
+static constexpr float LONGJUMP_VZ = 490.0f;
+static constexpr float LONGJUMP_MIN_ORANGE = 72.0f;
+static constexpr float LONGJUMP_TRIM_LO = 0.80f;
+static constexpr float LONGJUMP_TRIM_HI = 1.12f;
+static constexpr int LONGJUMP_CELLS = 40;
 static constexpr float HEURISTIC_W = 1.2f;
 static constexpr double SLICE_MS = 6.0;
 
@@ -50,7 +56,8 @@ enum WpType : int {
     WP_FUNNEL = 7,
     WP_GEL = 8,
     WP_WALLJUMP = 9,
-    WP_PROPULSION = 10
+    WP_PROPULSION = 10,
+    WP_LONGJUMP = 11
 };
 
 struct Vec {
@@ -252,6 +259,15 @@ struct PropRun {
     unsigned int paint = 0;
 };
 
+// A long jump (longjump.nut SoloLongjumpLandings): the run from `start` along `dir` over `cells` strip cells (the
+// cells counted back from the bounce cell `blue`; bit k-1 of the gap masks marks a bare one), the bounce, the flight.
+struct LongJump {
+    Vec start, dir, blue;
+    float orange = 0.0f, h = 0.0f, flight = 0.0f;
+    int cells = 0;
+    unsigned int gapLo = 0, gapHi = 0;
+};
+
 struct FunnelSeg {
     int entIdx = 0;
     Vec s, f;
@@ -359,6 +375,7 @@ struct SearchState {
     std::unordered_map<int64_t, unsigned int> gelCache;
     std::unordered_map<int64_t, unsigned int> paintCache;
     std::vector<PropRun> propRuns;
+    std::vector<LongJump> longJumps;
     int expanded = 0;
     int nearestIdx = 0;
     float nearestDist = 1e30f;
@@ -398,6 +415,7 @@ struct SearchState {
         gelCache.clear();
         paintCache.clear();
         propRuns.clear();
+        longJumps.clear();
         expanded = 0;
         nearestIdx = 0;
         nearestDist = 1e30f;
@@ -741,7 +759,8 @@ struct SearchState {
                   const Vec* gelTakeoff = nullptr, float gelDelay = 0.0f, bool gelFromBridge = false) {
         if (InHazard(pos)) return;
         const Vec& curPos = nodes[curIdx].pos;
-        if (type != WP_PORTAL && type != WP_PORTAL_FLIGHT && type != WP_FUNNEL && type != WP_GEL && type != WP_PROPULSION) {
+        if (type != WP_PORTAL && type != WP_PORTAL_FLIGHT && type != WP_FUNNEL && type != WP_GEL && type != WP_PROPULSION &&
+            type != WP_LONGJUMP) {
             if (CrossesFunnel(curPos, pos)) return;
         }
         if (type != WP_PORTAL && type != WP_PORTAL_FLIGHT && type != WP_FUNNEL) {
@@ -923,7 +942,7 @@ struct SearchState {
 
     // propulsion.nut SoloPropulsionFloor: the floor within 26u of z (world, entity floors and light bridges)
     bool PropFloor(const Vec& pos, float z, Vec& out, bool& onBridge) {
-        return FindFloor(pos.x, pos.y, z + 26.0f, z - 26.0f, out, onBridge, false);
+        return FindFloor(pos.x, pos.y, z + 26.0f, z - 26.0f, out, onBridge);
     }
 
     // A straight propulsion runway in each of the eight directions off a speed painted node, then the flight off its
@@ -1020,6 +1039,130 @@ struct SearchState {
                 PushNode(curIdx, f, length * 0.65f + d * WALK_SPEED / horizontal + 60.0f, WP_PROPULSION, ri, fob);
                 break;
             }
+        }
+    }
+
+    // longjump.nut SoloLongjumpArcClear: the whole box (centre, sides, half sides, front corners) at the feet, waist
+    // and head along the long, fast arc
+    bool LongjumpArcClear(const Vec& from, const Vec& to, float flight, float vz) {
+        Vec delta = Flat(to - from);
+        Vec dir = FlatNorm(delta);
+        Vec side = Vec{ -dir.y, dir.x, 0.0f } * HALF, front = dir * HALF;
+        const Vec offs[8] = { Vec{}, side, side * -1.0f, side * 0.5f, side * -0.5f, front, front + side, front - side };
+        Vec prev = from;
+        const int steps = 24;
+        for (int i = 1; i <= steps; ++i) {
+            float t = flight * ((float)i / steps);
+            Vec p = from + delta * ((float)i / steps) + Vec{ 0.0f, 0.0f, vz * t - GRAVITY * t * t * 0.5f };
+            if (InHazard(p) || CrossesFunnel(prev, p)) return false;
+            const float zs[3] = { 6.0f, 36.0f, 70.0f };
+            for (float z : zs) {
+                Vec a = prev + Vec{ 0.0f, 0.0f, z }, b = p + Vec{ 0.0f, 0.0f, z };
+                if (z != 36.0f && SegmentBlocked(a, b)) return false;
+                for (const auto& o : offs) if (Trace(a + o, b + o).hit) return false;
+            }
+            prev = p;
+        }
+        return true;
+    }
+
+    // Long jumps from this node (longjump.nut SoloLongjumpLandings, which the script search found only by walking onto
+    // the bounce cells and probing the strip behind them a batch per round trip - 10 s in mp_coop_paint_longjump_intro).
+    // Here the node is the run's start: along each direction the next cell must be speed paint, the strip goes on
+    // (one bare cell at a time is still the same hand painted strip) and must end in bounce paint.
+    void ExpandLongjumps(int curIdx, unsigned int gel) {
+        const Vec from = nodes[curIdx].pos;
+        const float toGoal = Len(goal - from);
+        for (int di = 0; di < 8; ++di) {
+            const Vec& dir = DIRS[di];
+            float step = di < 4 ? CELL : CELL * 1.4142f;
+            Vec last = from, blue;
+            int orangeCells = (gel & 2u) ? 1 : 0, gap = 0, k = 1, lastOrange = 0;
+            bool found = false;
+            unsigned int gapBits[2] = { 0, 0 };
+            for (; k <= LONGJUMP_CELLS; ++k) {
+                Vec f; bool ob = false;
+                if (!PropFloor(from + dir * (step * k), last.z, f, ob)) break;
+                if (fabsf(f.z - last.z) > STEP_UP || InHazard(f)) break;
+                unsigned int paint = PaintAt(f, ob);
+                if (k == 1 && (paint & 2u) == 0) break;
+                if (paint & 2u) { orangeCells++; gap = 0; lastOrange = k; }
+                else if (paint & 1u) {
+                    if (lastOrange == k - 1) { blue = f; found = true; }
+                    break;
+                } else {
+                    if (++gap > 1) break;
+                    gapBits[(k - 1) / 20] |= 1u << ((k - 1) % 20);
+                }
+                last = f;
+            }
+            if (!found) continue;
+            float orange = orangeCells * step;
+            if (orange < LONGJUMP_MIN_ORANGE) continue;
+            // the strip back from the bounce cell: cells k-1 .. 1, the bare ones marked (the node's own cell is the start)
+            int cells = k - 1;
+            unsigned int gapLo = 0, gapHi = 0;
+            for (int j = 1; j <= cells; ++j) {
+                int fwd = k - j;   // cell index counted from the node
+                if (gapBits[(fwd - 1) / 20] & (1u << ((fwd - 1) % 20))) {
+                    if (j <= 20) gapLo |= 1u << (j - 1); else gapHi |= 1u << (j - 21);
+                }
+            }
+            float e = WALK_SPEED * WALK_SPEED + 2.0f * PROP_ACCEL * orange;
+            if (e > PROP_MAX * PROP_MAX) e = PROP_MAX * PROP_MAX;
+            float h = sqrtf(e), vz = LONGJUMP_VZ;
+            Vec takeoff = blue - dir * (step * 0.5f);
+            float above = takeoff.z + vz * vz / (2.0f * GRAVITY), below = takeoff.z - 400.0f;
+            float reachMax = h * LONGJUMP_TRIM_HI * FallTime(vz, 400.0f);
+            bool hasBest = false;
+            Vec bestF;
+            float bestD = 0.0f, bestFlight = 0.0f, bestScore = 0.0f;
+            for (float d = floorf(reachMax / 16.0f) * 16.0f; d >= 144.0f; d -= 16.0f) {
+                Vec q = takeoff + dir * d;
+                Vec f; bool fob = false;
+                if (!FindFloor(q.x, q.y, above, below, f, fob)) continue;
+                int64_t fk = CellKey(f);
+                auto fit = nodeByKey.find(fk);
+                if (fit != nodeByKey.end() && nodes[fit->second].closed) continue;
+                if (InHazard(f)) continue;
+                float flight = FallTime(vz, takeoff.z - f.z);
+                if (flight <= 0.0f) continue;
+                float natural = h * flight;
+                if (d > natural * LONGJUMP_TRIM_HI || d < natural * LONGJUMP_TRIM_LO) continue;
+                float score = fabsf(d - natural) + Len(f - goal) * 0.25f;
+                if (hasBest && score >= bestScore) continue;
+                // room for the whole body on both sides of the landing point along the flight
+                bool inside = true;
+                const float os[2] = { -40.0f, 24.0f };
+                for (float o : os) {
+                    Vec g; bool gob = false;
+                    if (!FindFloor(f.x + dir.x * o, f.y + dir.y * o, f.z + STEP_UP, f.z - STEP_UP, g, gob, false)) inside = false;
+                }
+                if (!inside) continue;
+                // and across it: a narrow walkway's handrails must not be under the body's sides
+                Vec waist = f + Vec{ 0.0f, 0.0f, 36.0f }, across = Vec{ -dir.y, dir.x, 0.0f } * (HALF + 6.0f);
+                if (Trace(waist, waist + across).hit || Trace(waist, waist - across).hit) continue;
+                if (WalkableW(blue, f, HALF)) continue;   // no gap: plain walking gets there
+                if (!LongjumpArcClear(takeoff, f, flight, vz)) continue;
+                hasBest = true;
+                bestF = f; bestD = d; bestFlight = flight; bestScore = score;
+            }
+            if (!hasBest || Len(bestF - goal) >= Len(blue - goal) - CELL || Len(bestF - goal) >= toGoal - CELL) continue;
+            LongJump lj;
+            lj.start = from;
+            lj.dir = dir;
+            lj.blue = blue;
+            lj.orange = orange;
+            lj.h = h;
+            lj.flight = bestFlight;
+            lj.cells = cells;
+            lj.gapLo = gapLo;
+            lj.gapHi = gapHi;
+            int li = (int)longJumps.size();
+            longJumps.push_back(lj);
+            Vec bf; bool bfob = false;
+            FindFloor(bestF.x, bestF.y, bestF.z + 2.0f, bestF.z - 2.0f, bf, bfob, false);
+            PushNode(curIdx, bestF, Len(blue - from) * 0.65f + bestD * WALK_SPEED / h + 60.0f, WP_LONGJUMP, li, bfob);
         }
     }
 
@@ -1121,6 +1264,7 @@ struct SearchState {
         unsigned int gel = NodeGel(curIdx);
         if (gel & 1u) ExpandBounceGel(curIdx, gel);
         if (gel & 2u) ExpandPropulsion(curIdx);
+        if (enableGel) ExpandLongjumps(curIdx, gel);
     }
 
     // ---- Post-processing: Centering, Reverse Smoothing, Portal Lanes ----
@@ -1303,6 +1447,12 @@ struct SearchState {
                     "[%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.4f,%.4f,%.1f,%.1f,%.1f,%.1f,%.4f,%.1f,%u]",
                     (int)w.type, w.pos.x, w.pos.y, w.pos.z, r.takeoff.x, r.takeoff.y, r.takeoff.z, r.dir.x, r.dir.y,
                     r.lip.x, r.lip.y, r.lip.z, r.length, r.slope, r.horizontal, r.paint);
+            } else if (w.type == WP_LONGJUMP && w.refIdx >= 0 && w.refIdx < (int)longJumps.size()) {
+                const LongJump& j = longJumps[w.refIdx];
+                _snprintf_s(item, sizeof(item), _TRUNCATE,
+                    "[%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.4f,%.4f,%.1f,%.1f,%.1f,%.1f,%.1f,%.3f,%d,%u,%u]",
+                    (int)w.type, w.pos.x, w.pos.y, w.pos.z, j.start.x, j.start.y, j.start.z, j.dir.x, j.dir.y,
+                    j.blue.x, j.blue.y, j.blue.z, j.orange, j.h, j.flight, j.cells, j.gapLo, j.gapHi);
             } else if (w.type == WP_FUNNEL || w.type == WP_WALLJUMP) {
                 _snprintf_s(item, sizeof(item), _TRUNCATE,
                     "[%d,%.1f,%.1f,%.1f,%d]",
@@ -1350,6 +1500,7 @@ struct SearchState {
         gelCache.clear();
         paintCache.clear();
         propRuns.clear();
+        longJumps.clear();
 
         // Check if start pos is on a light bridge (for bounce gel)
         bool startBridge = false;
