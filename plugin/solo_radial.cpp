@@ -931,7 +931,36 @@ static bool HoleFind(int skipIdx, const float* eye, const float* pos, const floa
     return true;
 }
 
+// Fizzlers that are on right now (world boxes), sent by the script before a spot search (solo_fizzlers). A portal shot
+// does not get past one, and walking through one fizzles the walker's portals - neither shows in a trace (triggers).
+struct FizzBox { float mins[3], maxs[3]; };
+static std::vector<FizzBox> g_fizzlers;
+static bool g_fizzWalk = false;   // the bot has a portal open that crossing a fizzler would take away
+
+// does segment a-b pass through the box grown by `grow` (negative: shrunk)?
+static bool SegHitsBox(const float* a, const float* b, const FizzBox& bx, float grow) {
+    float t0 = 0.0f, t1 = 1.0f;
+    for (int i = 0; i < 3; i++) {
+        float lo = bx.mins[i] - grow, hi = bx.maxs[i] + grow, d = b[i] - a[i];
+        if (fabsf(d) < 0.0001f) {
+            if (a[i] <= lo || a[i] >= hi) return false;
+            continue;
+        }
+        float u = (lo - a[i]) / d, v = (hi - a[i]) / d;
+        if (u > v) { float s = u; u = v; v = s; }
+        if (u > t0) t0 = u;
+        if (v < t1) t1 = v;
+        if (t0 > t1) return false;
+    }
+    return true;
+}
+static bool SegHitsFizzler(const float* a, const float* b, float grow) {
+    for (const auto& bx : g_fizzlers) if (SegHitsBox(a, b, bx, grow)) return true;
+    return false;
+}
+
 static bool ShotLineClear(int skipIdx, const float* eye, const float* aimAt) {
+    if (SegHitsFizzler(eye, aimAt, -0.5f)) return false;   // the shot fizzles in the field
     alignas(16) char tr[256] = {};
     if (!TracePortalRay(skipIdx, eye, aimAt, SOLO_MASK_SHOT_PORTAL, true, tr)) return false;
     unsigned short flags = *reinterpret_cast<const unsigned short*>(tr + 66);
@@ -1017,6 +1046,14 @@ static inline float Dist3(const float* a, const float* b) {
     return sqrtf(dx * dx + dy * dy + dz * dz);
 }
 
+// A spot whose straight way from the bot runs through a fizzler, while the bot has a portal to lose: tried last (the
+// script checks the real path before walking it)
+static float FizzWalkPenalty(const float* from, const float* F) {
+    if (!g_fizzWalk || g_fizzlers.empty()) return 0.0f;
+    float a[3] = { from[0], from[1], from[2] + 36.0f }, b[3] = { F[0], F[1], F[2] + 36.0f };
+    return SegHitsFizzler(a, b, 16.0f) ? 4000.0f : 0.0f;
+}
+
 static void FindFireSpotsThrough(
     int botIdx, const float* from, float eyeH, const float* humanOrg, const float* humanEye,
     const float* pingPos, const float* pingN, const float* holePos, const float* throughN, float slack,
@@ -1072,7 +1109,7 @@ static void FindFireSpotsThrough(
             cd.pos[k] = F[k];
             cd.aim[k] = a[k] + pingN[k] * 1.5f;
         }
-        cd.cost = Dist3(F, from) + fabsf(F[2] - from[2]) + 2.0f * Dist3(a, pingPos);
+        cd.cost = Dist3(F, from) + fabsf(F[2] - from[2]) + 2.0f * Dist3(a, pingPos) + FizzWalkPenalty(from, F);
         cd.hasWalk = false;
         cands.push_back(cd);
     }
@@ -1134,7 +1171,7 @@ static void FindFireSpotsPlain(
         if (dup) continue;
         FireSpotCand cd = {};
         for (int k = 0; k < 3; k++) { cd.pos[k] = F[k]; cd.aim[k] = aimAt[k]; }
-        cd.cost = Dist3(F, from) + fabsf(F[2] - from[2]);
+        cd.cost = Dist3(F, from) + fabsf(F[2] - from[2]) + FizzWalkPenalty(from, F);
         cd.hasWalk = false;
         cands.push_back(cd);
     }
@@ -1175,7 +1212,7 @@ static void FindFireSpotsPlain(
             if (tr[55] != 0 || *reinterpret_cast<const float*>(tr + 44) < 1.0f) continue;
             FireSpotCand cd = {};
             for (int k = 0; k < 3; k++) { cd.pos[k] = over[k]; cd.walk[k] = hit[k]; cd.aim[k] = aimAt[k]; }
-            cd.cost = Dist3(hit, from) + fabsf(hit[2] - from[2]);
+            cd.cost = Dist3(hit, from) + fabsf(hit[2] - from[2]) + FizzWalkPenalty(from, hit);
             cd.hasWalk = true;
             cands.push_back(cd);
         }
@@ -3289,6 +3326,21 @@ public:
                     outN[0], outN[1], outN[2], outC[0], outC[1], outC[2]);
             }
             ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        // solo_fizzlers clear <walk 0|1> | add <mins xyz> <maxs xyz>: the fizzlers on now, for the spot search
+        if (_stricmp(args.argv[0], "solo_fizzlers") == 0 && args.argc >= 2) {
+            if (_stricmp(args.argv[1], "clear") == 0) {
+                g_fizzlers.clear();
+                g_fizzWalk = args.argc >= 3 && atoi(args.argv[2]) != 0;
+            } else if (_stricmp(args.argv[1], "add") == 0 && args.argc >= 8) {
+                FizzBox bx = {};
+                for (int k = 0; k < 3; k++) {
+                    bx.mins[k] = (float)atof(args.argv[2 + k]);
+                    bx.maxs[k] = (float)atof(args.argv[5 + k]);
+                }
+                g_fizzlers.push_back(bx);
+            }
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_firespots") == 0 && args.argc >= 18) {

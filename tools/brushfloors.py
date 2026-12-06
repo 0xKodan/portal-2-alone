@@ -183,6 +183,10 @@ def extract(src):
             if e.get("StartDisabled") != "1" and e.get("targetname").lower() not in toggled:
                 cleansers.append(e.get("model"))
     result["__cleansers"] = sorted(set(cleansers), key=lambda m: int(m[1:]))
+    # fizzlers that start switched off: the runtime follows their Enable/Disable inputs from there
+    off = [e.get("model") for e in ents if e.classname == "trigger_portal_cleanser" and e.get("model").startswith("*")
+           and e.get("StartDisabled") == "1"]
+    result["__cleansersoff"] = sorted(set(off), key=lambda m: int(m[1:]))
     # world player-clip walls: brushes of the world model that block only players (railings' invisible collision,
     # mp_coop_bridge_catch). VScript's TraceLine does not hit them, so the bot planned along railings it could not
     # pass. Only upright blocks count: flat-topped, at least WALL_CLIP_H tall - low or sloped clips are ramps and step
@@ -433,6 +437,7 @@ def write_nut(mapname, data):
              "// wall: false when the map switches the brush on/off (state unknown) -> floor only",
              "::SoloBrushFloorData <- {"]
     cleansers = data.pop("__cleansers", [])
+    cleansers_off = data.pop("__cleansersoff", [])
     clips = data.pop("__clips", [])
     clip_floors = data.pop("__clipfloors", [])
     statics = data.pop("__statics", [])
@@ -451,6 +456,8 @@ def write_nut(mapname, data):
     lines.append("}")
     lines.append("// always-on fizzlers (trigger_portal_cleanser models)")
     lines.append("::SoloStaticCleansers <- [%s]" % ", ".join('"%s"' % m for m in cleansers))
+    lines.append("// fizzlers that start switched off (trigger_portal_cleanser models)")
+    lines.append("::SoloStartOffCleansers <- [%s]" % ", ".join('"%s"' % m for m in cleansers_off))
     lines.append("// world player-clip walls (convex brushes, world space): TraceLine does not see them")
     lines.append("::SoloWorldClips <- [%s]" % ", ".join(
         "[" + ", ".join("%.4f, %.4f, %.4f, %.2f" % pl for pl in bp) + "]" for bp in clips))

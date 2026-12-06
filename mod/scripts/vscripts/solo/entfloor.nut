@@ -29,6 +29,8 @@
 ::SoloWorldClipFloors <- []   // world player clips filling a hole in a floor: their top polygons (world space)
 ::SoloStaticSolids <- []   // thin upright pieces of solid static props (railings), grown sideways: convex brushes in world space
 try { IncludeScript("solo/maps/" + GetMapName()) } catch (e) { printl("[SOLO] no brush floor data for " + GetMapName()) }
+// fizzlers: follow their switching from map start (portals.nut; needs SoloStartOffCleansers from the data above)
+if (SoloFizz.list == null) SoloFizzHook()
 printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 
 // entities whose floors are phantoms: left out by name, per map. mp_coop_tbeam_maze: the exit stairs are world brushes
