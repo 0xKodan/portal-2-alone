@@ -911,8 +911,11 @@ struct SearchState {
                     if (latest < 0.0f) continue;
                     if (delay > latest) delay = latest;
                 }
+                // off the floor: the straight arc first (a running jump onto the gel keeps its speed - gel.nut
+                // SoloBotGelRunTick), the wait at the shelf's face only when that arc hits it (same as SoloBounceLandings)
                 float waits[3] = { delay, delay * 0.5f, 0.0f };
                 int wCount = (fromBridge && delay > 0.0f) ? 3 : 1;
+                if (!fromBridge) { waits[0] = 0.0f; waits[1] = delay; wCount = delay > 0.0f ? 2 : 1; }
                 bool found = false;
                 for (int wi = 0; wi < wCount; ++wi) {
                     float wait = waits[wi];

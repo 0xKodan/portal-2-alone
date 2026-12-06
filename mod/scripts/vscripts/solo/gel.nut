@@ -532,6 +532,17 @@
 	return null
 }
 
+// The jump the gel bounces at once: the real key (cmd2 +jump), as the wall jumps and leap jumps use. The drive's jump
+// button (solo_botdrive) goes into the usercmd only inside the movement code, after the player's own pressed buttons
+// were taken from the command: the body jumped, but the paint's bounce-on-jump never saw a press - an ordinary jump,
+// the bounce only on landing (log: "LANDING bounce: an ordinary jump first (rose 39u)", standing on paint mask 5).
+// Released by SoloLater, and again by the hop tick (a new order clears SoloLater's).
+::SoloBotGelJump <- function(wish) {
+	SoloBotDriveWish(wish, 0)
+	SoloBotCmd("+jump")
+	SoloLater(0.1, function() { SoloBotCmd("-jump") })
+}
+
 ::SoloBotGelRunTick <- function(t, m, g, wp, o, v) {
 	local bot = Solo.bot, r = g.run, takeoff = wp.gel.takeoff
 	if (r.stage == 0) {
@@ -563,7 +574,7 @@
 	}
 	local vel = r.vel + lane * 4.0
 	if (along <= SoloFlat(v).Length() * 0.034 + 1.0) {
-		SoloBotDriveJump(vel)
+		SoloBotGelJump(vel)
 		g.hopT <- t
 		m.wpT0 = t   // the flight gets its own time (the run-up and paint check used up part of it)
 		SoloLog(format("gel: running jump at %s, %.0f u/s toward %s", SoloVecStr(o), SoloFlat(v).Length(), SoloVecStr(wp.pos)))
@@ -581,7 +592,8 @@
 	// keeping the horizontal speed it had; it does not first jump normally and bounce on the way back down
 	if (g.launched == null && "hopT" in g) {
 		// which bounce it was: the jump's own (at once, still low) or a landing one after an ordinary jump (rose, then fell)
-		if (!("hopZ" in g)) { g.hopZ <- o.z; g.peakZ <- o.z; g.fell <- false }
+		if (!("hopZ" in g)) { g.hopZ <- o.z; g.peakZ <- o.z; g.fell <- false; g.jumpUp <- false }
+		if (!g.jumpUp && t - g.hopT > 0.15) { g.jumpUp = true; SoloBotCmd("-jump") }
 		if (v.z > 300.0) {
 			g.launched = t; g.bounceT <- t
 			SoloLog(format("gel: bounced off the gel at %s vz %.0f, %.0f u/s across, %.2fs after the jump%s", SoloVecStr(o), v.z,
@@ -617,7 +629,7 @@
 		if (check.paint != null && (check.paint & (SOLO_NATIVE_MOVE && !fromBridge ? 1 : 5)) != 0) {
 			// native: a jump on repulsion gel - the engine bounces the body up at once
 			if (SOLO_NATIVE_MOVE) {
-				SoloBotDriveJump(Vector(0, 0, 0)); g.hopT <- t
+				SoloBotGelJump(Vector(0, 0, 0)); g.hopT <- t
 				SoloLog(format("gel: standing jump at %s (take-off %s, paint mask %d)", SoloVecStr(o), SoloVecStr(takeoff), check.paint))
 				return
 			}
