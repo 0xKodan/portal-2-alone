@@ -350,6 +350,18 @@
 	if (last && g.launched != null) {
 		local loc = SoloFunnelLocate([descent.seg], o + Vector(0, 0, 36))
 		if (loc != null && loc.d < SOLO_FUNNEL_R - 6 && descent.seg.ent.IsValid()) return true
+		// The beam already holds the hull but the centre is not in yet: hands off - it pulls the body in by itself.
+		// Air steering on here went through the funnel branch of SoloBotDriveWish (turn the real view toward each
+		// tick's air key and hold W, which the beam moves the body along): the strafing key swung the view about and
+		// pushed against the pull - the bot thrashed on boarding (mp_coop_paint_redirect)
+		if (SoloBotInFunnel()) {
+			if (!("held" in g)) {
+				g.held <- t
+				SoloLog(format("gel: descent held by the beam at %s (d %.0f) - letting it pull in", SoloVecStr(o), loc != null ? loc.d : -1.0))
+			}
+			if (t - g.held < 2.0 && g.deadline < t + 0.2) g.deadline = t + 0.2
+			return false
+		}
 	}
 	if (g.launched == null) {
 		local d = SoloFlat(leg.from - o)
@@ -543,41 +555,51 @@
 	SoloLater(0.1, function() { SoloBotCmd("-jump") })
 }
 
+// Running into the take-off. The paint is asked at once and answered while running (no stop to wait for it). A bot
+// already heading for the take-off along the jump's line (usually: the walk before came that way) runs straight on;
+// only one coming from elsewhere rounds to the run-up spot behind it, turning in there without stopping. (It used to
+// walk back to the spot behind, stop there for the paint, then run: a stop and a step back for nothing.)
 ::SoloBotGelRunTick <- function(t, m, g, wp, o, v) {
 	local bot = Solo.bot, r = g.run, takeoff = wp.gel.takeoff
-	if (r.stage == 0) {
-		local d = SoloFlat(r.from - o), gap = d.Length()
-		if (gap > 3.0 || !SoloOnGround(bot)) {
-			local want = SoloNorm(d) * (gap > 20 ? SOLO_WALK_SPEED : gap * 8.0)
-			SoloBotVel(Vector(want.x, want.y, v.z))
-			return
-		}
-		SoloBotVel(Vector(0, 0, v.z))
-		local check = SoloGelMovementProbe(m, t, [{ pos = takeoff }, { pos = takeoff - r.dir * 8.0 }])
-		if (check.paint == null && t - check.sent < 0.5) return
-		if (check.paint == null || (check.paint & 5) == 0) {
-			SoloLog("gel: no bounce paint at the take-off " + SoloVecStr(takeoff) +
-				(check.paint != null ? format(" (mask %d)", check.paint) : " (probe timed out)"))
-			SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
-			return
-		}
-		r.stage = 1
-		SoloLog(format("gel: run-up from %s at %.0f u/s, jump at %s", SoloVecStr(o), r.speed, SoloVecStr(takeoff)))
+	local check = SoloGelMovementProbe(m, t, [{ pos = takeoff }, { pos = takeoff - r.dir * 8.0 }])
+	if (check.paint != null && (check.paint & 5) == 0) {
+		SoloLog(format("gel: no bounce paint at the take-off %s (mask %d)", SoloVecStr(takeoff), check.paint))
+		SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
 		return
 	}
-	// running along the line through the take-off; jump there, a tick or two early for the command's delay
 	local off = SoloFlat(takeoff - o), along = SoloDot(off, r.dir), lane = off - r.dir * along
+	local hv = SoloFlat(v), ahead = SoloDot(hv, r.dir)
+	if (r.stage == 0) {
+		local onLine = along > 0.0 && lane.Length() < 12.0 + along * 0.4
+		if (onLine && (ahead > r.speed * 0.7 || along > 24.0)) {
+			r.stage = 1
+			SoloLog(format("gel: running on into the take-off %s from %s (%.0f u/s along, %.0fu to go), jump at %.0f u/s",
+				SoloVecStr(takeoff), SoloVecStr(o), ahead, along, r.speed))
+		} else {
+			local d = SoloFlat(r.from - o), gap = d.Length()
+			if (gap > 10.0) {
+				local want = SoloNorm(d) * SOLO_WALK_SPEED
+				SoloBotVel(Vector(want.x, want.y, v.z))
+				return
+			}
+			r.stage = 1
+			SoloLog(format("gel: run-up from %s at %.0f u/s, jump at %s", SoloVecStr(o), r.speed, SoloVecStr(takeoff)))
+		}
+	}
+	// running along the line through the take-off; jump there, a tick or two early for the command's delay
 	if (!SoloOnGround(bot) || along < -24.0) {
 		SoloLog("gel: run-up lost the take-off at " + SoloVecStr(o) + " vel " + SoloVecStr(v))
 		SoloBotMoveDone(false, "봇: 출발점에서 파란 젤 반동을 얻지 못함")
 		return
 	}
 	local vel = r.vel + lane * 4.0
-	if (along <= SoloFlat(v).Length() * 0.034 + 1.0) {
+	if (along <= hv.Length() * 0.034 + 1.0) {
+		// (the probe not answered yet: the search saw the paint there moments ago - jump; no bounce fails in the hop)
 		SoloBotGelJump(vel)
 		g.hopT <- t
-		m.wpT0 = t   // the flight gets its own time (the run-up and paint check used up part of it)
-		SoloLog(format("gel: running jump at %s, %.0f u/s toward %s", SoloVecStr(o), SoloFlat(v).Length(), SoloVecStr(wp.pos)))
+		m.wpT0 = t   // the flight gets its own time (the run-up used up part of it)
+		SoloLog(format("gel: running jump at %s, %.0f u/s toward %s%s", SoloVecStr(o), hv.Length(), SoloVecStr(wp.pos),
+			check.paint == null ? " (paint not answered yet)" : ""))
 		return
 	}
 	SoloBotVel(Vector(vel.x, vel.y, v.z))
