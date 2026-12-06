@@ -877,4 +877,11 @@
 		m.k++; m.wpT0 = t; m.jumped = false; m.lastCheckT = t; m.lastCheckPos = o
 		return
 	}
+	// Once the body is over the landing floor the zigzag has done its job: kill the speed it carries on (in the air
+	// too) so it comes down where it is, instead of sliding on over the floor into whatever is there - a floor portal
+	// a little past the edge swallowed it (mp_coop_2paints_1bridge).
+	if ("over" in route && route.over(o)) {
+		local hv = SoloFlat(v)
+		SoloBotDriveWish(SoloOnGround(bot) ? SoloBrakeWish(hv) : SoloAirWish(hv, Vector(0, 0, 0)), 0)
+	}
 }
