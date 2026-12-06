@@ -534,7 +534,8 @@
 	SoloHud("봇: 포탈로 뛰어들 자리로 이동", 1.2)
 }
 
-// Run-up start: up to SOLO_FLING_RUNUP behind the takeoff, along the jump, on the same floor with nothing in the way.
+// Run-up start: up to SOLO_FLING_RUNUP behind the takeoff, along the jump, on the same floor with nothing in the way
+// (world or path obstacle boxes such as pedestal buttons).
 // The whole box (32x32, axis-aligned) must fit at the spot: a diagonal run-up toward a wall picked a spot 5u too
 // close to it (the line checks miss the box corners), the bot stopped short and only jumped in place
 // (mp_coop_paint_walljumps).
@@ -542,10 +543,14 @@
 	local h = SoloFlat(L.v)
 	if (h.Length() < 1.0) return L.pos
 	local dir = SoloNorm(h), best = L.pos
+	SoloRefreshObstacles()   // (built by path searches: none had run yet when the test ordered the fling)
 	for (local k = 8.0; k <= SOLO_FLING_RUNUP; k += 8.0) {
 		local c = L.pos - dir * k
 		local f = SoloFindFloor(c.x, c.y, L.pos.z + 4, L.pos.z - 4)
-		if (f == null || SoloInHazard(f) || !SoloDropRoom(f, f) || !SoloClearBetween(f, L.pos, 0.0)) break
+		// props are invisible to the floor and line checks: a start inside the race_2 button pedestal's box made the
+		// bot climb onto the pedestal and stick there (mp_coop_race_2). The box bottom is the floor, so test 8u up.
+		if (f == null || SoloInHazard(f) || !SoloDropRoom(f, f) || !SoloClearBetween(f, L.pos, 0.0)
+			|| SoloInObstacle(f + Vector(0, 0, 8))) break
 		best = f
 	}
 	return best
