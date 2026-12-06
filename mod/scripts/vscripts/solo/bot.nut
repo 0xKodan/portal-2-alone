@@ -740,7 +740,7 @@
 // (mp_coop_paint_longjump_intro: 24u slits between the panels and gratings a body just walks over - each search
 // there cost ~0.25 s and planned a jump over every slit, on a run that has to beat the panels dropping).
 ::SoloMapStraight <- null
-// Map hook: function(from, dest) -> null, { fail = hud text, why = log } or { via = floor point, why = log }.
+// Map hook: function(from, dest) -> null, { fail = hud text, why = log, chat = chat.nut key (optional, else no_path) } or { via = floor point, why = log }.
 // A place only the map itself carries the bot to: `via` is where it hands the bot over (mp_coop_lobby_3: the exit
 // tube of the Peer Review room takes it back to the hub); the move goes on from wherever the bot comes out
 // (SoloBotTransitTick). `fail`: a place the bot cannot get to from here at all - given up without a search.
@@ -774,7 +774,7 @@
 		}
 		if (tr != null && "fail" in tr) {
 			SoloLog("move to " + SoloVecStr(dest) + " given up: " + tr.why)
-			SoloHud(SoloBriefMsg("no_path", tr.fail), 1.5)
+			SoloHud(SoloBriefMsg("chat" in tr ? tr.chat : "no_path", tr.fail), 1.5)
 			if (onDone != null) onDone(false)
 			return
 		}

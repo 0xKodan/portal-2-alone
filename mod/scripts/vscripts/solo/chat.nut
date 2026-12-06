@@ -66,7 +66,8 @@
 	funnel_no_path = "유도 터널까지 갈 길을 못 찾았어요.",
 	funnel_stuck = "터널 안에서 막혔어요.",
 	no_floor = "내릴 바닥이 없어요.",
-	catapult_cant = "그 발사대에는 올라갈 수 없어요."
+	catapult_cant = "그 발사대에는 올라갈 수 없어요.",
+	solo_only = "거긴 혼자서는 갈 수 없어요!"
 }
 // Seconds after any line during which other lines stay quiet: a failure is often reported again by the order that
 // started it (a blocked walk, then "could not enter the portal" from the portal order) - the first, closest one is said.

@@ -122,7 +122,7 @@ foreach (name in SOLO_ENTFLOOR_SKIP[GetMapName()]) SoloProximityDoors[name] <- t
 ::SoloMapTransit = function(from, dest) {
 	local fromDlc = SoloLobbyDlcSide(from)
 	if (fromDlc == SoloLobbyDlcSide(dest)) return null
-	if (!fromDlc) return { fail = "봇: 허브에서는 DLC 방에 갈 수 없음", why = "the bot is in the hub, the goal in the Peer Review room (only the entrance plates lead there)" }
+	if (!fromDlc) return { fail = "봇: 허브에서는 DLC 방에 갈 수 없음", chat = "solo_only", why = "the bot is in the hub, the goal in the Peer Review room (only the entrance plates lead there)" }
 	local c = SOLO_LOBBY_EXIT_TUBE, f = SoloFindFloor(c.x, c.y, c.z + 96, c.z - 64)
 	return { via = f != null ? f : c, why = "the bot is in the Peer Review room, the goal in the hub: out through the exit tube" }
 }
