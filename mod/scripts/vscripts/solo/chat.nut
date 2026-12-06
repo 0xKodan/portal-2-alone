@@ -67,6 +67,8 @@
 	funnel_stuck = "터널 안에서 막혔어요.",
 	no_floor = "내릴 바닥이 없어요.",
 	catapult_cant = "그 발사대에는 올라갈 수 없어요.",
+	die_no_spot = "근처에 뛰어들 곳이 없어요.",
+	die_no_path = "뛰어들 곳까지 가는 길을 찾지 못했어요.",
 	solo_only = "거긴 혼자서는 갈 수 없어요!"
 }
 // Seconds after any line during which other lines stay quiet: a failure is often reported again by the order that

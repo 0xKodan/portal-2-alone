@@ -230,8 +230,8 @@
 		}
 	}
 	//--------------------------------------------------------------
-	// goo or a deadly pit (the plugin: the trigger_hurt boxes, sent by solo/bot.nut SoloSendHazardTargets) - a wedge
-	// kills the bot (bot_die), for when it has to die
+	// goo or a deadly pit (the plugin: the trigger_hurt boxes, sent by solo/bot.nut SoloSendHazardTargets) - the bottom
+	// wedge sends the bot to leap into the nearest one it can walk to (bot_die), for when it has to die
 	"Command,World.SoloHazard"
 	{
 		"North"
@@ -244,7 +244,7 @@
 			"command"	"look"
 			"icon"		"hud/commands/generic_look"
 		}
-		"West"
+		"South"
 		{
 			"command"	"bot_die"
 			"icon"		"solo/cmd_bot_die"
