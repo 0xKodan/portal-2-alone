@@ -2286,7 +2286,18 @@ static bool HazardHit(const float* ray, float* entry) {
     return best != FLT_MAX;
 }
 
-static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float* pos, float* normal, void* traceEnt) {
+// The menu's ping trace (a trace_t at ebp-0x60, so `ray` is its startpos and endpos) hit an entity other than the world:
+// CGameTrace::DidHitNonWorldEntity (client 0x127120). Its m_pEnt (+0x4C) alone is the world entity on a world hit.
+static bool TraceHitNonWorld(const float* trace) {
+    typedef bool(__thiscall * DidHitNonWorldFn)(const void*);
+    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+    if (!client) return false;
+    bool hit = false;
+    __try { hit = reinterpret_cast<DidHitNonWorldFn>(client + 0x127120)(trace); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    return hit;
+}
+
+static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float* pos, float* normal) {
     const CatapultTarget* best = nullptr;
     float nearest = 1.0f;
     for (const CatapultTarget& plate : g_catapultTargets) {
@@ -2297,7 +2308,7 @@ static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float*
     g_catapultPickEnt = nullptr;
     if (!best) {
         // goo / a deadly pit - not when the native trace hit an entity (a cube floating over it keeps its own menu)
-        if (traceEnt || !HazardHit(ray, pos)) return false;
+        if (TraceHitNonWorld(ray) || !HazardHit(ray, pos)) return false;
         memcpy(context, kHazardContext, sizeof(kHazardContext));
         normal[0] = 0; normal[1] = 0; normal[2] = 1;
         return true;
@@ -2343,7 +2354,6 @@ static void __declspec(naked) SelectCatapultContext() {
         jne native_context
         cmp dword ptr [ebp-24h], offset g_funnelContext
         je native_context
-        push dword ptr [ebp-14h]                     // the native trace entity (none: 0)
         lea eax, [ebp-84h]                           // menu normal
         push eax
         lea eax, [ebp-6Ch]                           // menu position
@@ -2353,7 +2363,7 @@ static void __declspec(naked) SelectCatapultContext() {
         lea eax, [ebp-60h]                           // trace start and end positions
         push eax
         call SelectCatapultTarget
-        add esp, 20
+        add esp, 16
         test al, al
         je native_context
         mov esi, dword ptr [g_catapultPickEnt]       // the plate's entity (outlined), or none; its origin is sent
