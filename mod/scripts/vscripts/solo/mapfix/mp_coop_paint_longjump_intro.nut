@@ -157,9 +157,18 @@ Solo.tickFns.append(SoloLjGuardTick)
 ::SOLO_LJ_WJ_OFF <- 56.0       // the launch's distance from the wall it runs at: the first bounce comes at once
 ::SOLO_LJ_WJ_XS <- [-1580.0, -1900.0, -2220.0]
 ::SOLO_LJ_WJ_ZS <- [410.0, 480.0]
-::SoloMapWallJump = function(goal) {
-	if (goal.x > -2300 || goal.x < -2900 || goal.y < -1900 || goal.y > -1370 || goal.z < 330 || goal.z > 420) return null
-	local land = SoloFindFloor(-2400, -1568, 368, 336)
+// The way back east, the same corridor the other way: from the grating's east end (x -2312, z 352) at a wall, over to
+// the floor's end (x -1528, z 384, 32u higher - the human makes it, the bounces lift the body). The bot ends up on the
+// west side after the jump over (the grating, the room north of it, the ledge at z 528 along the corridor's north
+// side to the floor button at x -1536) with no other way back: without this the search went on for half a minute and
+// gave up at the ledge's end.
+::SOLO_LJ_WJ_BACK_EDGE <- -2328.0   // the launch, at the grating's east end
+// The bot is off the east floor - west of x -1600, or up on that ledge (its east end, the button, hangs over the
+// floor's end at x -1536, but a wall keeps it from the floor): the way back.
+::SOLO_LJ_WJ_WEST_X <- -1600.0
+::SOLO_LJ_WJ_LEDGE_Z <- 440.0
+::SoloLjWallJumpRoute <- function(back) {
+	local land = back ? SoloFindFloor(-1440, -1568, 400, 368) : SoloFindFloor(-2400, -1568, 368, 336)
 	if (land == null) return null
 	// wall gel probes, four bits per x and height: bounce paint on the south wall, then on the north wall
 	local samples = []
@@ -167,25 +176,38 @@ Solo.tickFns.append(SoloLjGuardTick)
 		samples.append({ pos = Vector(x, -1760, z), direction = 2 })
 		samples.append({ pos = Vector(x, -1376, z), direction = -2 })
 	}
-	return { land = land, samples = samples, fallZ = 300.0,
+	return { land = land, samples = samples, fallZ = 300.0, back = back,
 		pick = function(paint) {
-			// both walls painted somewhere along, and the one jumped at right by the edge
+			// both walls painted somewhere along, and the one jumped at right by the edge (the x probe nearest the
+			// launch: -1580 going west, -2220 coming back)
 			local south = 0, north = 0
 			for (local i = 0; i < 6; i++) { south = south | ((paint >> (i * 4)) & 1); north = north | ((paint >> (i * 4 + 2)) & 1) }
 			if (south == 0 || north == 0) return null
 			local a = SOLO_LJ_WJ_ANGLE * PI / 180.0
+			local near = this.back ? 0x110000 : 0x11, edge = this.back ? SOLO_LJ_WJ_BACK_EDGE : SOLO_LJ_WJ_EDGE
+			local top = this.back ? 368 : 400, dx = this.back ? cos(a) : -cos(a)
 			foreach (w in [[0, -1760.0, -1.0], [2, -1376.0, 1.0]]) {
-				if ((paint & (0x11 << w[0])) == 0) continue
-				local launch = SoloFindFloor(SOLO_LJ_WJ_EDGE, w[1] - w[2] * SOLO_LJ_WJ_OFF, 400, 368)
-				if (launch != null) return { launch = launch, run = Vector(-cos(a), w[2] * sin(a), 0) }
+				if ((paint & (near << w[0])) == 0) continue
+				local launch = SoloFindFloor(edge, w[1] - w[2] * SOLO_LJ_WJ_OFF, top, top - 32)
+				if (launch != null) return { launch = launch, run = Vector(dx, w[2] * sin(a), 0) }
 			}
 			return null
 		},
 		broken = function() { return null },
 		landed = function(o, v) {
-			return o.x > -2496 && o.x < -2304 && fabs(o.z - this.land.z) < 8 && fabs(v.z) < 8 && SoloOnGround(Solo.bot)
+			local there = this.back ? o.x > -1528 : (o.x > -2496 && o.x < -2304)
+			return there && fabs(o.z - this.land.z) < 8 && fabs(v.z) < 8 && SoloOnGround(Solo.bot)
 		}
 	}
+}
+::SoloMapWallJump = function(goal) {
+	if (goal.x <= -2300 && goal.x >= -2900 && goal.y >= -1900 && goal.y <= -1370 && goal.z >= 330 && goal.z <= 420)
+		return SoloLjWallJumpRoute(false)
+	// back east: a goal on the floor past the corridor (the pit room up to the long jump walkway), the bot west of it
+	if (goal.x > -1528 && goal.x < 700 && goal.y > -2000 && goal.y < -1250 && fabs(goal.z - 384) < 24 &&
+		Solo.bot != null && (Solo.bot.GetOrigin().x < SOLO_LJ_WJ_WEST_X || Solo.bot.GetOrigin().z > SOLO_LJ_WJ_LEDGE_Z))
+		return SoloLjWallJumpRoute(true)
+	return null
 }
 
 // The long jump over the pit to the exit side: the walkway x -64..64 runs north from y -1920 to its end at -736
