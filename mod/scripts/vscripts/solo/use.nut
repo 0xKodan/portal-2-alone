@@ -365,7 +365,12 @@
 // as it passes instead of running to where it lands (a pit, a dissolve trigger). Null when there is none.
 // Prefer flat walkable spots at the bot's level over lower ledges (mp_coop_start: a 44u ring hit a lower rim inside
 // the pit while safe floor at the bot's own height sat at 60u).
-::SoloChaseCatchSpot <- function(cc) {
+// falling: the cube must still be above the spot's floor (24u: a falling cube level with it is already going past).
+// A still ("hanging") cube may sit level with the bot's floor on something the floor data does not know: on
+// mp_coop_bridge_catch it rests on bridge_laser_ledge (a cubes-only func_clip_vphysics) right beside the light bridge
+// the bot landed on, centre 18u above the bridge - the 24u rule threw out every spot and the chase waited silently.
+::SoloChaseCatchSpot <- function(cc, falling) {
+	local above = falling ? 24.0 : 8.0
 	local from = SoloBotFloor(), o = Solo.bot.GetOrigin()
 	for (local pass = 0; pass < 2; pass++) {
 		local best = null, bestD = 999999.0
@@ -375,7 +380,7 @@
 				local f = SoloFindFloor(p.x, p.y, from.z + 48, from.z - 48)
 				if (f == null || SoloInHazard(f)) continue
 				if (pass == 0 && (fabs(f.z - from.z) > SOLO_STEP_UP + 2 || !SoloWalkable(from, f))) continue
-				if (cc.z < f.z + 24) continue   // the cube is already below this floor
+				if (cc.z < f.z + above) continue   // the cube is already below this floor
 				if (SoloInEntSolid(f + Vector(0, 0, SOLO_KNEE), SOLO_HALF)) continue
 				// a clear line from the chest and the eyes to the column (glass, railings in between)
 				if (SoloTrace(f + Vector(0, 0, 40), Vector(cc.x, cc.y, f.z + 40), SoloIgnore()).hit) continue
@@ -461,9 +466,16 @@
 	local was = c.catching
 	c.catching = false
 	if (falling || hanging) {
-		land = SoloChaseCatchSpot(cc)
+		land = SoloChaseCatchSpot(cc, falling)
 		if (land != null) c.catching = true
-		else if (hanging && !highUnreachable) { c.planT = t + 0.3; return }
+		else if (hanging && !highUnreachable) {
+			if (!("noSpotLogged" in c)) {
+				c.noSpotLogged <- true
+				SoloLog("chase: cube hangs still at " + SoloVecStr(cc) + " (floor under it " + (f0 == null ? "none" : SoloVecStr(f0))
+					+ ") and no spot beside it at the bot's level - waiting for it to move")
+			}
+			c.planT = t + 0.3; return
+		}
 	}
 	if (c.catching && !was) SoloLog("chase: catch beside its column at " + SoloVecStr(land) + (falling ? " (falling)" : " (hanging)"))
 	if (land == null) land = SoloChaseLanding(cube, v)
