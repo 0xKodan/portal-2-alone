@@ -22,7 +22,7 @@
 ::SOLO_PATH_SLICE <- 0.003
 ::SOLO_NATIVE_PATH <- true
 ::SOLO_NATIVE_BYTE_BUDGET <- 900   // cmd1 goes over loopback netchan_t (4000B limit): pace below 1KB/tick
-::SOLO_WP_TYPES <- ["walk", "jump", "drop", "leap", "leapjump", "portal", "portal_flight", "funnel", "gel"]
+::SOLO_WP_TYPES <- ["walk", "jump", "drop", "leap", "leapjump", "portal", "portal_flight", "funnel", "gel", "walljump"]
 ::SoloPathNativeId <- 0
 ::SoloPathMapHazards <- null
 ::SoloPathMapObstacles <- null
@@ -827,6 +827,13 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	}
 	local bx0 = box[0] - 800.0, bx1 = box[1] + 800.0, by0 = box[2] - 800.0, by1 = box[3] + 800.0
 
+	// fixed jumps the script checked (a painted wall jump): the native search takes them as one more kind of edge
+	if ("jumps" in s) {
+		foreach (i, j in s.jumps) {
+			q.append(format("cmd1 solo_path_jump %d %d %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f", i, j.tid,
+				j.launch.x, j.launch.y, j.launch.z, j.land.x, j.land.y, j.land.z, j.cost, j.reach))
+		}
+	}
 	local doorsOpen = "doorsOpen" in s
 	SoloPathNativeQueueSkips(q, bx0, bx1, by0, by1, doorsOpen)
 	foreach (h in SoloPath.hazards) {
@@ -968,6 +975,9 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			if ("funnelEdgeMap" in s && fidx >= 0 && fidx < s.funnelEdgeMap.len()) wp.portal = s.funnelEdgeMap[fidx]
 		} else if (tid == 8) {
 			wp.gel <- { takeoff = Vector(raw[4], raw[5], raw[6]), delay = raw[7], fromBridge = raw[8] != 0 }
+		} else if (tid == 9) {
+			local ji = raw[4]
+			if ("jumps" in s && ji >= 0 && ji < s.jumps.len()) wp.gel <- s.jumps[ji].route
 		} else if (raw.len() >= 5 && raw[4] > 0) {
 			wp.arrive <- raw[4]
 		}
@@ -982,7 +992,6 @@ Solo.tickFns.append(SoloPropDoorPoll)
 }
 
 ::SoloPathDoorsOpenNext <- false
-::SoloPathNoWallJumpFirst <- false
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
 ::SoloPathStart <- function(from, goal, done, goalWaypoint = null) {
 	SoloPathCancel()
@@ -1001,7 +1010,6 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	SoloPath.search.holes <- SoloFloorPortalHoles()
 	SoloPath.search.fsegs <- SoloFunnelSegs()
 	SoloGelSearchInit(SoloPath.search)
-	::SoloPathSkipWallJump = false
 	start.f = SoloPathEstimate(SoloPath.search, from)
 	// starting inside an excursion funnel: the way out is along it (funnel.nut)
 	local inf = Solo.ready ? SoloFunnelInside(Solo.bot) : null
@@ -1012,21 +1020,15 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		SoloPath.search.portals.len(), SoloPath.search.funnels.len(), nx, inf != null ? ", starting inside one" : ""))
 	local s = SoloPath.search
 	local specialGel = ("gel" in s) && (
-		("wallJump" in s.gel && s.gel.wallJump != null) ||
 		("rebound" in s.gel && s.gel.rebound != null) ||
 		("descent" in s.gel && s.gel.descent != null) ||
 		("seed" in s.gel && s.gel.seed != null))
 	if (SOLO_NATIVE_PATH && goalWaypoint == null && !specialGel) {
-		SoloPathNativeStart(s, from)
+		// a wall jump goes to the native search as an edge, but which side is painted is only known once the wall
+		// probe answers (SoloPathTick -> SoloPathWallJumpEdge)
+		if (("gel" in s) && "wallJump" in s.gel && s.gel.wallJump != null) s.nativeAfterGel <- true
+		else SoloPathNativeStart(s, from)
 	}
-	// wall jump first (gel.nut SoloWallJumpFirst): once the paint is known, try walk -> wall jump -> walk as two quick
-	// native searches before the slow script search over the whole map
-	local noWjFirst = ::SoloPathNoWallJumpFirst
-	::SoloPathNoWallJumpFirst = false
-	if (SOLO_NATIVE_PATH && goalWaypoint == null && !noWjFirst && ("gel" in s) && "wallJump" in s.gel && s.gel.wallJump != null &&
-		!("rebound" in s.gel && s.gel.rebound != null) && !("descent" in s.gel && s.gel.descent != null) &&
-		!("seed" in s.gel && s.gel.seed != null) && from.z < s.gel.wallJump.land.z - 100)
-		s.wjFirst <- true
 }
 
 ::SoloPathCancel <- function() {
@@ -1189,9 +1191,11 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		return
 	}
 	if (!SoloGelSearchReady(s, t)) return
-	if ("wjFirst" in s) {
-		delete s.wjFirst
-		if (SoloWallJumpFirst(s)) return
+	if ("nativeAfterGel" in s) {
+		delete s.nativeAfterGel
+		SoloPathWallJumpEdge(s)
+		SoloPathNativeStart(s, s.open[0].pos)
+		return
 	}
 	// The script time limit (SQQuerySuspend) can kill this tick mid-expansion (maps with many entity floors make
 	// every probe expensive). The node being expanded would then stay closed without its neighbours - a hole in
