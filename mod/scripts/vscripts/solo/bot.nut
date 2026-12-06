@@ -39,6 +39,7 @@
 	if ("SoloExitLift" in getroottable()) SoloExitLift.target = null
 	SoloBot.move = null
 	SoloBot.act = null
+	::SoloDieLeap = null
 	::SoloHoleReq = null
 	::SoloFireSpotReq = null
 	SoloBotDuckRelease()
@@ -2091,13 +2092,106 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 	SoloLog("ping menu: " + n + " goo / pit boxes sent")
 }
-// the bot dies where it is (bot_die): it respawns as a co-op player does, its portals go with it
+// The bot goes and dies (bot_die): not where the ping is, but at the nearest goo / deadly pit it can walk to - it walks
+// to the brink and leaps in, and respawns as a co-op player does (its portals go with it). Never a plain "kill" on
+// the spot: a bot bursting for no reason looks wrong.
+// A brink: a floor spot just outside a hazard box (SoloPath.hazards), not lower than its top, with nothing to stand on
+// over the box beside it (the leap goes down into it).
+::SOLO_DIE_SCAN_STEP <- 48.0     // along a hazard box's sides
+::SOLO_DIE_OUT <- 28.0           // the brink spot, this far out of the box (the body's half and a little)
+::SOLO_DIE_IN <- 64.0            // the leap's aim, this far into the box
+::SOLO_DIE_RANGE <- 3000.0       // brinks farther than this from the bot are not tried
+::SOLO_DIE_TRIES <- 3            // the nearest brinks tried one after another when there is no way to one
+::SOLO_DIE_LEAP_SECS <- 4.0      // the leap gives up (the bot did not die) after this
+::SoloDieLeap <- null            // { from, to, t0, jumped } the leap under way (SoloDieLeapTick)
+
+::SoloDieBrinks <- function() {
+	local o = Solo.bot.GetOrigin(), list = []
+	foreach (h in SoloPath.hazards) {
+		local lo = h.mins, hi = h.maxs
+		// the four sides: a point on the side, the outward direction
+		local sides = [
+			[Vector(lo.x, lo.y, 0), Vector(hi.x, lo.y, 0), Vector(0, -1, 0)],
+			[Vector(lo.x, hi.y, 0), Vector(hi.x, hi.y, 0), Vector(0, 1, 0)],
+			[Vector(lo.x, lo.y, 0), Vector(lo.x, hi.y, 0), Vector(-1, 0, 0)],
+			[Vector(hi.x, lo.y, 0), Vector(hi.x, hi.y, 0), Vector(1, 0, 0)]
+		]
+		foreach (s in sides) {
+			local a = s[0], b = s[1], out = s[2], len = (b - a).Length()
+			local n = (len / SOLO_DIE_SCAN_STEP).tointeger() + 1
+			for (local i = 0; i <= n; i++) {
+				local k = n > 0 ? i.tofloat() / n : 0.5
+				local p = a + (b - a) * k
+				local edge = Vector(p.x, p.y, o.z)
+				if (SoloFlat(edge - o).Length() > SOLO_DIE_RANGE) continue
+				local c = edge + out * SOLO_DIE_OUT
+				local f = SoloFindFloor(c.x, c.y, o.z + 200, hi.z - 8)
+				if (f == null || f.z < hi.z - 8 || SoloInHazard(f)) continue
+				if (SoloInEntSolid(f + Vector(0, 0, SOLO_KNEE), SOLO_HALF)) continue
+				local q = edge - out * SOLO_DIE_IN
+				// over the box beside it: nothing to stand on above its top (or only a floor in the hazard - goo's bottom)
+				local g = SoloFindFloor(q.x, q.y, f.z + 32, hi.z - 4)
+				if (g != null && !SoloInHazard(g)) continue
+				// the way in is open at chest height
+				if (SoloTrace(f + Vector(0, 0, 30), Vector(q.x, q.y, f.z + 30), SoloIgnore()).hit) continue
+				list.append({ spot = f, to = Vector(q.x, q.y, hi.z), d = (f - o).Length() })
+			}
+		}
+	}
+	list.sort(function(a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0) })
+	return list
+}
+
 ::SoloBotDie <- function() {
 	SoloBotStop()
-	SoloLog("bot_die: the bot kills itself at " + SoloVecStr(Solo.bot.GetOrigin()))
-	SoloBotCmd("kill")
-	SoloHud("봇: 죽음", 1.0)
+	local brinks = SoloDieBrinks()
+	SoloLog("bot_die: " + brinks.len() + " brinks of goo / pits in reach")
+	if (brinks.len() == 0) { SoloHud(SoloBriefMsg("die_no_spot", "봇: 근처에 뛰어들 곳이 없음"), 1.5); return }
+	// near brinks are often next to each other: try spots a little apart
+	local tries = []
+	foreach (b in brinks) {
+		local near = false
+		foreach (t in tries) if ((t.spot - b.spot).Length() < 160) near = true
+		if (!near) tries.append(b)
+		if (tries.len() >= SOLO_DIE_TRIES) break
+	}
+	SoloHud("봇: 뛰어들 곳으로 감", 1.2)
+	SoloBotDieTry(tries, 0)
 }
+::SoloBotDieTry <- function(tries, i) {
+	if (i >= tries.len()) { SoloHud(SoloBriefMsg("die_no_path", "봇: 뛰어들 곳까지 가는 길이 없음"), 1.5); return }
+	local b = tries[i]
+	SoloLog("bot_die: to the brink at " + SoloVecStr(b.spot) + ", then into " + SoloVecStr(b.to))
+	SoloBotGoToThen(b.spot, [], function(ok) : (tries, i, b) {
+		if (!ok) { SoloLog("bot_die: no way to " + SoloVecStr(b.spot)); SoloBotDieTry(tries, i + 1); return }
+		SoloBotFace(b.to)
+		::SoloDieLeap = { from = b.spot, to = b.to, t0 = Time(), jumped = false }
+	})
+}
+// the leap: run at the box, jump off the brink, steer into it
+::SoloDieLeapTick <- function(t) {
+	local L = ::SoloDieLeap
+	if (L == null) return
+	local bot = Solo.bot
+	if (bot == null || !bot.IsValid() || bot.GetHealth() <= 0) { ::SoloDieLeap = null; return }
+	if (SoloBot.move != null || SoloBot.act != null) { ::SoloDieLeap = null; return }   // another order
+	if (t - L.t0 > SOLO_DIE_LEAP_SECS) {
+		::SoloDieLeap = null
+		SoloLog("bot_die: the leap at " + SoloVecStr(L.to) + " did not end in the hazard - bot at " + SoloVecStr(bot.GetOrigin()))
+		SoloHud("봇: 뛰어들지 못함", 1.5)
+		return
+	}
+	local o = bot.GetOrigin(), dir = SoloNorm(SoloFlat(L.to - o))
+	if (!L.jumped && SoloOnGround(bot)) {
+		// a short run first, then off the brink
+		if (t - L.t0 > 0.2 || SoloFlat(o - L.from).Length() > 12) { L.jumped = true; SoloBotDriveJump(dir * SOLO_DRIVE_KEY); return }
+		SoloBotDriveWish(dir * SOLO_DRIVE_KEY, 0)
+		return
+	}
+	// in the air (or landed short on the way): keep pushing in
+	SoloBotDriveWish(dir * SOLO_DRIVE_KEY, 0)
+}
+Solo.tickFns.append(SoloDieLeapTick)
 // true while riding a throw: skip the move's steering this tick
 ::SoloBotRideFling <- function(t, m) {
 	local portalFlight = m != null && ("portalFlightT" in m)
