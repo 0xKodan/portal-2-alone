@@ -745,17 +745,42 @@
 // tops out at exactly that: tests/lj_walljump)
 ::SOLO_WALLJUMP_RUN <- SOLO_NATIVE_MOVE ? 163.0 : 175.0
 ::SOLO_WALLJUMP_RUNUP <- 48.0
+// Where the way to a wall jump may end: points on the run line behind the launch spot, from the run-up spot
+// (SOLO_WALLJUMP_RUNUP before the launch) up to 64u farther back, with floor at the launch height and a clear line to
+// the launch. The search takes the one its way comes to first, and the run-up goes on from there with no stop (the
+// farther back, the more room to turn onto the line). None: the launch spot itself (the old back-off run-up).
+// Cached per run direction.
+::SOLO_WALLJUMP_LEADIN <- [0.0, 16.0, 32.0, 48.0, 64.0]
+::SoloWallJumpEntries <- function(route, side) {
+	if (!("entries" in route)) route.entries <- {}
+	local key = format("%.0f %.0f", side.run.x, side.run.y)
+	if (key in route.entries) return route.entries[key]
+	local launch = side.launch, run = side.run, list = []
+	foreach (lead in SOLO_WALLJUMP_LEADIN) {
+		local p = launch - run * (SOLO_WALLJUMP_RUNUP + lead)
+		local f = SoloFindFloor(p.x, p.y, launch.z + 8, launch.z - 8)
+		if (f == null || fabs(f.z - launch.z) > 4 || SoloInHazard(f) || !SoloClearBetween(f, launch, 0)) break
+		list.append(f)
+	}
+	if (list.len() == 0) list.append(launch)
+	route.entries[key] <- list
+	return list
+}
+
 ::SoloWallJumpExpand <- function(s, cur, route) {
 	if (!("paint" in route)) return
 	local side = route.pick(route.paint)
 	if (side == null) return
-	if ((cur.pos - side.launch).Length() > 32 || !SoloClearBetween(cur.pos, side.launch, 0)) return
+	local near = false
+	foreach (entry in SoloWallJumpEntries(route, side))
+		if ((cur.pos - entry).Length() <= 32 && SoloClearBetween(cur.pos, entry, 0)) { near = true; break }
+	if (!near) return
 	if (SoloPathCrossesFunnel(s, side.launch, route.land)) return
 	SoloPathPush(s, cur, route.land, 360.0, "walljump", null, route)
 }
 
-// The same move for the native search: one edge from the launch spot of the painted side to the landing (the native
-// search expands it from any node within 32u of the launch with a clear line to it, as SoloWallJumpExpand does).
+// The same move for the native search: an edge from each lead-in point of the painted side to the landing (the native
+// search expands one from any node within 32u of its point with a clear line to it, as SoloWallJumpExpand does).
 ::SoloPathWallJumpEdge <- function(s) {
 	if (!("gel" in s) || !("wallJump" in s.gel) || s.gel.wallJump == null) return
 	local route = s.gel.wallJump
@@ -763,13 +788,16 @@
 	local side = route.pick(route.paint)
 	if (side == null) return
 	if (!("jumps" in s)) s.jumps <- []
-	s.jumps.append({ tid = 9, launch = side.launch, land = route.land, cost = 360.0, reach = 32.0, route = route })
-	SoloLog("wall jump edge " + SoloVecStr(side.launch) + " -> " + SoloVecStr(route.land))
+	local entries = SoloWallJumpEntries(route, side)
+	foreach (entry in entries)
+		s.jumps.append({ tid = 9, launch = entry, land = route.land, cost = 360.0, reach = 32.0, route = route })
+	SoloLog(format("wall jump edges: %d lead-in point(s) up to %s, launch %s -> %s", entries.len(),
+		SoloVecStr(entries[entries.len() - 1]), SoloVecStr(side.launch), SoloVecStr(route.land)))
 }
 
 ::SoloBotWallJumpTick <- function(t, m, wp, o, v) {
 	local route = wp.gel, bot = Solo.bot
-	if (!("wallJump" in m) || m.wallJump.k != m.k) m.wallJump <- { k = m.k, launched = false, side = null, run = false }
+	if (!("wallJump" in m) || m.wallJump.k != m.k) m.wallJump <- { k = m.k, launched = false, side = null, run = false, checked = false }
 	local state = m.wallJump
 	// No time limit once launched: the bounces need no input and go on by themselves whatever we decide, and any
 	// new order takes over anyway. Only a real failure ends it - the route broken, a fall, or coming to rest anywhere
@@ -785,18 +813,26 @@
 		return
 	}
 	if (!state.launched) {
-		// The paint as it is now decides the side (the search's look may be old).
-		if (state.side == null) {
-			SoloBotVel(Vector(0, 0, v.z))
+		// The paint as it is now decides the side (the search's look may be old). Asked while already moving on
+		// with the search's look: the answer comes in during the lead-in and only a wall wiped since stops it.
+		if (!state.checked) {
+			if (state.side == null && "paint" in route) state.side = route.pick(route.paint)
 			local check = SoloGelMovementProbe(m, t, route.samples)
-			if (check.paint == null && t - check.sent < 0.5) return
-			state.side = check.paint != null ? route.pick(check.paint) : null
-			if (state.side == null) { SoloBotMoveDone(false, "봇: 마주 보는 두 벽에 반발 젤이 필요함"); return }
-			return
+			if (check.paint != null) {
+				state.checked = true
+				local now = route.pick(check.paint)
+				if (now == null) { SoloBotMoveDone(false, "봇: 마주 보는 두 벽에 반발 젤이 필요함"); return }
+				if (state.side == null || now.run.x != state.side.run.x || now.run.y != state.side.run.y) state.run = false
+				state.side = now
+			} else if (t - check.sent >= 0.5) {
+				state.checked = true
+				if (state.side == null) { SoloBotMoveDone(false, "봇: 마주 보는 두 벽에 반발 젤이 필요함"); return }
+			}
+			if (state.side == null) { SoloBotVel(Vector(0, 0, v.z)); return }
 		}
 		local launch = state.side.launch, run = state.side.run
-		// Run-up: stand back from the launch spot, run at the wall through it and jump there with a real jump
-		// input like a player. (Setting 500u/s outright from a standstill flung the bot off like a shot.)
+		// Run-up: run at the wall along the line through the launch spot and jump there with a real jump input like a
+		// player. (Setting 500u/s outright from a standstill flung the bot off like a shot.)
 		if (state.run) {
 			local off = SoloFlat(launch - o), along = off.x * run.x + off.y * run.y
 			if (along <= 0 && SoloOnGround(bot)) {
@@ -811,15 +847,28 @@
 			SoloBotVel(Vector(run.x * SOLO_WALLJUMP_RUN + lane.x * 4.0, run.y * SOLO_WALLJUMP_RUN + lane.y * 4.0, v.z))
 			return
 		}
-		local d = SoloFlat(launch - run * SOLO_WALLJUMP_RUNUP - o), gap = d.Length()
-		if (gap > 2) {
-			local want = SoloNorm(d) * (gap > 20 ? SOLO_WALK_SPEED : gap * 8)
-			SoloBotVel(Vector(want.x, want.y, v.z))
+		// Lead-in: come onto the run line behind the run-up spot and go straight into the run-up, no stop, once on
+		// the line, with the run-up still ahead and little sideways speed left. Past that point (or short of room),
+		// back off to the run-up spot first as before.
+		local off = SoloFlat(launch - o), along = off.x * run.x + off.y * run.y
+		local lane = off - run * along, fv = SoloFlat(v), vAlong = fv.x * run.x + fv.y * run.y
+		local vLat = (fv - run * vAlong).Length()
+		local entries = SoloWallJumpEntries(route, state.side)
+		local entryAlong = SoloFlat(launch - entries[entries.len() - 1]).Length()
+		// sideways speed left over from the turn dies within about 30u of running (the run steers it back onto the line)
+		if (along >= SOLO_WALLJUMP_RUNUP - 4 && lane.Length() < 12 && vAlong > -30 &&
+			(vLat < 90 || along >= SOLO_WALLJUMP_RUNUP + 30) && SoloOnGround(bot)) {
+			SoloBotCmd(format("setang 0 %.2f 0", atan2(run.y, run.x) * 180.0 / PI))
+			state.run = true
+			SoloBotVel(Vector(run.x * SOLO_WALLJUMP_RUN + lane.x * 4.0, run.y * SOLO_WALLJUMP_RUN + lane.y * 4.0, v.z))
 			return
 		}
-		SoloBotVel(Vector(0, 0, v.z))
-		SoloBotCmd(format("setang 0 %.2f 0", atan2(run.y, run.x) * 180.0 / PI))
-		state.run = true
+		// aim at the line: the lead-in point, or the run-up spot when already closer in along the line than that
+		local back = along < SOLO_WALLJUMP_RUNUP - 4 ? SOLO_WALLJUMP_RUNUP : (along > entryAlong ? entryAlong : along)
+		if (back < SOLO_WALLJUMP_RUNUP) back = SOLO_WALLJUMP_RUNUP
+		local d = SoloFlat(launch - run * back - o), gap = d.Length()
+		local want = SoloNorm(d) * (gap > 20 ? SOLO_WALK_SPEED : gap * 8)
+		SoloBotVel(Vector(want.x, want.y, v.z))
 		return
 	}
 	// The bounces carry the body on by themselves - no input, no steering (forcing the way toward the landing flung
