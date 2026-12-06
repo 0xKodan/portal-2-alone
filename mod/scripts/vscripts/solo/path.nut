@@ -268,7 +268,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	local boxes = []
 	foreach (door, open in SoloDoors) {
 		if (open || !door.IsValid() || door.GetName() in SoloProximityDoors) continue
-		if (door.GetClassname() == "prop_dynamic") continue   // test_chamber_door.mdl: its own box below
+		local cls = door.GetClassname()
+		if (cls == "prop_dynamic" || cls == "prop_testchamber_door") continue   // own boxes below
 		boxes.append({ o = door.GetOrigin(), f = door.GetForwardVector(), l = door.GetLeftVector(), u = door.GetUpVector(),
 			mins = door.GetBoundingMins() - Vector(SOLO_HALF, SOLO_HALF, 0), maxs = door.GetBoundingMaxs() + Vector(SOLO_HALF, SOLO_HALF, 0),
 			door = door })   // (door: left out by a doors-open search, SoloPathDoorsOpenNext)
@@ -313,6 +314,13 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			boxes.append({ o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector(),
 				mins = Vector(-18.4 - g, y0 - g, 0), maxs = Vector(18.4 + g, y1 + g, 110.0) })
 		}
+		// shut: the doorway, as thick as the frame. Its bounding box is no use: -64..64 along the door's front axis
+		// (the bone followers' frame, read in the game) and 18.4u below the floor, so grown by the body it reached 77u
+		// out in front and down onto the floor there - mp_coop_paint_conversion's top stair step lies 16..77u in front
+		// of the exit door, and a move ping there (the human stood on it) ended PARTIAL one step short.
+		if (e in SoloDoors && !SoloDoors[e] && !(e.GetName() in SoloProximityDoors))
+			boxes.append({ o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector(),
+				mins = Vector(-18.4 - SOLO_HALF, -64.0, 0), maxs = Vector(18.4 + SOLO_HALF, 64.0, 115.5), door = e })
 	}
 	// Pedestal buttons (prop_button / prop_under_button) are props, invisible to TraceLine: a path from the press spot
 	// went straight over the pedestal and the bot caught on it and had to jump (mp_coop_start, the tall button before
