@@ -37,7 +37,7 @@
 	case 8: SoloServerCmd("jpeg stackwait_cd2 85"); SWW(t, 1.9); break
 	case 9: SoloServerCmd("jpeg stackwait_go 85"); SWW(t, 2.0); break
 	case 10:
-		SoloTest(SoloStack.run == null && !SoloStack.on, "stack_wait_done", "")
+		SoloTest(SoloStack.run == null && SoloStack.on && SoloStack.items.len() == 2, "stack_wait_done_kept", "" + SoloStack.items.len())
 		SoloServerCmdDelayed("quit", 0.6); SW.stage = 100; break
 	}
 }

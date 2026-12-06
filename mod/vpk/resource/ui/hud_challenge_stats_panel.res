@@ -18760,7 +18760,7 @@
 		"ypos"		"127"
 		"wide"		"40"
 		"tall"		"13"
-		"labelText"		"취소"
+		"labelText"		"정지"
 		"textAlignment"		"west"
 		"font"		"GamerTag"
 		"fgcolor_override"		"210 214 220 255"
