@@ -22,7 +22,7 @@
 ::SOLO_PATH_SLICE <- 0.003
 ::SOLO_NATIVE_PATH <- true
 ::SOLO_NATIVE_BYTE_BUDGET <- 900   // cmd1 goes over loopback netchan_t (4000B limit): pace below 1KB/tick
-::SOLO_WP_TYPES <- ["walk", "jump", "drop", "leap", "leapjump", "portal", "portal_flight", "funnel", "gel", "walljump", "propulsion"]
+::SOLO_WP_TYPES <- ["walk", "jump", "drop", "leap", "leapjump", "portal", "portal_flight", "funnel", "gel", "walljump", "propulsion", "longjump"]
 ::SoloPathNativeId <- 0
 ::SoloPathMapHazards <- null
 ::SoloPathMapObstacles <- null
@@ -978,6 +978,9 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		} else if (tid == 10) {
 			wp.gel <- SoloPropulsionNativeRun(raw)
 			if (wp.gel == null) wp.type = "walk"
+		} else if (tid == 11) {
+			wp.gel <- SoloLongjumpNativeRun(raw)
+			if (wp.gel == null) wp.type = "walk"
 		} else if (tid == 9) {
 			local ji = raw[4]
 			if ("jumps" in s && ji >= 0 && ji < s.jumps.len()) wp.gel <- s.jumps[ji].route
@@ -1022,10 +1025,11 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	SoloLog(format("path search %s -> %s (%d portal edges, %d funnels / %d exits%s)", SoloVecStr(from), SoloVecStr(goal),
 		SoloPath.search.portals.len(), SoloPath.search.funnels.len(), nx, inf != null ? ", starting inside one" : ""))
 	local s = SoloPath.search
+	// (map named long jump lanes no longer keep the native search out: it finds long jumps itself, and the lanes stay
+	// for the script search it falls back to)
 	local specialGel = ("gel" in s) && (
 		("rebound" in s.gel && s.gel.rebound != null) ||
-		("descent" in s.gel && s.gel.descent != null) ||
-		("seed" in s.gel && s.gel.seed != null))
+		("descent" in s.gel && s.gel.descent != null))
 	if (SOLO_NATIVE_PATH && goalWaypoint == null && !specialGel) {
 		// a wall jump goes to the native search as an edge, but which side is painted is only known once the wall
 		// probe answers (SoloPathTick -> SoloPathWallJumpEdge)
