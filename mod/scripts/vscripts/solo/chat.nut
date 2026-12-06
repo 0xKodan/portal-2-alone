@@ -46,7 +46,7 @@
 	player_blocking = "길을 막고 계세요!",
 	blocked = "가는 길이 막혀서 멈췄어요.",
 	cant_drop_down = "여기서는 못 내려가요.",
-	lift_no_path = "엔딩 리프트까지 가는 길을 찾지 못했어요.",
+	lift_no_path = "리프트까지 가는 길을 찾지 못했어요.",
 	no_gun = "아직 포탈건이 없어요.",
 	not_visible = "여기서는 거기가 안 보여요.",
 	no_portal_surface = "거기에는 포탈이 안 열려요.",
