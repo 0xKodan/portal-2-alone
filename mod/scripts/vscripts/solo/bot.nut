@@ -561,6 +561,7 @@
 
 ::SoloBotFollow <- function(path, goal, onDone) {
 	local t = Time(), o = Solo.bot.GetOrigin()
+	path = SoloGelPlaceRunUps(path, o)   // gel jumps: walk to the run-up spot first when the way comes in from the side
 	// path[0] is the start cell; skip it if we're already there
 	local k = (path.len() > 1 && SoloFlat(path[0].pos - o).Length() < SOLO_CELL) ? 1 : 0
 	SoloBot.move = { path = path, k = k, goal = goal, t0 = t, wpT0 = t, lastOrg = o, lastCheckT = t, lastCheckPos = o,

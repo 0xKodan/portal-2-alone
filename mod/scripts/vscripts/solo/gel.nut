@@ -544,6 +544,31 @@
 	return null
 }
 
+// A path's gel jump whose take-off is reached from off the jump's line gets the run-up spot as a walk waypoint before
+// the take-off: the bot walks there first and comes into the take-off along the line, running straight on into the
+// jump (SoloBotGelRunTick) - not to the take-off and then round to the spot behind it. The run-up found here is kept
+// on the waypoint for the jump itself (wp.gel.runUp).
+::SoloGelPlaceRunUps <- function(path, o) {
+	if (!SOLO_NATIVE_MOVE) return path
+	for (local i = path.len() - 1; i >= 1; i--) {
+		local wp = path[i]
+		if (wp.type != "gel" || !("gel" in wp) || wp.gel == null || !("takeoff" in wp.gel)) continue
+		if (!("runUp" in wp.gel)) wp.gel.runUp <- SoloGelRunUp(wp)
+		local run = wp.gel.runUp, takeoff = wp.gel.takeoff
+		if (run == null || SoloFlat(path[i - 1].pos - takeoff).Length() > 8.0) continue
+		local a = i >= 2 ? path[i - 2].pos : o
+		local off = SoloFlat(takeoff - a), along = SoloDot(off, run.dir), lane = (off - run.dir * along).Length()
+		if (along > 24.0 && lane < 12.0 + along * 0.4) continue   // already comes in along the line
+		if (fabs(a.z - run.from.z) > 24.0 || !SoloWalkable(a, run.from)) {
+			SoloLog("gel: run-up spot " + SoloVecStr(run.from) + " not walkable straight from " + SoloVecStr(a) + " - via the take-off")
+			continue
+		}
+		path.insert(i - 1, { pos = run.from, type = "walk", portal = null })
+		SoloLog("gel: run-up spot " + SoloVecStr(run.from) + " walked to before the take-off " + SoloVecStr(takeoff))
+	}
+	return path
+}
+
 // The jump the gel bounces at once: the real key (cmd2 +jump), as the wall jumps and leap jumps use. The drive's jump
 // button (solo_botdrive) goes into the usercmd only inside the movement code, after the player's own pressed buttons
 // were taken from the command: the body jumped, but the paint's bounce-on-jump never saw a press - an ordinary jump,
@@ -608,7 +633,8 @@
 ::SoloBotGelTick <- function(t, m, wp, o, v) {
 	local bot = Solo.bot, takeoff = wp.gel.takeoff
 	if (t - m.wpT0 > 5.0) { SoloBotMoveDone(false, "봇: 파란 젤 점프 실패"); return }
-	if (!("gelMove" in m) || m.gelMove.k != m.k) m.gelMove <- { k = m.k, launched = null, run = SoloGelRunUp(wp) }
+	if (!("gelMove" in m) || m.gelMove.k != m.k) m.gelMove <- { k = m.k, launched = null,
+		run = "runUp" in wp.gel ? (wp.gel.runUp != null ? clone wp.gel.runUp : null) : SoloGelRunUp(wp) }
 	local g = m.gelMove
 	// native: a jump pressed on repulsion gel is itself the bounce - the engine throws the body up at once (~490 u/s),
 	// keeping the horizontal speed it had; it does not first jump normally and bounce on the way back down
