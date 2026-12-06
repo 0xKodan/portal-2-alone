@@ -416,7 +416,10 @@
 	SoloHud("봇: 포탈로 뛰어들 자리로 이동", 1.2)
 }
 
-// Run-up start: up to SOLO_FLING_RUNUP behind the takeoff, along the jump, on the same floor with nothing in the way
+// Run-up start: up to SOLO_FLING_RUNUP behind the takeoff, along the jump, on the same floor with nothing in the way.
+// The whole box (32x32, axis-aligned) must fit at the spot: a diagonal run-up toward a wall picked a spot 5u too
+// close to it (the line checks miss the box corners), the bot stopped short and only jumped in place
+// (mp_coop_paint_walljumps).
 ::SoloFlingRunupStart <- function(L) {
 	local h = SoloFlat(L.v)
 	if (h.Length() < 1.0) return L.pos
@@ -424,7 +427,7 @@
 	for (local k = 8.0; k <= SOLO_FLING_RUNUP; k += 8.0) {
 		local c = L.pos - dir * k
 		local f = SoloFindFloor(c.x, c.y, L.pos.z + 4, L.pos.z - 4)
-		if (f == null || SoloInHazard(f) || !SoloClearBetween(f, L.pos, 0.0)) break
+		if (f == null || SoloInHazard(f) || !SoloDropRoom(f, f) || !SoloClearBetween(f, L.pos, 0.0)) break
 		best = f
 	}
 	return best
