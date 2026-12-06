@@ -3539,6 +3539,10 @@ public:
         ServerCommand(line);
         // (stacking: the game shows the ping as always - a wait only its seconds, PartnerPing; the bot's ping comes when
         // the bot does it: solo_pingshow)
+        // The bot dies (bot_die): the game does not know the command and would put its floor mark under it, as under a
+        // countdown. Its icon is the menu's own draw on the human's screen (ShowPing), so the game gets nothing.
+        if (args.argc > 1 && _stricmp(args.argv[0], "signify") == 0 && _stricmp(args.argv[1], "bot_die") == 0)
+            return PLUGIN_STOP;
         return PLUGIN_CONTINUE;
     }
     virtual PLUGIN_RESULT NetworkIDValidated(const char*, const char*) { return PLUGIN_CONTINUE; } // 17
