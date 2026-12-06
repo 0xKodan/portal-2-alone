@@ -201,7 +201,7 @@
 
 ::SoloBotPropulsionTick <- function(t, m, wp, o, v) {
 	local bot = Solo.bot, r = wp.gel
-	if (t - m.wpT0 > 8.0) { SoloBotMoveDone(false, "봇: 주황 젤 롱점프 실패"); return }
+	if (t - m.wpT0 > 8.0) { SoloBotMoveFail("no_path", "봇: 주황 젤 롱점프 실패"); return }
 	if (!("propulsion" in m) || m.propulsion.k != m.k) m.propulsion <- { k = m.k, started = null, launched = null }
 	local g = m.propulsion
 	if (g.started == null) {
@@ -217,7 +217,7 @@
 		local check = SoloGelMovementProbe(m, t, r.samples)
 		if (check.paint == null && t - check.sent <= 0.5) return
 		if (check.paint == null || (check.paint & r.paint) != r.paint) {
-			SoloBotMoveDone(false, "봇: 활주로의 주황 젤을 다시 확인해 주세요"); return
+			SoloBotMoveFail("no_path", "봇: 활주로의 주황 젤을 다시 확인해 주세요"); return
 		}
 		g.started = t
 		SoloBotFace(wp.pos)
@@ -228,12 +228,12 @@
 		local progress = SoloDot(SoloFlat(o - r.takeoff), r.dir)
 		if (progress < 0) progress = 0.0
 		local side = SoloFlat(r.takeoff + r.dir * progress - o)
-		if (side.Length() > 32) { SoloBotMoveDone(false, "봇: 주황 젤 활주로를 벗어남"); return }
+		if (side.Length() > 32) { SoloBotMoveFail("no_path", "봇: 주황 젤 활주로를 벗어남"); return }
 		if (progress >= r.length - 5.0) {
 			// At speed the hull can already be above the centre's floor probe as it reaches the rim.
 			if (fabs(o.z - r.lip.z) > 16 || (!SoloOnGround(bot) && (o.z < r.lip.z - 4 || v.z < -60))) {
 				SoloLog("propulsion: missed lip at " + SoloVecStr(o) + " v " + SoloVecStr(v))
-				SoloBotMoveDone(false, "봇: 주황 젤 도약점에 닿지 못함"); return
+				SoloBotMoveFail("no_path", "봇: 주황 젤 도약점에 닿지 못함"); return
 			}
 			local vz = r.slope > 0.0 ? r.horizontal * r.slope : SOLO_JUMP_SPEED
 			// native: a ramp throws the body by itself (keep the key on), a flat lip takes a real jump
@@ -256,7 +256,7 @@
 	if (t - g.launched > 0.25 && v.z <= 0 && SoloGelGroundContact(o)) {
 		if (fabs(o.z - wp.pos.z) > 12 || (d.Length() > 55 && !SoloWalkableWide(o, wp.pos))) {
 			SoloLog("propulsion: missed landing at " + SoloVecStr(o) + " v " + SoloVecStr(v))
-			SoloBotMoveDone(false, "봇: 주황 젤 착지 지점에 닿지 못함"); return
+			SoloBotMoveFail("no_path", "봇: 주황 젤 착지 지점에 닿지 못함"); return
 		}
 		SoloLog("propulsion: landed at " + SoloVecStr(o))
 		SoloBotVel(Vector(0, 0, v.z))

@@ -66,9 +66,9 @@
 }
 
 // Walk to `spot` (path search), then onArrive(). Fails with a HUD message.
-::SoloBotGoThenDo <- function(spot, failMsg, onArrive) {
-	SoloBotGoToThen(spot, [], function(ok) : (failMsg, onArrive) {
-		if (!ok) { SoloHud(failMsg, 1.5); return }
+::SoloBotGoThenDo <- function(spot, failKey, failMsg, onArrive) {
+	SoloBotGoToThen(spot, [], function(ok) : (failKey, failMsg, onArrive) {
+		if (!ok) { SoloHud(SoloBriefMsg(failKey, failMsg), 1.5); return }
 		onArrive()
 	})
 }
@@ -103,9 +103,9 @@
 	}
 	SoloLog("pedestal button " + btn + " at " + SoloVecStr(o) + " -> spot " + SoloVecStr(spot))
 	SoloHud("봇: 버튼 누르러 감", 1.0)
-	SoloBotGoThenDo(spot, "봇이 버튼까지 못 감 - 근처로 날아가면 누름", function() : (btn, target) {
+	SoloBotGoThenDo(spot, "cant_reach_use", "봇이 버튼까지 못 감 - 근처로 날아가면 누름", function() : (btn, target) {
 		if (!btn.IsValid()) return
-		if ((Solo.bot.GetOrigin() - btn.GetOrigin()).Length() > 110) { SoloHud("봇이 버튼까지 못 감 - 근처로 날아가면 누름", 1.5); return }
+		if ((Solo.bot.GetOrigin() - btn.GetOrigin()).Length() > 110) { SoloHud(SoloBriefMsg("cant_reach_use", "봇이 버튼까지 못 감 - 근처로 날아가면 누름"), 1.5); return }
 		SoloUse.reach = null
 		SoloBotFace(target)
 		SoloLater(0.2, function() : (btn) {
@@ -156,7 +156,7 @@
 	if (!c.IsValid()) { SoloUse.held = null; SoloUse.lostSince = 0.0; return }
 	if (SoloHolding(c)) { SoloUse.lostSince = 0.0; return }
 	if (SoloUse.lostSince == 0.0) { SoloUse.lostSince = t; return }
-	if (t - SoloUse.lostSince > 1.0) { SoloLog("bot no longer holds " + c + " (hold err " + SoloHoldError(c) + ")"); SoloUse.held = null; SoloUse.lostSince = 0.0 }
+	if (t - SoloUse.lostSince > 1.0) { SoloLog("bot no longer holds " + c + " (hold err " + SoloHoldError(c) + ")"); SoloUse.held = null; SoloUse.lostSince = 0.0; if (SoloCubeHeldBy(Solo.human) != c) SoloBrief("prop_lost") }
 }
 
 // Real pickup/drop confirmation from the engine: prop_weighted_cube / prop_monster_box fire OnPhysGunPickup when a
@@ -283,7 +283,7 @@
 ::SOLO_CHASE_REACH <- 120.0      // eye to cube centre for the Use input (SoloBotPickup's old arrival check was 130)
 ::SOLO_CHASE_DIRECT <- 700.0     // a straight walk without a path search within this flat distance
 ::SoloBotPickup <- function(cube) {
-	if (SoloUse.held == cube && SoloHolding(cube)) { SoloHud("봇이 이미 들고 있음", 1.0); return }
+	if (SoloUse.held == cube && SoloHolding(cube)) { SoloHud(SoloBriefMsg("already_holding", "봇이 이미 들고 있음"), 1.0); return }
 	local go = function() : (cube) {
 		if (!cube.IsValid()) return
 		SoloLog("pickup " + cube + " at " + SoloVecStr(cube.GetOrigin()) + " v " + SoloVecStr(cube.GetVelocity()) + " -> chase")
@@ -431,7 +431,7 @@
 		return
 	}
 	if (SoloCubeHeldBy(Solo.human) == cube) { SoloChaseEnd("사람이 큐브를 들고 있음", "the human holds it"); return }
-	if (t > c.until) { SoloChaseEnd("봇이 큐브를 못 잡음 (시간 초과)", "timeout"); return }
+	if (t > c.until) { SoloChaseEnd(SoloBriefMsg("no_path", "봇이 큐브를 못 잡음 (시간 초과)"), "timeout"); return }
 
 	// within reach (also in passing, mid-air): face it and grab it
 	local eye = Solo.bot.EyePosition(), cc = cube.GetCenter(), d = (cc - eye).Length()
@@ -488,7 +488,7 @@
 		c.planT = t + 0.1
 		if (!c.catching && !moving && d >= SOLO_CHASE_REACH) {   // resting out of reach right above the bot (on a ledge)
 			c.fails++
-			if (c.fails > 20) SoloChaseEnd("큐브가 너무 멀리 있음", "rests out of reach above")
+			if (c.fails > 20) SoloChaseEnd(SoloBriefMsg("no_path", "큐브가 너무 멀리 있음"), "rests out of reach above")
 		}
 		return
 	}
@@ -505,7 +505,7 @@
 	}
 	// not a straight walk: path search (slow - the cube has moved on by then; the chase re-aims after it)
 	if (c.failPos != null && (c.failPos - land).Length() < 48.0 && !moving) {
-		if (c.fails >= 3) { SoloChaseEnd("봇이 큐브까지 못 감", "no way to the resting cube"); return }
+		if (c.fails >= 3) { SoloChaseEnd(SoloBriefMsg("no_path", "봇이 큐브까지 못 감"), "no way to the resting cube"); return }
 	}
 	c.searching = true
 	c.searchT = t + 3.0
@@ -597,7 +597,7 @@ Solo.tickFns.append(SoloUseChaseTick)
 	local near = (Solo.bot.EyePosition() - target).Length() < 80
 	local arrive = function() : (go, t, lever, target, work) {
 		if (!t.IsValid()) return
-		if ((Solo.bot.EyePosition() - target).Length() > 110) { SoloHud("봇이 레버/버튼까지 못 감", 1.5); return }
+		if ((Solo.bot.EyePosition() - target).Length() > 110) { SoloHud(SoloBriefMsg("cant_reach_use", "봇이 레버/버튼까지 못 감"), 1.5); return }
 		local fire = work()
 		local left = go - Time()
 		if (left < 0.25) left = 0.25   // late: as soon as it faces it (the lever stays down ~1 s)
@@ -605,8 +605,8 @@ Solo.tickFns.append(SoloUseChaseTick)
 	}
 	if (near) { arrive(); return }
 	local spot = SoloSpotNear(Vector(o.x, o.y, o.z), [36.0, 48.0, 64.0])
-	if (spot == null) { SoloHud("봇: 레버/버튼 앞에 설 곳이 없음", 1.5); return }
-	SoloBotGoThenDo(spot, "봇이 레버/버튼까지 못 감", arrive)
+	if (spot == null) { SoloHud(SoloBriefMsg("cant_reach_use", "봇: 레버/버튼 앞에 설 곳이 없음"), 1.5); return }
+	SoloBotGoThenDo(spot, "cant_reach_use", "봇이 레버/버튼까지 못 감", arrive)
 }
 
 // The lever the ping is at (the ping menu's "pull the lever", mod/scripts/radialmenu.txt): the knob itself, the lever
@@ -647,7 +647,7 @@ Solo.tickFns.append(SoloUseChaseTick)
 	SoloLog("pull lever " + knob)
 	local pull = function() : (knob, target) {
 		if (!knob.IsValid()) return
-		if ((Solo.bot.EyePosition() - target).Length() > 110) { SoloHud("봇이 레버까지 못 감", 1.5); return }
+		if ((Solo.bot.EyePosition() - target).Length() > 110) { SoloHud(SoloBriefMsg("cant_reach_use", "봇이 레버까지 못 감"), 1.5); return }
 		SoloBotFace(target)
 		SoloLater(0.2, function() : (knob) { if (knob.IsValid()) { EntFireByHandle(knob, "Use", "", 0, Solo.bot, Solo.bot); SoloLog("bot pulled " + knob) } })
 		SoloHud("봇: 레버 당김", 1.0)
@@ -655,9 +655,9 @@ Solo.tickFns.append(SoloUseChaseTick)
 	if ((Solo.bot.EyePosition() - target).Length() < 80) { pull(); return }
 	local o = knob.GetOrigin()
 	local spot = SoloSpotNear(Vector(o.x, o.y, o.z), [36.0, 48.0, 64.0])
-	if (spot == null) { SoloHud("봇: 레버 앞에 설 곳이 없음", 1.5); return }
+	if (spot == null) { SoloHud(SoloBriefMsg("cant_reach_use", "봇: 레버 앞에 설 곳이 없음"), 1.5); return }
 	SoloHud("봇: 레버 당기러 감", 1.0)
-	SoloBotGoThenDo(spot, "봇이 레버까지 못 감", pull)
+	SoloBotGoThenDo(spot, "cant_reach_use", "봇이 레버까지 못 감", pull)
 }
 // In a room with levers (two pulled together; the stack itself is taught in mp_coop_race_2, mapfix): a four-step hint while the human is near a lever, following the action
 // stack - N (on) -> countdown ping (a wait) -> look ping at a lever -> N (run). Over once a stack has
@@ -1462,7 +1462,7 @@ Solo.tickFns.append(SoloLaserTick)
 	if (SoloUse.laser != job) return
 	if (i >= spots.len()) {
 		job.reaching = false
-		SoloLaserFinish("봇: 그쪽으로 레이저를 보낼 수 있는 자리가 없음")
+		SoloLaserFinish(SoloBriefMsg("laser_no_redirect", "봇: 그쪽으로 레이저를 보낼 수 있는 자리가 없음"))
 		return
 	}
 	job.reaching <- true
@@ -1623,12 +1623,12 @@ Solo.tickFns.append(SoloLaserTick)
 				if (spots.len() > 0) { job.reached++; SoloLaserReachFrom(job, spots, 0); return }
 				if (job.beams.len() > 0) {
 					SoloLog("laser aim: no spot to hold the cube on any beam;" + parts)
-					SoloLaserFinish("봇: 레이저를 굴절시킬 자리가 없음")
+					SoloLaserFinish(SoloBriefMsg("laser_no_redirect", "봇: 레이저를 굴절시킬 자리가 없음"))
 					return
 				}
 			} else {
 				SoloLog("laser aim: still no beam at the cube " + SoloVecStr(c) + " after walking to the spot;" + parts)
-				SoloLaserFinish("봇: 큐브에 레이저가 닿지 않음")
+				SoloLaserFinish(SoloBriefMsg("laser_no_reach", "봇: 큐브에 레이저가 닿지 않음"))
 				return
 			}
 			SoloLog("laser aim: no beam within 128u of the cube " + SoloVecStr(c) + " - just look; beams:" + parts)
@@ -1688,7 +1688,7 @@ Solo.tickFns.append(SoloLaserTick)
 		return
 	}
 	if (job.attempt >= (job.snapYaw != null ? 12 : 8) || best == null) {
-		SoloLaserFinish(reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음")
+		SoloLaserFinish(SoloBriefMsg("laser_no_reach", reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음"))
 		return
 	}
 
@@ -1700,7 +1700,7 @@ Solo.tickFns.append(SoloLaserTick)
 		aim = SoloFlat(job.target - out.start)
 		fwd = SoloFlat(out.delta)
 	}
-	if (aim.Length() < 8.0 || fwd.Length() < 0.1) { SoloLaserFinish("봇: 레이저 방향을 잡을 수 없음"); return }
+	if (aim.Length() < 8.0 || fwd.Length() < 0.1) { SoloLaserFinish(SoloBriefMsg("laser_no_redirect", "봇: 레이저 방향을 잡을 수 없음")); return }
 	local eye = SoloEyeAngles("bot")
 	local yawError = SoloYawWrap((job.snapYaw != null ? job.snapYaw : SoloVecAng(aim)[1]) - SoloVecAng(fwd)[1])
 	// Close to the floor, intersect the bottom half of the cube instead of
@@ -1739,7 +1739,7 @@ Solo.tickFns.append(SoloLaserTick)
 				job.blocks.append({ pt = end, dir = u })
 				SoloLog(format("laser aim: the bent beam heads at the target but stops at %s, %.0fu short - try another spot", SoloVecStr(end), along - ol))
 				if (SoloLaserTryReach(job, c)) return
-				SoloLaserFinish("봇: 레이저가 중간에 막힘 (굴절시킬 다른 자리 없음)")
+				SoloLaserFinish(SoloBriefMsg("laser_no_redirect", "봇: 레이저가 중간에 막힘 (굴절시킬 다른 자리 없음)"))
 				return
 			}
 		}
@@ -1747,7 +1747,7 @@ Solo.tickFns.append(SoloLaserTick)
 	local origin = Solo.bot.GetOrigin(), shift = SoloFlat(point - c)
 	if (shift.Length() < 5.0 || shift.Length() > 160.0) {
 		if (!reflected && shift.Length() > 160.0 && SoloLaserTryReach(job, c)) return
-		SoloLaserFinish(reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음")
+		SoloLaserFinish(SoloBriefMsg("laser_no_reach", reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음"))
 		return
 	}
 	local dest = origin + shift
@@ -1777,7 +1777,7 @@ Solo.tickFns.append(SoloLaserTick)
 		}
 		if (floor == null) {
 			if (!reflected && SoloLaserTryReach(job, c)) return
-			SoloLaserFinish("봇: 레이저에 큐브를 맞출 자리가 없음")
+			SoloLaserFinish(SoloBriefMsg("laser_no_reach", "봇: 레이저에 큐브를 맞출 자리가 없음"))
 			return
 		}
 	}
@@ -1785,7 +1785,7 @@ Solo.tickFns.append(SoloLaserTick)
 		if (SoloUse.laser != job) return
 		// stopped a few units short (pressed against a wall, mp_coop_fan: 4u): the beam may well be bent right from
 		// here - measure again rather than give up
-		if (!ok && SoloFlat(Solo.bot.GetOrigin() - floor).Length() > 24.0) { SoloLaserFinish("봇: 레이저에 큐브를 맞출 수 없음"); return }
+		if (!ok && SoloFlat(Solo.bot.GetOrigin() - floor).Length() > 24.0) { SoloLaserFinish(SoloBriefMsg("laser_no_reach", "봇: 레이저에 큐브를 맞출 수 없음")); return }
 		SoloBotCmd(angles)
 		SoloLater(0.5, function() : (job) { if (SoloUse.laser == job) SoloLaserProbe(job) })
 	})
@@ -1798,7 +1798,7 @@ Solo.tickFns.append(SoloLaserTick)
 ::SoloBotPutDownHere <- function() {
 	local cube = SoloUse.held
 	if (cube == null || !cube.IsValid()) { cube = SoloCubeHeldBy(Solo.bot); SoloUse.held = cube }
-	if (cube == null) { SoloHud("봇이 들고 있는 큐브가 없음", 1.2); return }
+	if (cube == null) { SoloHud(SoloBriefMsg("nothing_held", "봇이 들고 있는 큐브가 없음"), 1.2); return }
 	local c = cube.GetOrigin(), placeAt = null
 	foreach (cls in ["prop_floor_cube_button", "prop_floor_ball_button", "prop_floor_button"]) {
 		local btn = null
@@ -1813,14 +1813,14 @@ Solo.tickFns.append(SoloLaserTick)
 	}
 	SoloLog("put down here: cube at " + SoloVecStr(c) + (placeAt ? " -> button centre " + SoloVecStr(placeAt) : ""))
 	SoloBotDrop(function(ok) : (placeAt) {
-		if (!ok) { SoloHud("봇이 큐브를 못 놓음", 1.5); return }
+		if (!ok) { SoloHud(SoloBriefMsg("cant_place", "봇이 큐브를 못 놓음"), 1.5); return }
 		SoloHud(placeAt ? "봇: 큐브를 버튼에 놓음" : "봇: 큐브 놓음", 1.0)
 	}, placeAt)
 }
 
 // Put the held cube down at floor point `dest` (on a cube button: its centre)
 ::SoloBotPutDown <- function(dest) {
-	if (SoloUse.held == null) { SoloHud("봇이 들고 있는 큐브가 없음", 1.2); return }
+	if (SoloUse.held == null) { SoloHud(SoloBriefMsg("nothing_held", "봇이 들고 있는 큐브가 없음"), 1.2); return }
 	local cubeBtn = null
 	foreach (cls in ["prop_floor_cube_button", "prop_floor_ball_button", "prop_floor_button"]) {
 		local e = Entities.FindByClassnameNearest(cls, dest, 64)
@@ -1831,15 +1831,15 @@ Solo.tickFns.append(SoloLaserTick)
 		dest = f ? f : o
 	}
 	local spot = SoloSpotNear(dest, [56.0, 72.0, 40.0])
-	if (spot == null) { SoloHud("큐브를 놓을 자리 옆에 설 곳이 없음", 1.5); return }
+	if (spot == null) { SoloHud(SoloBriefMsg("cant_place", "큐브를 놓을 자리 옆에 설 곳이 없음"), 1.5); return }
 	SoloLog("put down at " + SoloVecStr(dest) + " from " + SoloVecStr(spot) + (cubeBtn ? " (button " + cubeBtn + ")" : ""))
 	SoloHud("봇: 큐브 놓으러 감", 1.0)
-	SoloBotGoThenDo(spot, "봇이 그곳까지 못 감", function() : (dest, cubeBtn) {
+	SoloBotGoThenDo(spot, "no_path", "봇이 그곳까지 못 감", function() : (dest, cubeBtn) {
 		SoloBotFace(dest + Vector(0, 0, 16))
 		SoloLater(0.5, function() : (dest, cubeBtn) {
 			local cube = SoloUse.held
 			SoloBotDrop(function(ok) : (cube, dest, cubeBtn) {
-				if (!ok) { SoloHud("봇이 큐브를 못 놓음", 1.5); return }
+				if (!ok) { SoloHud(SoloBriefMsg("cant_place", "봇이 큐브를 못 놓음"), 1.5); return }
 				SoloHud(cubeBtn ? "봇: 큐브를 버튼에 놓음" : "봇: 큐브 놓음", 1.0)
 			}, dest)
 		})
@@ -2045,11 +2045,11 @@ Solo.tickFns.append(SoloSwapHandTick)
 	}
 	local arm = function() : (b, door) {
 		SoloUse.wait = { dest = b.dest, hit = b.hit, nextTry = Time(), door = door, tries = 0 }
-		SoloHud("봇: 문 앞에서 대기 - 열리면 통과", 1.5)
+		SoloHud(SoloBriefMsg("wait_door", "봇: 문 앞에서 대기 - 열리면 통과"), 1.5)
 	}
 	if (b.front != null && (Solo.bot.GetOrigin() - b.front).Length() > 48) {
 		SoloBotGoToThen(b.front, [], function(ok) : (arm, b) {
-			if (!ok && (Solo.bot.GetOrigin() - b.front).Length() > 120) { SoloHud("봇이 문 앞까지 못 감", 1.5); return }
+			if (!ok && (Solo.bot.GetOrigin() - b.front).Length() > 120) { SoloHud(SoloBriefMsg("no_path", "봇이 문 앞까지 못 감"), 1.5); return }
 			arm()
 		})
 	} else arm()

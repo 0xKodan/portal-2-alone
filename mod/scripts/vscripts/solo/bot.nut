@@ -69,7 +69,7 @@
 // Fire portal idx (0/1) at a ping. Returns immediately; result is reported via HUD.
 ::SoloBotFire <- function(idx, ping) {
 	local bot = Solo.bot, gun = SoloGunOf(bot)
-	if (gun == null) { SoloHud("봇이 포탈건을 가지고 있지 않음", 1.5); return }
+	if (gun == null) { SoloHud(SoloBriefMsg("no_gun", "봇이 포탈건을 가지고 있지 않음"), 1.5); return }
 	if (Solo.assist && !SoloSettled()) { SoloHud("보조 발사는 봇이 착지한 뒤에 가능", 1.2); return }
 	// a newer shot order drops the walk an older one is still on (mp_coop_paint_crazy_box: the second ping landed from
 	// where the bot stood, then the first one's walk went on, wandered off over the gel and gave up "hidden")
@@ -145,7 +145,7 @@
 			local spot = SoloFireSpot(aimAt, null)
 			if (spot != null) { SoloFireGo(idx, ping, spot); return }
 		}
-		SoloHud("봇 위치에서 그 지점이 안 보임", 1.5)
+		SoloHud(SoloBriefMsg("not_visible", "봇 위치에서 그 지점이 안 보임"), 1.5)
 		SoloFireResume(ping)
 		return
 	}
@@ -277,7 +277,7 @@
 	if ("engineChecked" in ping) delete ping.engineChecked
 	if ("engineClear" in ping) delete ping.engineClear
 	SoloLog("fire: walking to " + SoloVecStr(tail.len() > 0 ? tail[tail.len() - 1].pos : spot) + " to shoot from there")
-	SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
+	SoloHud(SoloBriefMsg("fire_relocate", "봇: 쏠 수 있는 자리로 이동"), 1.2)
 	::SoloReplanBudget = 1
 	::SoloFireWalkPing = ping
 	// the bot has its other portal open: a way through a fizzler would take that one away - such a spot counts as out of reach
@@ -287,7 +287,7 @@
 		::SoloFireWalkPing = null
 		if (ok) SoloBotFire(idx, ping)
 		else if (onUnreachable != null) onUnreachable()
-		else { SoloHud("봇이 쏠 자리까지 못 감", 1.5); SoloFireResume(ping) }
+		else { SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 자리까지 못 감"), 1.5); SoloFireResume(ping) }
 	})
 }
 ::SoloFireWalkPing <- null   // the ping whose walk to a spot to shoot from is under way
@@ -372,7 +372,7 @@
 			ping.fireUnreach <- ("fireUnreach" in ping ? ping.fireUnreach : 0) + 1
 			if (ping.fireUnreach < SOLO_FIRE_UNREACH_MAX) { SoloFireTrySpots(idx, ping, spots, i + 1, aimAt); return }
 			SoloLog("fire: " + ping.fireUnreach + " spots that see the target are out of reach - giving up")
-			SoloHud("봇이 쏠 자리까지 못 감", 1.5)
+			SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 자리까지 못 감"), 1.5)
 			SoloFireResume(ping)
 		}
 		if ("walk" in s) SoloFireGoVia(idx, ping, s.walk, [{ pos = s.pos, type = "walk", portal = null, arrive = 3.0 }], unreach)
@@ -380,7 +380,7 @@
 		return
 	}
 	SoloLog("fire: no clear spot found")
-	SoloHud("봇이 쏠 수 있는 자리를 못 찾음", 1.5)
+	SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 수 있는 자리를 못 찾음"), 1.5)
 	SoloFireResume(ping)
 }
 
@@ -444,7 +444,7 @@
 // ask the engine about each spot in turn (one per answer); the first that sees the target wins
 ::SOLO_FIRE_UNREACH_MAX <- 3
 ::SoloFireSpotEngine <- function(idx, ping, aimAt, list, i) {
-	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud("봇이 쏠 수 있는 자리를 못 찾음", 1.5); SoloFireResume(ping); return }
+	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 수 있는 자리를 못 찾음"), 1.5); SoloFireResume(ping); return }
 	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
 	local aim = "aim" in list[i] ? list[i].aim : aimAt   // (spots from SoloFireSpotsThrough carry their own aim)
 	::SoloShotReq = { kind = "spot", aimAt = aim, eye = e, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
@@ -458,7 +458,7 @@
 			ping.fireUnreach <- ("fireUnreach" in ping ? ping.fireUnreach : 0) + 1
 			if (ping.fireUnreach < SOLO_FIRE_UNREACH_MAX) { next(); return }
 			SoloLog("fire: " + ping.fireUnreach + " spots that see the target are out of reach - giving up")
-			SoloHud("봇이 쏠 자리까지 못 감", 1.5)
+			SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 자리까지 못 감"), 1.5)
 			SoloFireResume(ping)
 		}
 		if ("walk" in list[i]) SoloFireGoVia(idx, ping, list[i].walk, [{ pos = list[i].pos, type = "walk", portal = null, arrive = 3.0 }], unreach)
@@ -774,7 +774,7 @@
 		}
 		if (tr != null && "fail" in tr) {
 			SoloLog("move to " + SoloVecStr(dest) + " given up: " + tr.why)
-			SoloHud(tr.fail, 1.5)
+			SoloHud(SoloBriefMsg("no_path", tr.fail), 1.5)
 			if (onDone != null) onDone(false)
 			return
 		}
@@ -863,8 +863,8 @@
 			// The way ends at a closed door with the goal behind it: walk up and wait for it to open.
 			SoloBotPartialDoor(from, dest, partial, function() : (dest) { SoloBotGoToThen(dest, null, null) }, function() : (partial, dest) {
 				local last = partial[partial.len() - 1].pos
-				if ((last - Solo.bot.GetOrigin()).Length() < 40) { SoloHud("봇: 길이 막혀 있음 (닫힌 문일 수 있음)", 1.8); return }
-				SoloHud("경로를 못 찾음 - 가장 가까운 곳까지 이동", 1.5)
+				if ((last - Solo.bot.GetOrigin()).Length() < 40) { SoloHud(SoloBriefMsg("no_path", "봇: 길이 막혀 있음 (닫힌 문일 수 있음)"), 1.8); return }
+				SoloHud(SoloBriefMsg("no_path_near", "경로를 못 찾음 - 가장 가까운 곳까지 이동"), 1.5)
 				SoloBotFollow(partial, dest, null)
 			})
 		}
@@ -879,7 +879,7 @@
 ::SoloBotWaitAtDoor <- function(door, partial, last, dest, retry) {
 	SoloLog("partial path ends at closed door " + door + " - wait there, re-plan when it opens")
 	::SoloDoorWaitSeen = true   // (the closed-door hint, mapfix/mp_coop_fling_crushers.nut)
-	SoloHud("봇: 문 앞에서 대기 - 열리면 이동", 1.5)
+	SoloHud(SoloBriefMsg("wait_door", "봇: 문 앞에서 대기 - 열리면 이동"), 1.5)
 	SoloBot.doorWait = { door = door, dest = dest, retry = retry }
 	// on OUR side of the door: along the door's own front/back axis, on the side where the search stopped
 	local c = door.GetOrigin(), ax = SoloNorm(SoloFlat(door.GetForwardVector()))
@@ -1019,14 +1019,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		}
 	}
 	if (entry == null) {
-		SoloHud("봇이 들어갈 수 없는 포탈 (천장 등)", 1.5)
+		SoloHud(SoloBriefMsg("portal_no_entry", "봇이 들어갈 수 없는 포탈 (천장 등)"), 1.5)
 		if (onPassed != null) onPassed(false)
 		return
 	}
 	local pwp = { pos = o, type = "portal", portal = portal }
 	if (laserPlan != null) pwp.laserPlan <- laserPlan
 	SoloBotGoToThen(entry, [pwp], function(ok) : (onPassed) {
-		SoloHud(ok ? "봇: 포탈 통과" : "봇: 포탈 진입 실패", 1.2)
+		SoloHud(ok ? "봇: 포탈 통과" : SoloBriefMsg("portal_enter_fail", "봇: 포탈 진입 실패"), 1.2)
 		if (onPassed != null) onPassed(ok)
 	})
 }
@@ -1060,11 +1060,17 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		}
 		if (entry != null) break
 	}
-	if (entry == null) { SoloHud("봇: 발사대 옆에 설 곳이 없음", 1.5); return }
+	if (entry == null) { SoloHud(SoloBriefMsg("catapult_cant", "봇: 발사대 옆에 설 곳이 없음"), 1.5); return }
 	SoloLog("move ping at faith plate " + plate.ent + " " + SoloVecStr(o) + " -> from " + SoloVecStr(entry))
 	SoloHud("봇: 발사대 위로", 1.0)
 	::SoloReplanBudget = 1; SoloBot.ledgeTries <- 0
 	SoloBotGoToThen(entry, [{ pos = Vector(o.x, o.y, entry.z), type = "walk", portal = null, plate = true }], null)
+}
+
+// a failed move with a chat briefing (chat.nut)
+::SoloBotMoveFail <- function(key, msg) {
+	SoloBrief(key)
+	SoloBotMoveDone(false, msg)
 }
 
 ::SoloBotMoveDone <- function(ok, msg) {
@@ -1466,7 +1472,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if (m.k >= m.path.len()) { m.viaPortal <- true; SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
 		return
 	}
-	if (t - h.t0 > 3.0) { delete m.hop; SoloBotMoveDone(false, "봇: 바닥 포탈에서 빠져나오지 못함"); return }
+	if (t - h.t0 > 3.0) { delete m.hop; SoloBotMoveFail("blocked", "봇: 바닥 포탈에서 빠져나오지 못함"); return }
 	// native: the engine throws the body straight up out of a floor-to-floor pair (300 u/s, no sideways speed) and the
 	// air control steers it onto the landing (tests/hop_measure: within 1u at 52-72u out, standing or crouched)
 	if (SOLO_NATIVE_MOVE) { SoloBotAirSteer(to, 0); return }
@@ -1541,7 +1547,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if ("hop" in m) {
 			// fell back in (and came out of the other one): the pop did not carry it clear
 			delete m.hop
-			SoloBotMoveDone(false, "봇: 바닥 포탈에서 빠져나오지 못함"); return
+			SoloBotMoveFail("blocked", "봇: 바닥 포탈에서 빠져나오지 못함"); return
 		}
 		local hopExit = j < m.path.len() && m.path[j].type == "portal" ? SoloBotUpExit(m.path[j].portal) : null
 		if (hopExit != null) {
@@ -1595,9 +1601,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// portal waypoint: aim through the portal (the teleport check above advances past it)
 	if (wp.type == "portal" || wp.type == "portal_flight") {
 		m.lastOrg = o
-		if (t - m.wpT0 > 6.0) { SoloBotMoveDone(false, "봇이 포탈에 못 들어감"); return }
+		if (t - m.wpT0 > 6.0) { SoloBotMoveFail("portal_enter_fail", "봇이 포탈에 못 들어감"); return }
 		if (!wp.portal.IsValid() || ((wp.portal in SoloPortal.info) && !SoloPortalOpen(wp.portal))) {
-			SoloBotMoveDone(false, "봇: 포탈이 닫힘"); return
+			SoloBotMoveFail("portal_closed", "봇: 포탈이 닫힘"); return
 		}
 		SoloBotPortalStep(t, m, wp.portal, o, v)
 		return
@@ -1648,7 +1654,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			if (m.k >= m.path.len()) { SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
 			return
 		}
-		if (t - m.wpT0 > 8.0) { SoloBotMoveDone(false, "봇이 뛰어내리지 못함"); return }
+		if (t - m.wpT0 > 8.0) { SoloBotMoveFail("cant_drop_down", "봇이 뛰어내리지 못함"); return }
 		if (!onGround) {   // falling: no stuck checks
 			m.lastCheckT = t; m.lastCheckPos = o
 			// a leap that would come down short of the landing: steer onto it for the whole flight, rising too.
@@ -1764,7 +1770,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 					SoloBot.ledgeTries++
 					if (m.onDone == null) SoloBotGoTo(m.goal); else m.retry()
 				}
-				else SoloBotMoveDone(false, "봇: 길이 막혀 있음 (닫힌 문일 수 있음)")
+				else SoloBotMoveFail("cant_drop_down", "봇: 길이 막혀 있음 (닫힌 문일 수 있음)")
 				return
 			}
 			m.lastCheckT = t; m.lastCheckPos = o
@@ -1787,7 +1793,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if (m.k >= m.path.len()) { SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : ""); return }
 		return
 	}
-	if (t - m.t0 > 45.0 || t - m.wpT0 > 8.0) { SoloBotMoveDone(false, "봇 이동 시간 초과"); return }
+	if (t - m.t0 > 45.0 || t - m.wpT0 > 8.0) { SoloBotMoveFail("blocked", "봇 이동 시간 초과"); return }
 
 	// jump edges: jump when close to the step
 	if (wp.type == "jump" && !m.jumped && dist < 44 && SoloOnGround(bot)) {
@@ -1904,8 +1910,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			else if (SoloHumanInTheWay(o, wp.pos)) {
 				// the human is standing in the way: not an obstacle to plan around - ask them to step aside and keep
 				// trying (give up only after ~15 s)
-				if (!("humanT" in m)) m.humanT <- t
-				if (t - m.humanT > 15.0) { SoloBotMoveDone(false, "봇: 앞이 막혀서 포기"); return }
+				if (!("humanT" in m)) { m.humanT <- t; SoloBrief("player_blocking") }
+				if (t - m.humanT > 15.0) { SoloBotMoveFail("blocked", "봇: 앞이 막혀서 포기"); return }
 				SoloHud("봇이 지나가게 비켜 주세요", 1.0)
 				m.jumped = true; m.stuckChecks = 0
 			}
@@ -1919,7 +1925,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 				if (::SoloReplanBudget > 0 && (m.onDone == null || "retry" in m)) {   // re-plan from where we are (limited)
 					::SoloReplanBudget--
 					if (m.onDone == null) SoloBotGoTo(m.goal); else m.retry()
-				} else SoloBotMoveDone(false, "봇: 길이 막혀 있음 (닫힌 문일 수 있음)")
+				} else SoloBotMoveFail("blocked", "봇: 길이 막혀 있음 (닫힌 문일 수 있음)")
 			}
 		} else m.stuckChecks = 0
 	}
@@ -1961,13 +1967,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			&& (p.GetOrigin() - a.pos).Length() < 256
 		// re-shooting onto the spot the portal already occupies produces no "moved" event
 		if (!ok && p != null && SoloPortal.info[p].open && (p.GetOrigin() - a.pos).Length() < 48) ok = true
-		local msg = "포탈 " + (a.idx + 1) + " 생성"
+		local msg = "포탈 " + (a.idx + 1) + " 생성", failKey = null
 		if (!ok) {
 			// tell "something is in the way" (glass between rooms ...) apart from "this surface takes no portals"
 			local eye = ("eye" in a) ? a.eye : Solo.bot.EyePosition()
 			local tr = SoloTrace(eye, a.pos, Solo.bot)
 			local blocked = tr.hit && (tr.pos - a.pos).Length() > 24
 			msg = blocked ? "봇 위치에서 그곳이 막혀 있음 (유리·벽)" : "포탈을 놓을 수 없는 표면"
+			failKey = blocked ? "not_visible" : "no_portal_surface"
 		}
 		SoloHud(msg, 1.5)
 		SoloLog("bot fire #" + a.idx + " ok=" + ok + (p ? " portal@" + SoloVecStr(p.GetOrigin()) : ""))
@@ -1987,7 +1994,10 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 				local spot = SoloFireSpot(aimAt, Solo.bot.GetOrigin())
 				if (spot != null) SoloFireGo(idx, ping, spot); else SoloFireResume(ping)
 			}
-		} else SoloFireResume(null)
+		} else {
+			if (failKey != null) SoloBrief(failKey)   // (not when shooting again from elsewhere: that says fire_relocate)
+			SoloFireResume(null)
+		}
 	}
 }
 
@@ -2091,7 +2101,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (wp.type == "portal_flight") {
 		if (portalFlight) delete m.portalFlightT
 		if (fabs(o.z - wp.pos.z) > SOLO_JUMP_UP || SoloFlat(o - wp.pos).Length() > 360) {
-			SoloBotMoveDone(false, "봇: 발사대에서 목표 발판에 착지하지 못함")
+			SoloBotMoveFail("blocked", "봇: 발사대에서 목표 발판에 착지하지 못함")
 			return true
 		}
 		SoloLog("portal flight landed at " + SoloVecStr(o) + " - going on to " + SoloVecStr(m.goal))
@@ -2196,7 +2206,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (t - tr.idleT < SOLO_TRANSIT_IDLE) return
 	::SoloBotTransit = null
 	SoloLog("transit: the bot stands at " + SoloVecStr(Solo.bot.GetOrigin()) + " and was not carried - move to " + SoloVecStr(tr.dest) + " dropped")
-	SoloHud("봇: 이동 통로에 들어가지 못함", 1.5)
+	SoloHud(SoloBriefMsg("blocked", "봇: 이동 통로에 들어가지 못함"), 1.5)
 	if (tr.onDone != null) tr.onDone(false)
 }
 

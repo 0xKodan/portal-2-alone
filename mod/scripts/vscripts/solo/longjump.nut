@@ -259,7 +259,7 @@
 	local lj = m.longjump
 	local fail = function(msg) : (lj) {
 		if (lj.held) { lj.held = false; SoloBotHoldForward(false) }
-		SoloBotMoveDone(false, msg)
+		SoloBotMoveFail("no_path", msg)
 	}
 	if (lj.phase == "align") {
 		local d = SoloFlat(r.start - o), distance = d.Length()

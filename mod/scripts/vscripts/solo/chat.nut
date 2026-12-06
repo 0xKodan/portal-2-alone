@@ -37,12 +37,57 @@
 	SoloServerCmd("cmd2 say \"" + text + "\"")
 }
 
-// Say a line under a key; the same key is quiet for SOLO_CHAT_COOLDOWN seconds.
-::SoloBrief <- function(key, text) {
+// Briefing lines by key. Only failures and waits are said, never successes.
+::SOLO_CHAT_LINES <- {
+	wait_door = "문이 열리면 마저 이동할게요.",
+	wait_platform = "발판이 올라오면 마저 이동할게요.",
+	no_path_near = "그곳으로 가는 길을 찾지 못했어요. 가장 가까운 곳으로 갈게요.",
+	no_path = "그곳으로 가는 길을 찾지 못했어요.",
+	player_blocking = "길을 막고 계세요!",
+	blocked = "가는 길이 막혀서 멈췄어요.",
+	cant_drop_down = "여기서는 못 내려가요.",
+	lift_no_path = "엔딩 리프트까지 가는 길을 찾지 못했어요.",
+	no_gun = "아직 포탈건이 없어요.",
+	not_visible = "여기서는 거기가 안 보여요.",
+	no_portal_surface = "거기에는 포탈이 안 열려요.",
+	no_fire_spot = "그곳을 쏠 수 있는 자리를 못 찾았어요.",
+	fire_relocate = "그곳이 보이는 자리로 옮겨서 쏠게요.",
+	already_holding = "이미 무언가를 들고 있어요.",
+	nothing_held = "지금 들고 있는 게 없어요.",
+	prop_lost = "놓쳤어요!",
+	cant_place = "이걸 놓을 자리가 없어요.",
+	laser_no_reach = "레이저가 안 닿아요.",
+	laser_no_redirect = "그쪽으로 레이저를 보낼 수 없어요.",
+	cant_reach_use = "거기에는 손이 안 닿아요.",
+	portal_no_entry = "그 포탈로는 들어갈 수 없어요.",
+	portal_enter_fail = "포탈에 못 들어갔어요.",
+	portal_closed = "포탈이 닫혀서 못 들어갔어요.",
+	fling_cant = "여기서는 그 포탈로 뛰어들 수 없어요.",
+	funnel_no_path = "유도 터널까지 갈 길을 못 찾았어요.",
+	funnel_stuck = "터널 안에서 막혔어요.",
+	no_floor = "내릴 바닥이 없어요.",
+	catapult_cant = "그 발사대에는 올라갈 수 없어요."
+}
+// Seconds after any line during which other lines stay quiet: a failure is often reported again by the order that
+// started it (a blocked walk, then "could not enter the portal" from the portal order) - the first, closest one is said.
+::SOLO_CHAT_GAP <- 1.0
+::SoloChatAnyT <- -100.0
+
+// Say the line of `key`; the same key is quiet for SOLO_CHAT_COOLDOWN seconds.
+::SoloBrief <- function(key) {
+	if (!(key in SOLO_CHAT_LINES)) { SoloLog("chat: unknown key " + key); return }
 	local t = Time()
 	if (key in SoloChatLast && t - SoloChatLast[key] < SOLO_CHAT_COOLDOWN) return
+	if (t - ::SoloChatAnyT < SOLO_CHAT_GAP) return
 	SoloChatLast[key] <- t
-	SoloSay(text)
+	::SoloChatAnyT = t
+	SoloSay(SOLO_CHAT_LINES[key])
+}
+
+// Brief `key` and give `msg` back, to wrap a HUD message in place: SoloHud(SoloBriefMsg("no_gun", "..."), 1.5)
+::SoloBriefMsg <- function(key, msg) {
+	SoloBrief(key)
+	return msg
 }
 
 SoloChatSetName()
