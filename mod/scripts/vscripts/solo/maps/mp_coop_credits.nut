@@ -39,6 +39,8 @@
 }
 // always-on fizzlers (trigger_portal_cleanser models)
 ::SoloStaticCleansers <- []
+// fizzlers that start switched off (trigger_portal_cleanser models)
+::SoloStartOffCleansers <- []
 // world player-clip walls (convex brushes, world space): TraceLine does not see them
 ::SoloWorldClips <- []
 // world player clips that fill a hole in a floor (top flush with the floor beside): their top faces, world space

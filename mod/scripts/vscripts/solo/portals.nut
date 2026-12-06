@@ -370,6 +370,104 @@ Solo.tickFns.append(SoloPortalsTick)
 	return n
 }
 
+// ---------------------------------------------------------------- which fizzlers are on (for the bot's portal shots)
+// A portal shot does not get past a fizzler that is on, and walking through one takes the walker's portals away - and
+// neither shows in a trace (triggers). The spot to shoot from (bot.nut) has to know which ones are on. A plain
+// trigger_portal_cleanser has no output for being switched, but the engine calls Input<name> in an entity's script
+// scope before it handles an input (server.dll AcceptInput: the "Input" / "activator" / "caller" strings), so the
+// map's own Enable / Disable / Toggle are followed from the state it starts in (brushfloors.py: SoloStartOffCleansers).
+::SoloFizz <- { list = null, readyScan = false }   // list: [{ ent, on }]
+::SoloFizzHook <- function() {
+	if (SoloFizz.list == null) SoloFizz.list = []
+	local off = {}, e = null, n = 0
+	if ("SoloStartOffCleansers" in getroottable()) foreach (m in SoloStartOffCleansers) off[m] <- true
+	while ((e = Entities.FindByClassname(e, "trigger_portal_cleanser")) != null) {
+		local seen = false
+		foreach (f in SoloFizz.list) if (f.ent == e) { seen = true; break }
+		if (seen) continue
+		SoloFizz.list.append({ ent = e, on = !(e.GetModelName() in off) })
+		e.ValidateScriptScope()
+		local sc = e.GetScriptScope()
+		// (the input's name comes as the map wrote it; the scope's own `self` is the fizzler)
+		foreach (nm in ["Enable", "enable", "ENABLE"]) sc["Input" + nm] <- function() { SoloFizzSet(self, 1); return true }
+		foreach (nm in ["Disable", "disable", "DISABLE"]) sc["Input" + nm] <- function() { SoloFizzSet(self, 0); return true }
+		foreach (nm in ["Toggle", "toggle", "TOGGLE"]) sc["Input" + nm] <- function() { SoloFizzSet(self, -1); return true }
+		n++
+	}
+	return n
+}
+::SoloFizzSet <- function(ent, how) {
+	if (SoloFizz.list == null) return
+	foreach (f in SoloFizz.list) {
+		if (f.ent != ent) continue
+		f.on = how < 0 ? !f.on : how == 1
+		SoloLog("fizzler " + ent.GetModelName() + " switched " + (f.on ? "on" : "off"))
+		return
+	}
+}
+// the fizzlers on now: [{ ent, mins, maxs }] (boxes taken now - some move with their parent)
+::SoloFizzActive <- function() {
+	local out = []
+	if (SoloFizz.list == null) SoloFizzHook()
+	foreach (f in SoloFizz.list) {
+		if (!f.on || !f.ent.IsValid()) continue
+		local box = SoloEntWorldBox(f.ent)
+		out.append({ ent = f.ent, mins = box.mins, maxs = box.maxs })
+	}
+	return out
+}
+// does segment a-b pass through the box grown by g on every side (negative: shrunk)?
+::SoloSegHitsBox <- function(a, b, mins, maxs, g) {
+	local lo = [mins.x - g, mins.y - g, mins.z - g], hi = [maxs.x + g, maxs.y + g, maxs.z + g]
+	local p = [a.x, a.y, a.z], d = [b.x - a.x, b.y - a.y, b.z - a.z], t0 = 0.0, t1 = 1.0
+	for (local i = 0; i < 3; i++) {
+		if (fabs(d[i]) < 0.0001) {
+			if (p[i] <= lo[i] || p[i] >= hi[i]) return false
+			continue
+		}
+		local u = (lo[i] - p[i]) / d[i], v = (hi[i] - p[i]) / d[i]
+		if (u > v) { local s = u; u = v; v = s }
+		if (u > t0) t0 = u
+		if (v < t1) t1 = v
+		if (t0 > t1) return false
+	}
+	return true
+}
+// the fizzler (on) a portal shot from a to b would fizzle in, or null
+::SoloFizzOnShot <- function(a, b, list) {   // (list: SoloFizzActive(), or null to take it now)
+	if (list == null) list = SoloFizzActive()
+	foreach (f in list) if (SoloSegHitsBox(a, b, f.mins, f.maxs, -0.5)) return f.ent
+	return null
+}
+// the fizzler (on) the bot would walk through along `path` (waypoints from `from`), or null. Teleports (portals,
+// funnels) are not walked; a long flight is not a straight line, so only short non-walk legs count.
+::SoloFizzOnPath <- function(from, path) {
+	local list = SoloFizzActive()
+	if (list.len() == 0) return null
+	local h = Vector(16, 16, 36), up = Vector(0, 0, 36), prev = from
+	foreach (w in path) {
+		local seg = (w.pos - prev).Length()
+		if (w.portal == null && (w.type == "walk" || seg < 400)) {
+			foreach (f in list) if (SoloHullSweepHits(prev + up, w.pos + up, h, f)) return f.ent
+		}
+		prev = w.pos
+	}
+	return null
+}
+// does the bot have a portal open other than slot idx (the one about to be shot again)? Crossing a fizzler would take it.
+::SoloBotKeepsPortal <- function(idx) {
+	local group = SoloLinkageOf(Solo.bot)
+	foreach (p, k in SoloPortal.info) if (k.open && k.group == group && k.idx != idx && p.IsValid()) return true
+	return false
+}
+// tell the plugin which fizzlers are on, before a spot search or a hole search (it checks the shot lines itself)
+::SoloFizzSend <- function(idx) {
+	SoloServerCmd("cmd1 solo_fizzlers clear " + (SoloBotKeepsPortal(idx) ? 1 : 0))
+	foreach (f in SoloFizzActive())
+		SoloServerCmd(format("cmd1 solo_fizzlers add %.1f %.1f %.1f %.1f %.1f %.1f", f.mins.x, f.mins.y, f.mins.z, f.maxs.x, f.maxs.y, f.maxs.z))
+}
+// (hooked once the map's data is in: entfloor.nut, after solo/maps/<map>.nut)
+
 // Does the player's hull (half extents h) moving from centre a to centre b overlap the fizzler box? Swept so a fast
 // crossing between two ticks still counts; strict (1u inside) so merely touching the box does not. A fixed margin
 // around the box used to stand in for the hull: the floor-lying fizzlers of mp_coop_separation_1 (16 thick, top at the
@@ -398,6 +496,12 @@ Solo.tickFns.append(SoloPortalsTick)
 	if (SoloCleansers.list == null) {
 		SoloCleansers.list = SoloCleanserList()
 		SoloLog("fizzler safety net: " + SoloCleansers.list.len() + " always-on fizzlers, " + SoloCleanserHookTouch() + " fizzlers watched")
+	}
+	if (!SoloFizz.readyScan) {   // (fizzlers made after the map's script started)
+		SoloFizz.readyScan = true
+		local n = SoloFizzHook(), on = 0
+		foreach (f in SoloFizz.list) if (f.on) on++
+		SoloLog("fizzler state: " + SoloFizz.list.len() + " fizzlers (" + on + " on" + (n > 0 ? ", " + n + " found late" : "") + ")")
 	}
 	if (!("prev" in SoloCleansers)) SoloCleansers.prev <- {}
 	foreach (p in [Solo.human, Solo.bot]) {

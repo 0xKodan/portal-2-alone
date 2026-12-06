@@ -110,7 +110,7 @@
 	}
 	local aimAt = tpos + ping.normal * 1.5
 	if (::SoloShotEngine != false && !("engineChecked" in ping)) {
-		local req = { idx = idx, ping = ping, aimAt = aimAt, t = Time() }
+		local req = { idx = idx, ping = ping, aimAt = aimAt, eye = eye, t = Time() }
 		::SoloShotReq = req
 		SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", bot.entindex(), eye.x, eye.y, eye.z, aimAt.x, aimAt.y, aimAt.z))
 		SoloLater(0.6, function() : (idx, ping, req) {
@@ -129,6 +129,10 @@
 		// (blocked right at the target - within 32u of it - is not hidden: a surface just over the spot)
 		hidden = tr.frac < 0.99 && (tr.pos - aimAt).Length() > 32
 		if (hidden) SoloLog("fire: target " + SoloVecStr(aimAt) + " hidden from the bot (blocked at " + SoloVecStr(tr.pos) + ")")
+		else {
+			local fz = SoloFizzOnShot(eye, aimAt, null)
+			if (fz != null) { hidden = true; SoloLog("fire: the shot would fizzle in fizzler " + fz.GetModelName() + " on the way") }
+		}
 	}
 	if (hidden) {
 		// not from here: walk to a spot that sees it, then shoot (mp_coop_tbeam_drill: the floor in a pit under a funnel,
@@ -166,7 +170,7 @@
 	if (r == null) return
 	::SoloShotReq = null
 	if ("kind" in r && r.kind == "spot") {   // a candidate spot to shoot from (SoloFireSpotEngine)
-		r.cb(ok && SoloShotEngineClear(frac, Vector(x, y, z), r.aimAt, contents, flags))
+		r.cb(ok && SoloShotEngineClear(frac, Vector(x, y, z), r.aimAt, contents, flags) && SoloFizzOnShot(r.eye, r.aimAt, null) == null)
 		return
 	}
 	if ("kind" in r && r.kind == "laser") {   // a laser beam's part out of a portal (use.nut SoloLaserExtend)
@@ -187,6 +191,15 @@
 	if (::SoloShotEngine != true) SoloLog("shot line: using the engine's portal-shot trace")
 	::SoloShotEngine = true
 	local hit = Vector(x, y, z), clear = SoloShotEngineClear(frac, hit, r.aimAt, contents, flags)
+	// a fizzler on the way (a trigger: the trace goes through it) - the shot would fizzle there; no opening helps
+	local fz = clear ? SoloFizzOnShot(r.eye, r.aimAt, null) : null
+	if (fz != null) {
+		SoloLog("shot line: clear to " + SoloVecStr(r.aimAt) + " but fizzler " + fz.GetModelName() + " is on the way - the shot would fizzle")
+		r.ping.engineChecked <- true
+		r.ping.engineClear <- false
+		SoloBotFire(r.idx, r.ping)
+		return
+	}
 	// no-portal surface: SURF_NOPORTAL (0x20); glass: CONTENTS_WINDOW (0x2)
 	SoloLog(format("shot line: %s - hit %s (%.0fu short) surface %s flags 0x%X contents 0x%X%s%s", clear ? "clear" : "BLOCKED",
 		SoloVecStr(hit), (hit - r.aimAt).Length(), surface, flags, contents, (flags & 0x20) ? " no-portal" : "", (contents & 0x2) ? " glass" : ""))
@@ -267,6 +280,8 @@
 	SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
 	::SoloReplanBudget = 1
 	::SoloFireWalkPing = ping
+	// the bot has its other portal open: a way through a fizzler would take that one away - such a spot counts as out of reach
+	::SoloFireWalkGuard = SoloBotKeepsPortal(idx) ? { ping = ping, dest = spot } : null
 	SoloBotGoToThen(spot, tail, function(ok) : (idx, ping, onUnreachable) {
 		if (::SoloFireWalkPing != ping) return   // (a newer shot order took over)
 		::SoloFireWalkPing = null
@@ -276,6 +291,7 @@
 	})
 }
 ::SoloFireWalkPing <- null   // the ping whose walk to a spot to shoot from is under way
+::SoloFireWalkGuard <- null  // { ping, dest }: that walk must not cross a fizzler (SoloFireGoVia)
 // floor spots around the target (rings out to 700u, own level +-200), nearest to the bot first - not checked for sight
 ::SoloFireSpots <- function(aimAt, awayFrom) {
 	local from = SoloBotFloor(), out = [], cs = []
@@ -345,13 +361,16 @@
 	return out
 }
 // Walk through pre-verified clear spots returned by the plugin (solo_firespots), filtering only live hazards/cubes.
-::SoloFireTrySpots <- function(idx, ping, spots, i) {
+::SoloFireTrySpots <- function(idx, ping, spots, i, aimAt) {
+	local fz = SoloFizzActive(), eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
 	while (i < spots.len()) {
 		local s = spots[i]
 		if (SoloInHazard(s.pos) || SoloCubeBlocks(s.pos) || ("walk" in s && SoloInHazard(s.walk))) { i++; continue }
-		local unreach = function() : (idx, ping, spots, i) {
+		// (an older plugin does not know the fizzlers: a shot from there would fizzle on the way)
+		if (fz.len() > 0 && SoloFizzOnShot(s.pos + Vector(0, 0, eyeH), aimAt, fz) != null) { i++; continue }
+		local unreach = function() : (idx, ping, spots, i, aimAt) {
 			ping.fireUnreach <- ("fireUnreach" in ping ? ping.fireUnreach : 0) + 1
-			if (ping.fireUnreach < SOLO_FIRE_UNREACH_MAX) { SoloFireTrySpots(idx, ping, spots, i + 1); return }
+			if (ping.fireUnreach < SOLO_FIRE_UNREACH_MAX) { SoloFireTrySpots(idx, ping, spots, i + 1, aimAt); return }
 			SoloLog("fire: " + ping.fireUnreach + " spots that see the target are out of reach - giving up")
 			SoloHud("봇이 쏠 자리까지 못 감", 1.5)
 			SoloFireResume(ping)
@@ -382,6 +401,7 @@
 	local hp = Solo.human.GetOrigin()
 	local hasAway = awayFrom != null ? 1 : 0
 	local aw = awayFrom != null ? awayFrom : Vector(0, 0, 0)
+	SoloFizzSend(idx)
 	if ("through" in ping && ping.through.len() > 0 && "throughN" in ping && "eye" in ping) {
 		local he = ping.eye, p = ping.pos, pn = ping.normal, hl = ping.through[0], tn = ping.throughN
 		SoloServerCmd(format("cmd1 solo_firespots %d 1 %d %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.3f %.3f %.3f %.1f %.1f %.1f %.3f %.3f %.3f %.1f %d %.1f %.1f %.1f",
@@ -418,7 +438,7 @@
 		SoloFireSpotScriptFallback(req.idx, req.ping, req.aimAt, req.awayFrom)
 		return
 	}
-	SoloFireTrySpots(req.idx, req.ping, spots, 0)
+	SoloFireTrySpots(req.idx, req.ping, spots, 0, req.aimAt)
 }
 
 // ask the engine about each spot in turn (one per answer); the first that sees the target wins
@@ -427,7 +447,7 @@
 	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud("봇이 쏠 수 있는 자리를 못 찾음", 1.5); SoloFireResume(ping); return }
 	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
 	local aim = "aim" in list[i] ? list[i].aim : aimAt   // (spots from SoloFireSpotsThrough carry their own aim)
-	::SoloShotReq = { kind = "spot", aimAt = aim, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
+	::SoloShotReq = { kind = "spot", aimAt = aim, eye = e, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
 		local next = function() : (idx, ping, aimAt, list, i) { SoloFireSpotEngine(idx, ping, aimAt, list, i + 1) }
 		if (!clear) { next(); return }
 		// a spot that sees the target but has no way to it: try the next, up to SOLO_FIRE_UNREACH_MAX of them
@@ -466,6 +486,7 @@
 	local e = ping.eye, p = ping.pos, be = Solo.bot.EyePosition(), pn = ping.normal
 	local req = { idx = idx, ping = ping, hit = hit, n = n, t = Time() }
 	::SoloHoleReq = req
+	SoloFizzSend(idx)
 	SoloServerCmd(format("cmd1 solo_holefind %d %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.3f %.3f %.3f %.2f %.2f %.2f %.3f %.3f %.3f %.1f",
 		Solo.bot.entindex(), e.x, e.y, e.z, p.x, p.y, p.z, hit.x, hit.y, hit.z, n.x, n.y, n.z,
 		be.x, be.y, be.z, pn.x, pn.y, pn.z, SOLO_THROUGH_SLACK))
@@ -660,7 +681,7 @@
 }
 
 ::SoloFireSpot <- function(aimAt, awayFrom) {   // (awayFrom: null, or skip spots near it)
-	local from = SoloBotFloor(), best = null, bd = 999999.0
+	local from = SoloBotFloor(), best = null, bd = 999999.0, fz = SoloFizzActive()
 	local eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
 	foreach (r in [96.0, 160.0, 240.0, 320.0, 420.0, 540.0]) {
 		for (local i = 0; i < 12; i++) {
@@ -672,6 +693,7 @@
 			if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 96) continue   // (a shot from there just failed)
 			local e = F + Vector(0, 0, eyeH), tr = SoloShotTrace(e, aimAt, Solo.bot)
 			if (tr.frac < 0.99 && (tr.pos - aimAt).Length() > 32) continue
+			if (fz.len() > 0 && SoloFizzOnShot(e, aimAt, fz) != null) continue   // (the shot fizzles on the way)
 			bd = cost; best = F
 		}
 	}
@@ -768,8 +790,17 @@
 	if ((tail != null || onDone != null) && SoloBotMoveGate(dest, function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) })) return
 	local from = SoloBotFloor()
 	try { SoloMarker(dest) } catch (e) {}
-	local finish = function(path) : (tail, dest, onDone) {
+	local finish = function(path) : (tail, dest, onDone, from) {
 		if (tail != null) foreach (w in tail) path.append(w)
+		local g = ::SoloFireWalkGuard
+		if (g != null && ::SoloFireWalkPing == g.ping && (g.dest - dest).Length() < 1.0) {
+			local fz = SoloFizzOnPath(from, path)
+			if (fz != null) {
+				SoloLog("fire: the way to " + SoloVecStr(dest) + " runs through fizzler " + fz.GetModelName() + " - the bot's other portal would fizzle; not that spot")
+				if (onDone != null) onDone(false)
+				return
+			}
+		}
 		SoloBotFollow(path, dest, onDone)
 		// how to start this whole move over (re-plan after the bot got stuck, with the stuck spots marked)
 		if (SoloBot.move != null) SoloBot.move.retry <- function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }
