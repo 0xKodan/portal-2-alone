@@ -40,6 +40,7 @@
 	SoloBot.move = null
 	SoloBot.act = null
 	::SoloHoleReq = null
+	::SoloFireSpotReq = null
 	SoloBotDuckRelease()
 	SoloBotBrake()
 }
@@ -73,6 +74,7 @@
 	// a newer shot order drops the walk an older one is still on (mp_coop_paint_crazy_box: the second ping landed from
 	// where the bot stood, then the first one's walk went on, wandered off over the gel and gave up "hidden")
 	if (::SoloHoleReq != null && ::SoloHoleReq.ping != ping) ::SoloHoleReq = null
+	if (::SoloFireSpotReq != null && ::SoloFireSpotReq.ping != ping) ::SoloFireSpotReq = null
 	if (::SoloFireWalkPing != null && ::SoloFireWalkPing != ping) {
 		::SoloFireWalkPing = null
 		SoloLog("fire: a new shot order - dropping the walk to shoot the previous one from")
@@ -101,7 +103,11 @@
 	// (asked once per spot; the answer comes back a frame later in SoloShotTraceDone), else the script's estimate
 	local eye = bot.EyePosition(), tpos = ping.pos
 	// the human saw the target through a small opening: aim through that opening (SoloThroughAim)
-	if ("through" in ping) { local ta = SoloThroughAim(ping, eye); if (ta != null) tpos = ta }
+	if ("through" in ping && ping.through.len() > 0) {
+		local ta = SoloThroughAim(ping, eye)
+		if (ta == null && "throughAim" in ping) ta = ping.throughAim
+		if (ta != null) tpos = ta
+	}
 	local aimAt = tpos + ping.normal * 1.5
 	if (::SoloShotEngine != false && !("engineChecked" in ping)) {
 		local req = { idx = idx, ping = ping, aimAt = aimAt, t = Time() }
@@ -131,11 +137,7 @@
 		if (tries < 2) {
 			ping.fireFromTries <- tries + 1
 			SoloFireKeepMove(ping)
-			if (::SoloShotEngine == true && "through" in ping) {
-				local tl = SoloFireSpotsThrough(ping, Solo.bot.GetOrigin())
-				if (tl.len() > 0) { SoloFireSpotEngine(idx, ping, aimAt, tl, 0); return }
-			}
-			if (::SoloShotEngine == true) { SoloFireSpotEngine(idx, ping, aimAt, SoloFireSpots(aimAt, Solo.bot.GetOrigin()), 0); return }
+			if (::SoloShotEngine == true) { SoloFireSpotNative(idx, ping, aimAt, Solo.bot.GetOrigin()); return }
 			local spot = SoloFireSpot(aimAt, null)
 			if (spot != null) { SoloFireGo(idx, ping, spot); return }
 		}
@@ -152,6 +154,8 @@
 ::SoloShotEngine <- null   // null untried, true answering, false not available
 ::SoloShotReq <- null
 ::SoloHoleReq <- null
+::SoloFireSpotReq <- null
+::SoloFireSpotId <- 0
 ::SoloShotEngineClear <- function(frac, hit, aimAt, contents, flags) {
 	// A nearby backing panel or pane of glass can still block the shot before it reaches the ping.
 	if ((flags & 0x20) != 0 || (contents & 0x2) != 0) return false   // SURF_NOPORTAL, CONTENTS_WINDOW
@@ -227,7 +231,7 @@
 	::SoloFireResumeMove <- null
 }
 ::SoloFireShotBusy <- function() {
-	if (SoloBot.act != null || ::SoloFireWalkPing != null || ::SoloHoleReq != null) return true
+	if (SoloBot.act != null || ::SoloFireWalkPing != null || ::SoloHoleReq != null || ::SoloFireSpotReq != null) return true
 	local r = ::SoloShotReq
 	return r != null && (!("kind" in r) || r.kind == "spot")
 }
@@ -340,6 +344,83 @@
 	SoloLog("fire: " + out.len() + " ledge edges over the target to shoot down from")
 	return out
 }
+// Walk through pre-verified clear spots returned by the plugin (solo_firespots), filtering only live hazards/cubes.
+::SoloFireTrySpots <- function(idx, ping, spots, i) {
+	while (i < spots.len()) {
+		local s = spots[i]
+		if (SoloInHazard(s.pos) || SoloCubeBlocks(s.pos) || ("walk" in s && SoloInHazard(s.walk))) { i++; continue }
+		local unreach = function() : (idx, ping, spots, i) {
+			ping.fireUnreach <- ("fireUnreach" in ping ? ping.fireUnreach : 0) + 1
+			if (ping.fireUnreach < SOLO_FIRE_UNREACH_MAX) { SoloFireTrySpots(idx, ping, spots, i + 1); return }
+			SoloLog("fire: " + ping.fireUnreach + " spots that see the target are out of reach - giving up")
+			SoloHud("봇이 쏠 자리까지 못 감", 1.5)
+			SoloFireResume(ping)
+		}
+		if ("walk" in s) SoloFireGoVia(idx, ping, s.walk, [{ pos = s.pos, type = "walk", portal = null, arrive = 3.0 }], unreach)
+		else SoloFireGo(idx, ping, s.pos, unreach)
+		return
+	}
+	SoloLog("fire: no clear spot found")
+	SoloHud("봇이 쏠 수 있는 자리를 못 찾음", 1.5)
+	SoloFireResume(ping)
+}
+
+// Single-frame native search for shooting spots (floor sampling, ledge edges, through-aim, and SOLO_MASK_SHOT_PORTAL
+// sight checks all run in the plugin). Falls back to script spot generation + per-spot trace on timeout or mapFaces.
+::SoloFireSpotScriptFallback <- function(idx, ping, aimAt, awayFrom) {
+	if ("through" in ping && ping.through.len() > 0) {
+		local tl = SoloFireSpotsThrough(ping, awayFrom)
+		if (tl.len() > 0) { SoloFireSpotEngine(idx, ping, aimAt, tl, 0); return }
+	}
+	SoloFireSpotEngine(idx, ping, aimAt, SoloFireSpots(aimAt, awayFrom), 0)
+}
+::SoloFireSpotNative <- function(idx, ping, aimAt, awayFrom) {
+	local id = ++::SoloFireSpotId
+	local req = { id = id, idx = idx, ping = ping, aimAt = aimAt, awayFrom = awayFrom, t = Time() }
+	::SoloFireSpotReq = req
+	local from = SoloBotFloor(), eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
+	local hp = Solo.human.GetOrigin()
+	local hasAway = awayFrom != null ? 1 : 0
+	local aw = awayFrom != null ? awayFrom : Vector(0, 0, 0)
+	if ("through" in ping && ping.through.len() > 0 && "throughN" in ping && "eye" in ping) {
+		local he = ping.eye, p = ping.pos, pn = ping.normal, hl = ping.through[0], tn = ping.throughN
+		SoloServerCmd(format("cmd1 solo_firespots %d 1 %d %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.3f %.3f %.3f %.1f %.1f %.1f %.3f %.3f %.3f %.1f %d %.1f %.1f %.1f",
+			id, Solo.bot.entindex(), from.x, from.y, from.z, eyeH, hp.x, hp.y, hp.z,
+			he.x, he.y, he.z, p.x, p.y, p.z, pn.x, pn.y, pn.z, hl.x, hl.y, hl.z, tn.x, tn.y, tn.z,
+			SOLO_THROUGH_SLACK, hasAway, aw.x, aw.y, aw.z))
+	} else {
+		SoloServerCmd(format("cmd1 solo_firespots %d 0 %d %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %d %.1f %.1f %.1f",
+			id, Solo.bot.entindex(), from.x, from.y, from.z, eyeH, hp.x, hp.y, hp.z,
+			aimAt.x, aimAt.y, aimAt.z, hasAway, aw.x, aw.y, aw.z))
+	}
+	SoloLater(0.6, function() : (req) {
+		if (::SoloFireSpotReq != req) return
+		::SoloFireSpotReq = null
+		SoloLog("fire: no firespots answer from plugin - falling back to script spot search")
+		SoloFireSpotScriptFallback(req.idx, req.ping, req.aimAt, req.awayFrom)
+	})
+}
+::SoloFireSpotsDone <- function(id, mode, checked, rawSpots) {
+	local req = ::SoloFireSpotReq
+	if (req == null || req.id != id) return
+	::SoloFireSpotReq = null
+	if (mode == 0 && "through" in req.ping) {
+		req.ping.through = []
+		if ("throughAim" in req.ping) delete req.ping.throughAim
+	}
+	local spots = []
+	foreach (r in rawSpots) {
+		if (r.len() >= 6) spots.append({ pos = Vector(r[0], r[1], r[2]), walk = Vector(r[3], r[4], r[5]) })
+		else if (r.len() >= 3) spots.append({ pos = Vector(r[0], r[1], r[2]) })
+	}
+	SoloLog(format("fire: native found %d clear spot(s) (mode %d, %d checked)", spots.len(), mode, checked))
+	if (spots.len() == 0 && ("SoloEntFloor" in getroottable()) && SoloEntFloor.mapFaces.len() > 0) {
+		SoloFireSpotScriptFallback(req.idx, req.ping, req.aimAt, req.awayFrom)
+		return
+	}
+	SoloFireTrySpots(req.idx, req.ping, spots, 0)
+}
+
 // ask the engine about each spot in turn (one per answer); the first that sees the target wins
 ::SOLO_FIRE_UNREACH_MAX <- 3
 ::SoloFireSpotEngine <- function(idx, ping, aimAt, list, i) {
@@ -378,15 +459,16 @@
 ::SOLO_THROUGH_SLACK <- 256.0   // how far off the ping such a shot may land
 ::SOLO_HOLE_STEP <- 8.0
 ::SOLO_HOLE_CELLS <- 20         // grid half-size in cells (8u x 20 = 160u around the meeting point)
-// Async plugin query for a portal-passable opening (SOLO_MASK_SHOT_PORTAL); falls back to script SoloThroughFind
-// if the plugin does not answer (older DLL).
+// Async plugin query for a portal-passable opening (SOLO_MASK_SHOT_PORTAL), including immediate through-aim and
+// sight verification from the bot's current eye; falls back to script SoloThroughFind if the plugin does not answer.
 ::SoloThroughStart <- function(idx, ping, hit, n) {
 	if (!("eye" in ping) || (ping.pos - ping.eye).Length() < 96) { ping.through <- []; return false }
-	local e = ping.eye, p = ping.pos
+	local e = ping.eye, p = ping.pos, be = Solo.bot.EyePosition(), pn = ping.normal
 	local req = { idx = idx, ping = ping, hit = hit, n = n, t = Time() }
 	::SoloHoleReq = req
-	SoloServerCmd(format("cmd1 solo_holefind %d %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.3f %.3f %.3f",
-		Solo.bot.entindex(), e.x, e.y, e.z, p.x, p.y, p.z, hit.x, hit.y, hit.z, n.x, n.y, n.z))
+	SoloServerCmd(format("cmd1 solo_holefind %d %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.3f %.3f %.3f %.2f %.2f %.2f %.3f %.3f %.3f %.1f",
+		Solo.bot.entindex(), e.x, e.y, e.z, p.x, p.y, p.z, hit.x, hit.y, hit.z, n.x, n.y, n.z,
+		be.x, be.y, be.z, pn.x, pn.y, pn.z, SOLO_THROUGH_SLACK))
 	SoloLater(0.6, function() : (req) {
 		if (::SoloHoleReq != req) return
 		::SoloHoleReq = null
@@ -401,7 +483,7 @@
 	})
 	return true
 }
-::SoloHoleFindDone <- function(found, bx, by, bz, nx, ny, nz, cells, cx, cy, cz) {
+::SoloHoleFindDone <- function(found, bx, by, bz, nx, ny, nz, cells, cx, cy, cz, canShoot, ax, ay, az) {
 	local req = ::SoloHoleReq
 	if (req == null) return
 	::SoloHoleReq = null
@@ -409,11 +491,14 @@
 	ping.through <- []
 	if (found != 0) {
 		local best = Vector(bx, by, bz), N = Vector(nx, ny, nz), C = Vector(cx, cy, cz)
-		SoloLog(format("fire: hole in the wall at %s (%d cells, %.0fu from where the human's line meets the wall) - aiming through it",
-			SoloVecStr(best), cells, (best - C).Length()))
+		SoloLog(format("fire: hole in the wall at %s (%d cells, %.0fu from where the human's line meets the wall) - %s",
+			SoloVecStr(best), cells, (best - C).Length(), canShoot != 0 ? "shooting through it from here" : "finding a spot to shoot through it"))
 		ping.through.append(best)
 		ping.throughN <- N
-		if (SoloThroughAim(ping, Solo.bot.EyePosition()) != null) {
+		if (canShoot != 0) {
+			ping.throughAim <- Vector(ax, ay, az)
+			ping.engineChecked <- true
+			ping.engineClear <- true
 			SoloBotFire(req.idx, ping)
 			return
 		}
@@ -1866,7 +1951,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			SoloLog("fire: the shot missed the target - looking for another spot to shoot from")
 			SoloHud("봇: 다른 자리에서 다시 쏘기", 1.2)
 			SoloFireKeepMove(ping)
-			if (::SoloShotEngine == true) SoloFireSpotEngine(idx, ping, aimAt, SoloFireSpots(aimAt, Solo.bot.GetOrigin()), 0)
+			if (::SoloShotEngine == true) SoloFireSpotNative(idx, ping, aimAt, Solo.bot.GetOrigin())
 			else {
 				local spot = SoloFireSpot(aimAt, Solo.bot.GetOrigin())
 				if (spot != null) SoloFireGo(idx, ping, spot); else SoloFireResume(ping)
@@ -2099,7 +2184,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (SoloBot.move != null) SoloBotTickMove(t)
 	if (SoloBot.act != null) SoloBotTickAct(t)
 	if (("lookAfterMove" in SoloBot) && SoloBot.lookAfterMove != null && !SoloBotMoving() &&
-		SoloBot.act == null && ::SoloShotReq == null && ::SoloHoleReq == null && SoloUse.laser == null &&
+		SoloBot.act == null && ::SoloShotReq == null && ::SoloHoleReq == null && ::SoloFireSpotReq == null && SoloUse.laser == null &&
 		!(SoloDrive.brakeUntil > t && SoloBotInFunnel())) {
 		local target = SoloBot.lookAfterMove
 		SoloBot.lookAfterMove = null
