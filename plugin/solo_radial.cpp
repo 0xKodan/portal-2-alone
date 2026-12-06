@@ -734,7 +734,7 @@ static void* HeldSkipEnt() {
     void* ent = EdictEnt(g_edictBase + g_heldSkipIdx * g_edictSize);
     return HandleIs(ent, g_heldSkipIdx) ? ent : nullptr;
 }
-static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int mask, bool portalShot, char* out, size_t outLen) {
+static bool TracePortalRay(int skipIdx, const float* a, const float* b, unsigned int mask, bool portalShot, char* tr) {
     if (!g_enginetrace) return false;
     SoloRay ray = {};
     for (int i = 0; i < 3; i++) { ray.start[i] = a[i]; ray.delta[i] = b[i] - a[i]; }
@@ -746,7 +746,7 @@ static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int 
         filter.partner = EdictEnt(g_edictBase + (3 - skipIdx) * g_edictSize);
     }
     if (!portalShot && skipIdx == 1) filter.held = HeldSkipEnt();   // the human's move ping floor check
-    alignas(16) char tr[256] = {};
+    memset(tr, 0, 256);
     __try {
         typedef void(__thiscall * TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
         auto traceRay = reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5]);
@@ -759,6 +759,11 @@ static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int 
             if (!filter.SkipBridge(*reinterpret_cast<void* const*>(tr + 76))) break;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("shottrace: fault"); return false; }
+    return true;
+}
+static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int mask, bool portalShot, char* out, size_t outLen) {
+    alignas(16) char tr[256] = {};
+    if (!TracePortalRay(skipIdx, a, b, mask, portalShot, tr)) return false;
     const float* endpos = reinterpret_cast<const float*>(tr + 12);
     const float* normal = reinterpret_cast<const float*>(tr + 24);
     float frac = *reinterpret_cast<const float*>(tr + 44);
@@ -770,6 +775,158 @@ static bool ShotTrace(int skipIdx, const float* a, const float* b, unsigned int 
     if (name) for (int i = 0; i < 95 && name[i]; i++) sname[i] = (name[i] == '"' || name[i] == '\\') ? '/' : name[i];
     _snprintf_s(out, outLen, _TRUNCATE, "%.4f, %.1f, %.1f, %.1f, %.3f, %.3f, %.3f, %d, %d, \"%s\"",
                 frac, endpos[0], endpos[1], endpos[2], normal[0], normal[1], normal[2], contents, (int)flags, sname);
+    return true;
+}
+
+// Find a portal-passable opening in the wall between the human's eye and ping target using SOLO_MASK_SHOT_PORTAL.
+// VScript's TraceLine uses MASK_NPCWORLDSTATIC and hits CONTENTS_MONSTERCLIP clips placed across glass walls
+// (e.g. mp_coop_paint_crazy_box's octagonal window hole), hiding the real opening completely.
+static bool HoleFind(int skipIdx, const float* eye, const float* pos, const float* hit, const float* nIn,
+                     float* outBest, float* outN, int* outCells, float* outC) {
+    if (!g_enginetrace) return false;
+    auto dot3 = [](const float* u, const float* v) { return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]; };
+    auto len3 = [&](const float* u) { return sqrtf(dot3(u, u)); };
+    float v[3] = { pos[0] - eye[0], pos[1] - eye[1], pos[2] - eye[2] };
+    float dist = len3(v);
+    if (dist < 96.0f) return false;
+    float d[3] = { v[0] / dist, v[1] / dist, v[2] / dist };
+
+    alignas(16) char tr[256] = {};
+    if (!TracePortalRay(skipIdx, eye, pos, SOLO_MASK_SHOT_PORTAL, true, tr)) return false;
+    float frac = *reinterpret_cast<const float*>(tr + 44);
+    const float* trPos = reinterpret_cast<const float*>(tr + 12);
+    const float* trN = reinterpret_cast<const float*>(tr + 24);
+
+    float C[3] = {}, N[3] = {};
+    float nLen = len3(nIn), dn = dot3(nIn, d);
+    float trDist = frac * dist;
+    if (frac < 1.0f && trDist > 24.0f && trDist < dist - 32.0f) {
+        for (int k = 0; k < 3; k++) C[k] = trPos[k];
+        float hc[3] = { hit[0] - C[0], hit[1] - C[1], hit[2] - C[2] };
+        if (nLen > 0.5f && fabsf(dn) > 0.3f && fabsf(dot3(nIn, hc)) < 16.0f) {
+            for (int k = 0; k < 3; k++) N[k] = nIn[k];
+        } else {
+            for (int k = 0; k < 3; k++) N[k] = trN[k];
+        }
+    } else {
+        if (nLen > 0.5f && fabsf(dn) > 0.3f) {
+            float he[3] = { hit[0] - eye[0], hit[1] - eye[1], hit[2] - eye[2] };
+            float s = dot3(nIn, he) / dn;
+            for (int k = 0; k < 3; k++) { C[k] = eye[k] + d[k] * s; N[k] = nIn[k]; }
+        } else {
+            float he[3] = { hit[0] - eye[0], hit[1] - eye[1], hit[2] - eye[2] };
+            float s = dot3(d, he);
+            for (int k = 0; k < 3; k++) C[k] = eye[k] + d[k] * s;
+            float fl = sqrtf(d[0] * d[0] + d[1] * d[1]);
+            if (fl > 0.001f) { N[0] = d[0] / fl; N[1] = d[1] / fl; N[2] = 0.0f; }
+        }
+    }
+    float NL = len3(N);
+    if (NL < 0.5f) return false;
+    for (int k = 0; k < 3; k++) N[k] /= NL;
+    float ec[3] = { eye[0] - C[0], eye[1] - C[1], eye[2] - C[2] };
+    if (dot3(N, ec) < 0.0f) for (int k = 0; k < 3; k++) N[k] = -N[k];
+    if (fabsf(N[0]) > 0.97f) { N[0] = N[0] > 0 ? 1.0f : -1.0f; N[1] = 0; N[2] = 0; }
+    else if (fabsf(N[1]) > 0.97f) { N[0] = 0; N[1] = N[1] > 0 ? 1.0f : -1.0f; N[2] = 0; }
+    else if (fabsf(N[2]) > 0.97f) { N[0] = 0; N[1] = 0; N[2] = N[2] > 0 ? 1.0f : -1.0f; }
+
+    for (int k = 0; k < 3; k++) { outC[k] = C[k]; outN[k] = N[k]; }
+
+    // a = norm(cross(N, (0, 0, 1))), b = norm(cross(a, N))
+    float a[3] = { N[1], -N[0], 0.0f };
+    float aL = len3(a);
+    if (aL < 0.5f) { a[0] = 1.0f; a[1] = 0.0f; a[2] = 0.0f; }
+    else { a[0] /= aL; a[1] /= aL; a[2] /= aL; }
+    float b[3] = {
+        a[1] * N[2] - a[2] * N[1],
+        a[2] * N[0] - a[0] * N[2],
+        a[0] * N[1] - a[1] * N[0]
+    };
+    float bL = len3(b);
+    if (bL < 0.5f) return false;
+    for (int k = 0; k < 3; k++) b[k] /= bL;
+
+    static const int K = 24;
+    static const int W = 2 * K + 1;   // 49x49 = 2401 cells (+/-192u at 8u step)
+    static const float STEP = 8.0f;
+    bool open[W][W];
+    bool seen[W][W] = {};
+    for (int i = 0; i < W; i++) {
+        float oi = (i - K) * STEP;
+        for (int j = 0; j < W; j++) {
+            float oj = (j - K) * STEP;
+            float p[3] = {
+                C[0] + a[0] * oi + b[0] * oj,
+                C[1] + a[1] * oi + b[1] * oj,
+                C[2] + a[2] * oi + b[2] * oj
+            };
+            float s0[3] = { p[0] + N[0] * 24.0f, p[1] + N[1] * 24.0f, p[2] + N[2] * 24.0f };
+            float s1[3] = { p[0] - N[0] * 24.0f, p[1] - N[1] * 24.0f, p[2] - N[2] * 24.0f };
+            if (!TracePortalRay(skipIdx, s0, s1, SOLO_MASK_SHOT_PORTAL, true, tr)) return false;
+            float f = *reinterpret_cast<const float*>(tr + 44);
+            bool startSolid = tr[55] != 0;
+            open[i][j] = (!startSolid && f >= 1.0f);
+        }
+    }
+
+    int stackX[W * W], stackY[W * W];
+    bool found = false;
+    float bestD = 0.0f;
+    int bestCells = 0;
+    float bestPos[3] = {};
+    static const int off[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+    for (int i = 0; i < W; i++) {
+        for (int j = 0; j < W; j++) {
+            if (!open[i][j] || seen[i][j]) continue;
+            int sp = 0;
+            stackX[sp] = i; stackY[sp] = j; sp++;
+            seen[i][j] = true;
+            bool edge = false;
+            int count = 0;
+            float si = 0.0f, sj = 0.0f, nearD = 1e9f;
+            while (sp > 0) {
+                sp--;
+                int cx = stackX[sp], cy = stackY[sp];
+                count++;
+                si += (float)cx; sj += (float)cy;
+                float dd = (float)((cx - K) * (cx - K) + (cy - K) * (cy - K));
+                if (dd < nearD) nearD = dd;
+                if (cx == 0 || cy == 0 || cx == W - 1 || cy == W - 1) edge = true;
+                for (int o = 0; o < 4; o++) {
+                    int nx = cx + off[o][0], ny = cy + off[o][1];
+                    if (nx < 0 || ny < 0 || nx >= W || ny >= W || seen[nx][ny] || !open[nx][ny]) continue;
+                    seen[nx][ny] = true;
+                    stackX[sp] = nx; stackY[sp] = ny; sp++;
+                }
+            }
+            if (edge || count < 6) continue;
+            if (!found || nearD < bestD) {
+                found = true;
+                bestD = nearD;
+                bestCells = count;
+                float mi = (si / (float)count - K) * STEP;
+                float mj = (sj / (float)count - K) * STEP;
+                for (int k = 0; k < 3; k++) bestPos[k] = C[k] + a[k] * mi + b[k] * mj;
+            }
+        }
+    }
+    if (!found) {
+        char msg[160];
+        _snprintf_s(msg, sizeof(msg), _TRUNCATE, "holefind: no hole at (%.1f %.1f %.1f) n=(%.1f %.1f %.1f) - grid:", C[0], C[1], C[2], N[0], N[1], N[2]);
+        Log(msg);
+        for (int j = W - 1; j >= 0; j -= 2) {
+            char row[W / 2 + 8];
+            row[0] = ' '; row[1] = ' ';
+            int ri = 2;
+            for (int i = 0; i < W; i += 2) row[ri++] = open[i][j] ? '.' : '#';
+            row[ri] = '\0';
+            Log(row);
+        }
+        *outCells = 0;
+        return false;
+    }
+    for (int k = 0; k < 3; k++) outBest[k] = bestPos[k];
+    *outCells = bestCells;
     return true;
 }
 
@@ -2782,6 +2939,27 @@ public:
             bool ok = ShotTrace(atoi(args.argv[1]), a, b, mask, portalShot, res, sizeof(res));
             if (ok) _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(1, %s)\n", res);
             else _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, \"\")\n");
+            ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_holefind") == 0 && args.argc >= 14) {
+            float eye[3] = { (float)atof(args.argv[2]), (float)atof(args.argv[3]), (float)atof(args.argv[4]) };
+            float pos[3] = { (float)atof(args.argv[5]), (float)atof(args.argv[6]), (float)atof(args.argv[7]) };
+            float hit[3] = { (float)atof(args.argv[8]), (float)atof(args.argv[9]), (float)atof(args.argv[10]) };
+            float n[3] = { (float)atof(args.argv[11]), (float)atof(args.argv[12]), (float)atof(args.argv[13]) };
+            float best[3] = {}, outN[3] = {}, outC[3] = {};
+            int cells = 0;
+            bool ok = HoleFind(atoi(args.argv[1]), eye, pos, hit, n, best, outN, &cells, outC);
+            char line[384];
+            if (ok) {
+                _snprintf_s(line, sizeof(line), _TRUNCATE,
+                    "script if (\"SoloHoleFindDone\" in getroottable()) SoloHoleFindDone(1, %.1f, %.1f, %.1f, %.3f, %.3f, %.3f, %d, %.1f, %.1f, %.1f)\n",
+                    best[0], best[1], best[2], outN[0], outN[1], outN[2], cells, outC[0], outC[1], outC[2]);
+            } else {
+                _snprintf_s(line, sizeof(line), _TRUNCATE,
+                    "script if (\"SoloHoleFindDone\" in getroottable()) SoloHoleFindDone(0, 0, 0, 0, %.3f, %.3f, %.3f, 0, %.1f, %.1f, %.1f)\n",
+                    outN[0], outN[1], outN[2], outC[0], outC[1], outC[2]);
+            }
             ServerCommand(line);
             return PLUGIN_STOP;
         }

@@ -39,6 +39,7 @@
 	if ("SoloExitLift" in getroottable()) SoloExitLift.target = null
 	SoloBot.move = null
 	SoloBot.act = null
+	::SoloHoleReq = null
 	SoloBotDuckRelease()
 	SoloBotBrake()
 }
@@ -71,6 +72,7 @@
 	if (Solo.assist && !SoloSettled()) { SoloHud("보조 발사는 봇이 착지한 뒤에 가능", 1.2); return }
 	// a newer shot order drops the walk an older one is still on (mp_coop_paint_crazy_box: the second ping landed from
 	// where the bot stood, then the first one's walk went on, wandered off over the gel and gave up "hidden")
+	if (::SoloHoleReq != null && ::SoloHoleReq.ping != ping) ::SoloHoleReq = null
 	if (::SoloFireWalkPing != null && ::SoloFireWalkPing != ping) {
 		::SoloFireWalkPing = null
 		SoloLog("fire: a new shot order - dropping the walk to shoot the previous one from")
@@ -149,6 +151,7 @@
 // the plugin's answer to solo_shottrace: where a portal shot from the bot's eye would stop, and that surface
 ::SoloShotEngine <- null   // null untried, true answering, false not available
 ::SoloShotReq <- null
+::SoloHoleReq <- null
 ::SoloShotEngineClear <- function(frac, hit, aimAt, contents, flags) {
 	// A nearby backing panel or pane of glass can still block the shot before it reaches the ping.
 	if ((flags & 0x20) != 0 || (contents & 0x2) != 0) return false   // SURF_NOPORTAL, CONTENTS_WINDOW
@@ -183,12 +186,10 @@
 	// no-portal surface: SURF_NOPORTAL (0x20); glass: CONTENTS_WINDOW (0x2)
 	SoloLog(format("shot line: %s - hit %s (%.0fu short) surface %s flags 0x%X contents 0x%X%s%s", clear ? "clear" : "BLOCKED",
 		SoloVecStr(hit), (hit - r.aimAt).Length(), surface, flags, contents, (flags & 0x20) ? " no-portal" : "", (contents & 0x2) ? " glass" : ""))
-	// blocked on the way: if the human's own line passes an opening in what blocked us, try once more from here
-	// aimed through that opening
-	if (!clear && !("through" in r.ping) && SoloThroughFind(r.ping, hit, Vector(nx, ny, nz))
-		&& SoloThroughAim(r.ping, Solo.bot.EyePosition()) != null) {
-		SoloBotFire(r.idx, r.ping)
-		return
+	// blocked on the way: if the human's own line passes an opening in what blocked us, ask the plugin to find
+	// that opening with MASK_SHOT_PORTAL (VScript TraceLine hits MONSTERCLIP across glass walls, hiding the hole)
+	if (!clear && !("through" in r.ping)) {
+		if (SoloThroughStart(r.idx, r.ping, hit, Vector(nx, ny, nz))) return
 	}
 	r.ping.engineChecked <- true
 	r.ping.engineClear <- clear
@@ -226,7 +227,7 @@
 	::SoloFireResumeMove <- null
 }
 ::SoloFireShotBusy <- function() {
-	if (SoloBot.act != null || ::SoloFireWalkPing != null) return true
+	if (SoloBot.act != null || ::SoloFireWalkPing != null || ::SoloHoleReq != null) return true
 	local r = ::SoloShotReq
 	return r != null && (!("kind" in r) || r.kind == "spot")
 }
@@ -377,6 +378,54 @@
 ::SOLO_THROUGH_SLACK <- 256.0   // how far off the ping such a shot may land
 ::SOLO_HOLE_STEP <- 8.0
 ::SOLO_HOLE_CELLS <- 20         // grid half-size in cells (8u x 20 = 160u around the meeting point)
+// Async plugin query for a portal-passable opening (SOLO_MASK_SHOT_PORTAL); falls back to script SoloThroughFind
+// if the plugin does not answer (older DLL).
+::SoloThroughStart <- function(idx, ping, hit, n) {
+	if (!("eye" in ping) || (ping.pos - ping.eye).Length() < 96) { ping.through <- []; return false }
+	local e = ping.eye, p = ping.pos
+	local req = { idx = idx, ping = ping, hit = hit, n = n, t = Time() }
+	::SoloHoleReq = req
+	SoloServerCmd(format("cmd1 solo_holefind %d %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.3f %.3f %.3f",
+		Solo.bot.entindex(), e.x, e.y, e.z, p.x, p.y, p.z, hit.x, hit.y, hit.z, n.x, n.y, n.z))
+	SoloLater(0.6, function() : (req) {
+		if (::SoloHoleReq != req) return
+		::SoloHoleReq = null
+		SoloLog("fire: no holefind answer from plugin - falling back to script trace")
+		if (SoloThroughFind(req.ping, req.hit, req.n) && SoloThroughAim(req.ping, Solo.bot.EyePosition()) != null) {
+			SoloBotFire(req.idx, req.ping)
+			return
+		}
+		req.ping.engineChecked <- true
+		req.ping.engineClear <- false
+		SoloBotFire(req.idx, req.ping)
+	})
+	return true
+}
+::SoloHoleFindDone <- function(found, bx, by, bz, nx, ny, nz, cells, cx, cy, cz) {
+	local req = ::SoloHoleReq
+	if (req == null) return
+	::SoloHoleReq = null
+	local ping = req.ping
+	ping.through <- []
+	if (found != 0) {
+		local best = Vector(bx, by, bz), N = Vector(nx, ny, nz), C = Vector(cx, cy, cz)
+		SoloLog(format("fire: hole in the wall at %s (%d cells, %.0fu from where the human's line meets the wall) - aiming through it",
+			SoloVecStr(best), cells, (best - C).Length()))
+		ping.through.append(best)
+		ping.throughN <- N
+		if (SoloThroughAim(ping, Solo.bot.EyePosition()) != null) {
+			SoloBotFire(req.idx, ping)
+			return
+		}
+	} else {
+		SoloLog(format("fire: no hole found in the wall at %s normal %s between the human and the target",
+			SoloVecStr(Vector(cx, cy, cz)), SoloVecStr(Vector(nx, ny, nz))))
+	}
+	ping.engineChecked <- true
+	ping.engineClear <- false
+	SoloBotFire(req.idx, ping)
+}
+
 // ping.through = [hole centre], ping.throughN = the wall's normal toward the human; true when a hole was found
 ::SoloThroughFind <- function(ping, hit, n) {
 	ping.through <- []
@@ -508,6 +557,7 @@
 	foreach (c in cs) {
 		local F = SoloFindFloor(c.x, c.y, from.z + 200, from.z - 200)
 		if (F == null || SoloInHazard(F)) continue
+		if ("throughN" in ping && ping.through.len() > 0 && SoloDot(F - ping.through[0], ping.throughN) < 16.0) continue   // (stay on the human's side of the wall)
 		if (SoloFlat(F - Solo.human.GetOrigin()).Length() < 40) continue   // (the human stands there)
 		if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 12) continue
 		if (SoloCubeBlocks(F)) continue
@@ -665,13 +715,22 @@
 	SoloHud("봇: 경로 계산 중...", 1.0)
 	SoloPathStart(from, dest, function(path, partial) : (finish, from, dest, tail, onDone) {
 		// a "partial" path that ends right next to the goal is the path (mp_coop_fan: a launch spot at a ledge's edge,
-		// 10u past the last grid point - the move was dropped as unreachable)
+		// 10u past the last grid point - the move was dropped as unreachable), provided no wall/glass/obstacle separates
+		// `last` and `dest` (mp_coop_paint_crazy_box: a spot 12u behind a glass wall looked 29u away and was taken as found)
 		if (path == null && partial != null && partial.len() > 0) {
 			local last = partial[partial.len() - 1].pos
 			if (SoloFlat(last - dest).Length() < 32 && fabs(last.z - dest.z) < 24) {
-				SoloLog("partial path ends " + SoloFlat(last - dest).Length() + "u from the goal - taken as found")
-				path = partial
-				path.append({ pos = dest, type = "walk", portal = null })
+				local zBase = last.z > dest.z ? last.z : dest.z
+				local p0k = Vector(last.x, last.y, zBase + SOLO_KNEE), p1k = Vector(dest.x, dest.y, zBase + SOLO_KNEE)
+				local p0h = Vector(last.x, last.y, zBase + SOLO_HEAD), p1h = Vector(dest.x, dest.y, zBase + SOLO_HEAD)
+				local clear = !SoloTrace(p0k, p1k, SoloIgnore()).hit && !SoloTrace(p0h, p1h, SoloIgnore()).hit &&
+					!SoloSegmentBlocked(p0k, p1k) && !SoloSegmentBlocked(p0h, p1h) &&
+					!SoloSegmentInEntSolid(p0k, p1k, 4.0) && !SoloSegmentInEntSolid(p0h, p1h, 4.0)
+				if (clear) {
+					SoloLog("partial path ends " + SoloFlat(last - dest).Length() + "u from the goal - taken as found")
+					path = partial
+					path.append({ pos = dest, type = "walk", portal = null })
+				}
 			}
 		}
 		if (path != null) { finish(path); SoloHud("봇: 이동 (" + path.len() + "개 지점)", 1.0) }
@@ -2040,7 +2099,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (SoloBot.move != null) SoloBotTickMove(t)
 	if (SoloBot.act != null) SoloBotTickAct(t)
 	if (("lookAfterMove" in SoloBot) && SoloBot.lookAfterMove != null && !SoloBotMoving() &&
-		SoloBot.act == null && ::SoloShotReq == null && SoloUse.laser == null &&
+		SoloBot.act == null && ::SoloShotReq == null && ::SoloHoleReq == null && SoloUse.laser == null &&
 		!(SoloDrive.brakeUntil > t && SoloBotInFunnel())) {
 		local target = SoloBot.lookAfterMove
 		SoloBot.lookAfterMove = null
