@@ -80,8 +80,12 @@
 // their drop-in tubes; moving/teleporting them in that window breaks the drop-in sequence. Anything that moves a body
 // waits for this. Once that has been true, only the bot counts (free, standing): the human jumping, falling or riding
 // a bridge must not hold the bot's orders back.
+// Map hook: function() -> true while the map is carrying the bot somewhere on its own (mp_coop_lobby_3: the tube
+// ride rooms between the hub and the Peer Review room) - a move waits until it is put down
+::SoloMapRiding <- null
 ::SoloSettled <- function() {
 	if (!Solo.ready) return false
+	if (::SoloMapRiding != null && ::SoloMapRiding()) return false
 	// bouncing on repulsion gel: at the top of a bounce the vertical speed is ~0 and SoloOnGround says "standing", so a
 	// move planned from there started high in the air (a drop it could never step off) - wait until it has come to rest
 	if (("SoloBotGelDuck" in getroottable()) && SoloBotGelDuck.on) return false

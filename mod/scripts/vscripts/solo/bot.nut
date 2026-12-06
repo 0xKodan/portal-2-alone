@@ -31,6 +31,7 @@
 	SoloFireClearResume()
 	try { SoloUseCancel() } catch (e) {}
 	SoloBot.pending = null
+	::SoloBotTransit = null
 	SoloBot.doorWait = null
 	SoloBot.panelWait <- null
 	SoloBot.lookAfterMove = null
@@ -582,6 +583,13 @@
 // (mp_coop_paint_longjump_intro: 24u slits between the panels and gratings a body just walks over - each search
 // there cost ~0.25 s and planned a jump over every slit, on a run that has to beat the panels dropping).
 ::SoloMapStraight <- null
+// Map hook: function(from, dest) -> null, { fail = hud text, why = log } or { via = floor point, why = log }.
+// A place only the map itself carries the bot to: `via` is where it hands the bot over (mp_coop_lobby_3: the exit
+// tube of the Peer Review room takes it back to the hub); the move goes on from wherever the bot comes out
+// (SoloBotTransitTick). `fail`: a place the bot cannot get to from here at all - given up without a search.
+::SoloMapTransit <- null
+::SoloBotTransit <- null   // { dest, tail, onDone, idleT } the move to go on with once the map has carried the bot
+::SOLO_TRANSIT_IDLE <- 3.0   // standing idle this long without being carried: the hand-over did not happen
 ::SoloReplanBudget <- 1
 ::SoloBotGoTo <- function(dest) { SoloBotGoToThen(dest, null, null) }
 // user-issued move: fresh re-plan budget
@@ -597,6 +605,29 @@
 		return
 	}
 	SoloBot.pending = null
+	if (SoloMapTransit != null) {
+		local tr = SoloMapTransit(Solo.bot.GetOrigin(), dest)
+		// a transit under way: its own walk to the hand-over spot (also started again after a throw) goes on, any
+		// other move replaces it; once the map has carried the bot that walk is over (SoloBotTransitTick goes on)
+		if (::SoloBotTransit != null && (dest - ::SoloBotTransit.via).Length() > 16.0) ::SoloBotTransit = null
+		else if (::SoloBotTransit != null && tr != null) {
+			SoloLog("transit: the walk to " + SoloVecStr(dest) + " is over - the map carried the bot to " + SoloVecStr(Solo.bot.GetOrigin()))
+			if (onDone != null) onDone(false)
+			return
+		}
+		if (tr != null && "fail" in tr) {
+			SoloLog("move to " + SoloVecStr(dest) + " given up: " + tr.why)
+			SoloHud(tr.fail, 1.5)
+			if (onDone != null) onDone(false)
+			return
+		}
+		if (tr != null) {
+			SoloLog("move to " + SoloVecStr(dest) + ": " + tr.why + " - first to " + SoloVecStr(tr.via))
+			::SoloBotTransit = { dest = dest, tail = tail, onDone = onDone, via = tr.via, idleT = 0.0 }
+			SoloBotGoToThen(tr.via, null, null)
+			return
+		}
+	}
 	// a move with something to do at the end (pull a lever, press a button) across a floor that is not there yet:
 	// the same wait as a plain move (radial.nut), then this whole move again
 	if ((tail != null || onDone != null) && SoloBotMoveGate(dest, function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) })) return
@@ -1965,6 +1996,26 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		SoloBotGelDuckStart(t, "the " + wp.type + " landing " + SoloVecStr(wp.pos) + " has repulsion gel")
 }
 
+// Carried by the map (SoloMapTransit): once the bot is standing where the move no longer needs the map, go on with it.
+::SoloBotTransitTick <- function(t) {
+	local tr = ::SoloBotTransit
+	if (tr == null) return
+	if (SoloBotMoving() || !SoloSettled()) { tr.idleT = 0.0; return }
+	local again = SoloMapTransit != null ? SoloMapTransit(Solo.bot.GetOrigin(), tr.dest) : null
+	if (again == null || "fail" in again) {
+		::SoloBotTransit = null
+		SoloLog("transit: the bot came out at " + SoloVecStr(Solo.bot.GetOrigin()) + " - going on to " + SoloVecStr(tr.dest))
+		SoloBotGoToThen(tr.dest, tr.tail, tr.onDone)
+		return
+	}
+	if (tr.idleT == 0.0) { tr.idleT = t; return }
+	if (t - tr.idleT < SOLO_TRANSIT_IDLE) return
+	::SoloBotTransit = null
+	SoloLog("transit: the bot stands at " + SoloVecStr(Solo.bot.GetOrigin()) + " and was not carried - move to " + SoloVecStr(tr.dest) + " dropped")
+	SoloHud("봇: 이동 통로에 들어가지 못함", 1.5)
+	if (tr.onDone != null) tr.onDone(false)
+}
+
 ::SoloBotTick <- function(t) {
 	if (!Solo.ready) return
 	if (!::SoloCatapultsHooked) SoloHookCatapults()
@@ -1976,6 +2027,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		SoloBot.pending = null
 		SoloBotGoToThen(p.dest, p.tail, p.onDone)
 	}
+	SoloBotTransitTick(t)
 	if (SoloBot.move != null) SoloBotTickMove(t)
 	if (SoloBot.act != null) SoloBotTickAct(t)
 	if (("lookAfterMove" in SoloBot) && SoloBot.lookAfterMove != null && !SoloBotMoving() &&

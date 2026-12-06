@@ -106,3 +106,40 @@ foreach (name in SOLO_ENTFLOOR_SKIP[GetMapName()]) SoloProximityDoors[name] <- t
 	local y = SoloPaintHallClamp(dest.y, h.y - 16.0, h.y + 16.0)
 	return SoloFindFloor(x, y, h.z + 4.0, h.z - 4.0)
 }
+
+// The Peer Review (DLC) room: everything south of the hub (y < 0), the tube ride rooms included. Two players on the
+// hub's entrance plates are sucked into it; the only way back is the exit tube in its south-east corner: standing
+// under it, trigger_catapults pull the body up, a teleport puts it in a ride room (a camera plays the tube ride), and
+// after the ride it drops onto the hub's floor at x=3920. A move from the room to the hub walks into that tube and
+// goes on from where the bot lands; a move from the hub into the room is given up at once (only the plates get there).
+::SOLO_LOBBY_EXIT_TUBE <- Vector(3582.46, -1665.54, -512.0)
+::SoloLobbyDlcSide <- function(p) { return p.y < 0.0 }
+// the ride rooms: hub -> room at x 2048/2176, room -> hub at x 2368/2496 (floor z=-896)
+::SoloLobbyRideRoom <- function(p) {
+	return p.x > 1900.0 && p.x < 2700.0 && p.y > -1400.0 && p.y < -1000.0 && p.z < -780.0
+}
+::SoloMapRiding = function() { return SoloLobbyRideRoom(Solo.bot.GetOrigin()) }
+::SoloMapTransit = function(from, dest) {
+	local fromDlc = SoloLobbyDlcSide(from)
+	if (fromDlc == SoloLobbyDlcSide(dest)) return null
+	if (!fromDlc) return { fail = "봇: 허브에서는 DLC 방에 갈 수 없음", why = "the bot is in the hub, the goal in the Peer Review room (only the entrance plates lead there)" }
+	local c = SOLO_LOBBY_EXIT_TUBE, f = SoloFindFloor(c.x, c.y, c.z + 96, c.z - 64)
+	return { via = f != null ? f : c, why = "the bot is in the Peer Review room, the goal in the hub: out through the exit tube" }
+}
+
+// Put in a ride room: the walk that led into the tube (or onto the hub's entrance plates) is over - a "landed after a
+// throw" re-plan from in there found no way and drove into the walls. A move to the hub the exit tube was taken for
+// goes on once the bot is down in the hub (SoloBotTransitTick); on the way in there is nothing to go on with.
+::SoloLobbyRide <- { was = false }
+::SoloLobbyRideTick <- function(t) {
+	if (!Solo.ready) return
+	local o = Solo.bot.GetOrigin(), now = SoloLobbyRideRoom(o)
+	if (now && !SoloLobbyRide.was) {
+		local inward = o.x < 2272.0
+		SoloLog("lobby tube ride: the bot is in the " + (inward ? "hub -> Peer Review" : "Peer Review -> hub") + " ride room at " + SoloVecStr(o))
+		SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
+		if (inward) ::SoloBotTransit = null
+	}
+	SoloLobbyRide.was = now
+}
+Solo.tickFns.append(SoloLobbyRideTick)
