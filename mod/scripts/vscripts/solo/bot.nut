@@ -1146,7 +1146,10 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// sized to clear the edge with margin and started early enough to reach that height at the wall.
 	if (wall && SoloOnGround(bot) && (!("pjT" in m) || t - m.pjT > 0.8)) {
 		local need = po.z - SOLO_PORTAL_HALF_H - o.z
-		if (boostJump && speed > SOLO_WALK_SPEED + 40 && gap < speed * 0.15 + 16 && need < 20 && po.z - o.z >= 20) {
+		// (old SetVelocity movement only: natively the engine takes a fast run into a floor-level wall portal as it
+		// is, like a player's - a jump here went through the portal too and threw an angled exit's fling far higher
+		// than a run can, mp_coop_paint_speed_fling: exit vz ~400 -> ~590)
+		if (!SOLO_NATIVE_MOVE && boostJump && speed > SOLO_WALK_SPEED + 40 && gap < speed * 0.15 + 16 && need < 20 && po.z - o.z >= 20) {
 			local rise = po.z - o.z - 36.0
 			if (rise < 8.0) rise = 8.0
 			local vz = rise / 0.15 + SOLO_GRAVITY * 0.075
