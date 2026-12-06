@@ -758,6 +758,14 @@
 			if (open || !door.IsValid() || door.GetName() in SoloProximityDoors) continue
 			local c = door.GetClassname() == "prop_dynamic" ? door.GetOrigin() + door.GetUpVector() * 69.0 : door.GetCenter()
 			if (c.z < zlo || c.z > zhi) continue
+			// a chamber door's panels stand in its front plane: the walk must cross it, not just pass near (a goal 49u
+			// in front of mp_coop_paint_conversion's shut exit door was taken as behind it and the bot waited there)
+			local cls = door.GetClassname()
+			if (cls == "prop_testchamber_door" || cls == "prop_dynamic") {
+				local nf = SoloFlat(door.GetForwardVector())
+				local sa = SoloDot(SoloFlat(a - c), nf), sb = SoloDot(SoloFlat(b.pos - c), nf)
+				if (sa * sb > 0 && fabs(sa) > 8.0 && fabs(sb) > 8.0) continue
+			}
 			local k = len2 > 1.0 ? SoloDot(SoloFlat(c - a), ab) / len2 : 0.0
 			if (k < 0.0) k = 0.0; else if (k > 1.0) k = 1.0
 			if (SoloFlat(c - (a + ab * k)).Length() < 72.0) return { door = door, i = i - 1 }
