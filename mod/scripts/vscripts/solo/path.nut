@@ -22,7 +22,7 @@
 ::SOLO_PATH_SLICE <- 0.003
 ::SOLO_NATIVE_PATH <- true
 ::SOLO_NATIVE_BYTE_BUDGET <- 900   // cmd1 goes over loopback netchan_t (4000B limit): pace below 1KB/tick
-::SOLO_WP_TYPES <- ["walk", "jump", "drop", "leap", "leapjump", "portal", "portal_flight", "funnel", "gel", "walljump"]
+::SOLO_WP_TYPES <- ["walk", "jump", "drop", "leap", "leapjump", "portal", "portal_flight", "funnel", "gel", "walljump", "propulsion"]
 ::SoloPathNativeId <- 0
 ::SoloPathMapHazards <- null
 ::SoloPathMapObstacles <- null
@@ -975,6 +975,9 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			if ("funnelEdgeMap" in s && fidx >= 0 && fidx < s.funnelEdgeMap.len()) wp.portal = s.funnelEdgeMap[fidx]
 		} else if (tid == 8) {
 			wp.gel <- { takeoff = Vector(raw[4], raw[5], raw[6]), delay = raw[7], fromBridge = raw[8] != 0 }
+		} else if (tid == 10) {
+			wp.gel <- SoloPropulsionNativeRun(raw)
+			if (wp.gel == null) wp.type = "walk"
 		} else if (tid == 9) {
 			local ji = raw[4]
 			if ("jumps" in s && ji >= 0 && ji < s.jumps.len()) wp.gel <- s.jumps[ji].route

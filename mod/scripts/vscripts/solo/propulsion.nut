@@ -128,20 +128,49 @@
 	return { node = cur, dir = dir, lip = lip, length = length, slope = slope, samples = samples, step = step }
 }
 
-::SoloPropulsionLandings <- function(s, r) {
+// The speed (as energy, v^2) at each runway sample from the paint bits (2 << i*2 per sample): an unpainted one brakes.
+::SoloPropulsionProfile <- function(z0, samples, step, mask) {
 	local energy = SOLO_WALK_SPEED * SOLO_WALK_SPEED, profile = [energy]
-	local lastZ = r.node.pos.z, paint = 0
-	foreach (i, sample in r.samples) {
-		local bit = 2 << (i * 2), painted = (r.paint & bit) != 0
+	local lastZ = z0, paint = 0
+	foreach (i, sample in samples) {
+		local bit = 2 << (i * 2), painted = (mask & bit) != 0
 		if (painted) paint = paint | bit
-		local uphill = sample.pos.z - lastZ > r.step * 0.12
+		local uphill = sample.pos.z - lastZ > step * 0.12
 		local accel = painted ? (uphill ? SOLO_PROPULSION_RAMP_ACCEL : SOLO_PROPULSION_ACCEL) : -150.0
-		energy += 2.0 * accel * r.step
+		energy += 2.0 * accel * step
 		if (energy > SOLO_PROPULSION_MAX * SOLO_PROPULSION_MAX) energy = SOLO_PROPULSION_MAX * SOLO_PROPULSION_MAX
 		if (energy < profile[0]) energy = profile[0]
 		profile.append(energy)
 		lastZ = sample.pos.z
 	}
+	return { profile = profile, paint = paint, energy = energy }
+}
+
+// A runway the native search found (path.nut SoloPathNativeEnd, waypoint type 10):
+// [10, land xyz, takeoff xyz, dir xy, lip xyz, length, slope, horizontal, paint]. The samples are laid out again the
+// way SoloPropulsionRunway lays them, so the bot's live paint check asks the same points the plugin did.
+::SoloPropulsionNativeRun <- function(raw) {
+	if (raw.len() < 16) return null
+	local takeoff = Vector(raw[4], raw[5], raw[6]), dir = Vector(raw[7], raw[8], 0)
+	local lip = Vector(raw[9], raw[10], raw[11]), length = raw[12].tofloat(), slope = raw[13].tofloat()
+	local n = ceil(length / 32.0).tointeger()
+	if (n > SOLO_GEL_BATCH) n = SOLO_GEL_BATCH
+	if (n < 1) return null
+	local step = length / n, lastZ = takeoff.z, samples = []
+	for (local i = 0; i < n; i++) {
+		local p = SoloPropulsionFloor(takeoff + dir * ((i + 0.5) * step), lastZ)
+		if (p == null) { SoloLog("path native: propulsion runway sample " + i + " has no floor in the script"); return null }
+		samples.append({ pos = p })
+		lastZ = p.z
+	}
+	local pr = SoloPropulsionProfile(takeoff.z, samples, step, raw[15].tointeger())
+	return { takeoff = takeoff, dir = dir, lip = lip, length = length, step = step, slope = slope,
+		profile = pr.profile, horizontal = raw[14].tofloat(), samples = samples, paint = pr.paint }
+}
+
+::SoloPropulsionLandings <- function(s, r) {
+	local pr = SoloPropulsionProfile(r.node.pos.z, r.samples, r.step, r.paint)
+	local profile = pr.profile, paint = pr.paint, energy = pr.energy
 	local speed = sqrt(energy)
 	local horizontal = speed / sqrt(1.0 + r.slope * r.slope)
 	local vz = r.slope > 0.0 ? horizontal * r.slope : SOLO_JUMP_SPEED

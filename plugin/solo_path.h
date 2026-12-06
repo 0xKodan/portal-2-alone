@@ -28,6 +28,11 @@ static constexpr float GRAVITY = 600.0f;
 static constexpr float FUNNEL_R = 55.0f;
 static constexpr float FUNNEL_JUMP = 36.0f + 44.0f + 55.0f - 16.0f;
 static constexpr float GEL_SPEED = 485.0f;
+// propulsion paint (propulsion.nut SOLO_PROPULSION_*)
+static constexpr float PROP_MAX = 800.0f;
+static constexpr float PROP_ACCEL = 500.0f;
+static constexpr float PROP_RAMP_ACCEL = 1000.0f;
+static constexpr int PROP_SAMPLES = 12;
 static constexpr float HEURISTIC_W = 1.2f;
 static constexpr double SLICE_MS = 6.0;
 
@@ -44,7 +49,8 @@ enum WpType : int {
     WP_PORTAL_FLIGHT = 6,
     WP_FUNNEL = 7,
     WP_GEL = 8,
-    WP_WALLJUMP = 9
+    WP_WALLJUMP = 9,
+    WP_PROPULSION = 10
 };
 
 struct Vec {
@@ -238,6 +244,14 @@ struct JumpEdge {
     float reach = 32.0f;
 };
 
+// A propulsion runway run (propulsion.nut SoloPropulsionRunway / SoloPropulsionLandings): from the take-off node along
+// `dir` to the lip, then the flight. `paint` has the speed bit (2 << i*2) of each painted runway sample.
+struct PropRun {
+    Vec takeoff, dir, lip;
+    float length = 0.0f, slope = 0.0f, horizontal = 0.0f;
+    unsigned int paint = 0;
+};
+
 struct FunnelSeg {
     int entIdx = 0;
     Vec s, f;
@@ -343,6 +357,8 @@ struct SearchState {
     std::unordered_map<uint64_t, std::vector<FloorSpan>> floorCache;
     std::unordered_map<int64_t, float> wallCostCache;
     std::unordered_map<int64_t, unsigned int> gelCache;
+    std::unordered_map<int64_t, unsigned int> paintCache;
+    std::vector<PropRun> propRuns;
     int expanded = 0;
     int nearestIdx = 0;
     float nearestDist = 1e30f;
@@ -380,6 +396,8 @@ struct SearchState {
         floorCache.clear();
         wallCostCache.clear();
         gelCache.clear();
+        paintCache.clear();
+        propRuns.clear();
         expanded = 0;
         nearestIdx = 0;
         nearestDist = 1e30f;
@@ -723,7 +741,7 @@ struct SearchState {
                   const Vec* gelTakeoff = nullptr, float gelDelay = 0.0f, bool gelFromBridge = false) {
         if (InHazard(pos)) return;
         const Vec& curPos = nodes[curIdx].pos;
-        if (type != WP_PORTAL && type != WP_PORTAL_FLIGHT && type != WP_FUNNEL && type != WP_GEL) {
+        if (type != WP_PORTAL && type != WP_PORTAL_FLIGHT && type != WP_FUNNEL && type != WP_GEL && type != WP_PROPULSION) {
             if (CrossesFunnel(curPos, pos)) return;
         }
         if (type != WP_PORTAL && type != WP_PORTAL_FLIGHT && type != WP_FUNNEL) {
@@ -882,19 +900,132 @@ struct SearchState {
         return true;
     }
 
-    void ExpandBounceGel(int curIdx) {
-        if (!enableGel) return;
-        const Vec p = nodes[curIdx].pos;
+    unsigned int NodeGel(int curIdx) {
+        if (!enableGel) return 0;
         const int64_t key = nodes[curIdx].key;
-        const bool fromBridge = nodes[curIdx].onBridge;
-        unsigned int gel = 0;
         auto it = gelCache.find(key);
-        if (it != gelCache.end()) {
-            gel = it->second;
-        } else {
-            gel = ProbeFloorGelSafe(paintWorld, p, fromBridge, &paintPowers);
-            gelCache[key] = gel;
+        if (it != gelCache.end()) return it->second;
+        unsigned int gel = ProbeFloorGelSafe(paintWorld, nodes[curIdx].pos, nodes[curIdx].onBridge, &paintPowers);
+        gelCache[key] = gel;
+        return gel;
+    }
+
+    // paint at any floor point (runway samples), cached on a 4u grid
+    unsigned int PaintAt(const Vec& p, bool onBridge) {
+        int64_t k = ((int64_t)floorf(p.x * 0.25f + 0.5f) & 0xFFFFFLL) | (((int64_t)floorf(p.y * 0.25f + 0.5f) & 0xFFFFFLL) << 20) |
+            (((int64_t)floorf(p.z * 0.25f + 0.5f) & 0xFFFFFLL) << 40) | (onBridge ? (1LL << 62) : 0);
+        auto it = paintCache.find(k);
+        if (it != paintCache.end()) return it->second;
+        unsigned int gel = ProbeFloorGelSafe(paintWorld, p, onBridge, &paintPowers);
+        paintCache[k] = gel;
+        return gel;
+    }
+
+    // propulsion.nut SoloPropulsionFloor: the floor within 26u of z (world, entity floors and light bridges)
+    bool PropFloor(const Vec& pos, float z, Vec& out, bool& onBridge) {
+        return FindFloor(pos.x, pos.y, z + 26.0f, z - 26.0f, out, onBridge, false);
+    }
+
+    // A straight propulsion runway in each of the eight directions off a speed painted node, then the flight off its
+    // lip (propulsion.nut SoloPropulsionRunway + SoloPropulsionLandings, which the script search used to do alone).
+    void ExpandPropulsion(int curIdx) {
+        const Vec from = nodes[curIdx].pos;
+        const float toGoal = Len(goal - from);
+        for (const auto& dir : DIRS) {
+            Vec last = from;
+            float distance = 0.0f;
+            bool bad = false;
+            for (; distance < 576.0f; distance += 24.0f) {
+                Vec f; bool ob = false;
+                if (!PropFloor(from + dir * (distance + 24.0f), last.z, f, ob)) break;
+                if (fabsf(f.z - last.z) > STEP_UP || InHazard(f) || !ClearBetween(last, f, f.z - last.z) ||
+                    CrossesFunnel(last, f)) { bad = true; break; }
+                last = f;
+            }
+            if (bad || distance < 72.0f || distance >= 576.0f) continue;
+
+            // the lip, then the launch a few units back so the body still has ground contact
+            float lo = distance, hi = distance + 24.0f;
+            for (int i = 0; i < 5; ++i) {
+                float mid = (lo + hi) * 0.5f;
+                Vec f; bool ob = false;
+                if (PropFloor(from + dir * mid, last.z, f, ob)) lo = mid;
+                else hi = mid;
+            }
+            float length = lo - 8.0f;
+            Vec lip, back; bool lob = false, bob = false;
+            if (!PropFloor(from + dir * length, last.z, lip, lob)) continue;
+            if (!PropFloor(from + dir * (length - 32.0f), lip.z, back, bob)) continue;
+            float slope = (lip.z - back.z) / 32.0f;
+            if (slope < 0.16f) slope = 0.0f;
+
+            // the speed built along the sampled runway (an unpainted sample brakes)
+            int n = (int)ceilf(length / 32.0f);
+            if (n > PROP_SAMPLES) n = PROP_SAMPLES;
+            float step = length / (float)n, lastZ = from.z;
+            float energy = WALK_SPEED * WALK_SPEED;
+            const float floorE = energy, maxE = PROP_MAX * PROP_MAX;
+            unsigned int paint = 0;
+            bool ok = true;
+            for (int i = 0; i < n; ++i) {
+                Vec sp; bool sob = false;
+                if (!PropFloor(from + dir * (((float)i + 0.5f) * step), lastZ, sp, sob)) { ok = false; break; }
+                bool painted = (PaintAt(sp, sob) & 2u) != 0;
+                if (painted) paint |= 2u << (i * 2);
+                bool uphill = sp.z - lastZ > step * 0.12f;
+                float accel = painted ? (uphill ? PROP_RAMP_ACCEL : PROP_ACCEL) : -150.0f;
+                energy += 2.0f * accel * step;
+                if (energy > maxE) energy = maxE;
+                if (energy < floorE) energy = floorE;
+                lastZ = sp.z;
+            }
+            if (!ok || paint == 0) continue;
+            float speed = sqrtf(energy);
+            float horizontal = speed / sqrtf(1.0f + slope * slope);
+            float vz = slope > 0.0f ? horizontal * slope : JumpSpeed();
+            if (horizontal < WALK_SPEED * 1.5f || (slope > 0.0f && vz < 140.0f)) continue;
+
+            float above = lip.z + vz * vz / (2.0f * GRAVITY);
+            float below = lip.z - 180.0f;
+            float reachMax = horizontal * FallTime(vz, 180.0f);
+            float alongGoal = Dot(Flat(goal - lip), dir);
+            float dists[64];
+            int dc = 0;
+            dists[dc++] = alongGoal;
+            for (float d = floorf(reachMax / 32.0f) * 32.0f; d >= 160.0f && dc < 64; d -= 32.0f) dists[dc++] = d;
+            for (int di = 0; di < dc; ++di) {
+                float d = dists[di];
+                if (d < 144.0f || d > reachMax) continue;
+                Vec q = lip + dir * d;
+                Vec f; bool fob = false;
+                if (!FindFloor(q.x, q.y, above, below, f, fob)) continue;
+                int64_t fk = CellKey(f);
+                auto fit = nodeByKey.find(fk);
+                if (fit != nodeByKey.end() && nodes[fit->second].closed) continue;
+                if (Len(f - goal) >= toGoal - CELL) continue;
+                float flight = FallTime(vz, lip.z - f.z);
+                if (flight <= 0.0f || d > horizontal * flight || d < 0.78f * horizontal * flight) continue;
+                if (!GelArcClear(lip, f, flight, 0.0f, vz)) continue;
+                PropRun run;
+                run.takeoff = from;
+                run.dir = dir;
+                run.lip = lip;
+                run.length = length;
+                run.slope = slope;
+                run.horizontal = horizontal;
+                run.paint = paint;
+                int ri = (int)propRuns.size();
+                propRuns.push_back(run);
+                // edge costs are walking distance; the boost makes the flight much faster than walking
+                PushNode(curIdx, f, length * 0.65f + d * WALK_SPEED / horizontal + 60.0f, WP_PROPULSION, ri, fob);
+                break;
+            }
         }
+    }
+
+    void ExpandBounceGel(int curIdx, unsigned int gel) {
+        const Vec p = nodes[curIdx].pos;
+        const bool fromBridge = nodes[curIdx].onBridge;
         if ((gel & 1u) == 0) return;
 
         float ceiling = p.z + GEL_SPEED * GEL_SPEED / (2.0f * GRAVITY);
@@ -987,7 +1118,9 @@ struct SearchState {
         }
 
         ExpandFunnels(curIdx);
-        ExpandBounceGel(curIdx);
+        unsigned int gel = NodeGel(curIdx);
+        if (gel & 1u) ExpandBounceGel(curIdx, gel);
+        if (gel & 2u) ExpandPropulsion(curIdx);
     }
 
     // ---- Post-processing: Centering, Reverse Smoothing, Portal Lanes ----
@@ -1164,6 +1297,12 @@ struct SearchState {
                         "[%d,%.1f,%.1f,%.1f,%d,0,0]",
                         (int)w.type, w.pos.x, w.pos.y, w.pos.z, w.refIdx);
                 }
+            } else if (w.type == WP_PROPULSION && w.refIdx >= 0 && w.refIdx < (int)propRuns.size()) {
+                const PropRun& r = propRuns[w.refIdx];
+                _snprintf_s(item, sizeof(item), _TRUNCATE,
+                    "[%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.4f,%.4f,%.1f,%.1f,%.1f,%.1f,%.4f,%.1f,%u]",
+                    (int)w.type, w.pos.x, w.pos.y, w.pos.z, r.takeoff.x, r.takeoff.y, r.takeoff.z, r.dir.x, r.dir.y,
+                    r.lip.x, r.lip.y, r.lip.z, r.length, r.slope, r.horizontal, r.paint);
             } else if (w.type == WP_FUNNEL || w.type == WP_WALLJUMP) {
                 _snprintf_s(item, sizeof(item), _TRUNCATE,
                     "[%d,%.1f,%.1f,%.1f,%d]",
@@ -1209,6 +1348,8 @@ struct SearchState {
         wallCostCache.clear();
         wallCostCache.reserve(1024);
         gelCache.clear();
+        paintCache.clear();
+        propRuns.clear();
 
         // Check if start pos is on a light bridge (for bounce gel)
         bool startBridge = false;
