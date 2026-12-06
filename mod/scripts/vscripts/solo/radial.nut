@@ -366,6 +366,9 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		return
 	}
 	switch (sig.cmd) {
+	case "bot_die":   // goo or a deadly pit's ping menu (radialmenu.txt "World.SoloHazard", the plugin)
+		SoloBotDie()
+		break
 	case "catapult_ride":
 		local target = SoloFaithPlateNear(sig.pos)
 		if (target == null || (target.pos - sig.pos).Length() > 1) { SoloHud("가리킨 발사대를 찾지 못함", 1.2); break }

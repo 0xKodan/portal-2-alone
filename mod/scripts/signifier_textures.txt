@@ -257,6 +257,15 @@
 				"width"		"128"
 				"height"	"128"
 		}
+		// "the bot dies" (bot_die, goo or a deadly pit's menu), shown the same way
+		"icon_bot_die"
+		{
+				"file"		"vgui/solo/cmd_bot_die"
+				"x"			"0"
+				"y"			"0"
+				"width"		"128"
+				"height"	"128"
+		}
 		// "ride the faith plate" (catapult_ride), shown the same way
 		"icon_catapult_ride"
 		{

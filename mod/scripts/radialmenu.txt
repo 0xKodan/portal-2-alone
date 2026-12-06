@@ -230,6 +230,27 @@
 		}
 	}
 	//--------------------------------------------------------------
+	// goo or a deadly pit (the plugin: the trigger_hurt boxes, sent by solo/bot.nut SoloSendHazardTargets) - a wedge
+	// kills the bot (bot_die), for when it has to die
+	"Command,World.SoloHazard"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"hud/commands/countdown"
+		}
+		"Center"
+		{
+			"command"	"look"
+			"icon"		"hud/commands/generic_look"
+		}
+		"West"
+		{
+			"command"	"bot_die"
+			"icon"		"solo/cmd_bot_die"
+		}
+	}
+	//--------------------------------------------------------------
 	"Command,World.SoloFunnel"
 	{
 		"North"

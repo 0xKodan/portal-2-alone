@@ -1697,6 +1697,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk0_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_24"
+		"xpos"		"16"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_24R"
+		"xpos"		"16"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_24D"
+		"xpos"		"16"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk1_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -2820,6 +2867,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_laser_cube"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_24"
+		"xpos"		"42"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_24R"
+		"xpos"		"42"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_24D"
+		"xpos"		"42"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -3953,6 +4047,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk2_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_24"
+		"xpos"		"68"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_24R"
+		"xpos"		"68"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_24D"
+		"xpos"		"68"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk3_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -5076,6 +5217,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_laser_cube"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_24"
+		"xpos"		"94"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_24R"
+		"xpos"		"94"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_24D"
+		"xpos"		"94"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -6209,6 +6397,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk4_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_24"
+		"xpos"		"120"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_24R"
+		"xpos"		"120"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_24D"
+		"xpos"		"120"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk5_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -7332,6 +7567,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_laser_cube"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_24"
+		"xpos"		"146"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_24R"
+		"xpos"		"146"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_24D"
+		"xpos"		"146"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -8465,6 +8747,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk6_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_24"
+		"xpos"		"172"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_24R"
+		"xpos"		"172"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_24D"
+		"xpos"		"172"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk7_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -9588,6 +9917,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_laser_cube"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_24"
+		"xpos"		"198"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_24R"
+		"xpos"		"198"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_24D"
+		"xpos"		"198"
+		"ypos"		"72"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -10721,6 +11097,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk8_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk8_24"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk8_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk8_24R"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk8_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk8_24D"
+		"xpos"		"16"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk9_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -11844,6 +12267,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_laser_cube"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk9_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk9_24"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk9_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk9_24R"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk9_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk9_24D"
+		"xpos"		"42"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -12977,6 +13447,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk10_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk10_24"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk10_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk10_24R"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk10_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk10_24D"
+		"xpos"		"68"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk11_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -14100,6 +14617,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_laser_cube"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk11_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk11_24"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk11_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk11_24R"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk11_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk11_24D"
+		"xpos"		"94"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -15233,6 +15797,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk12_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk12_24"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk12_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk12_24R"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk12_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk12_24D"
+		"xpos"		"120"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk13_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -16356,6 +16967,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_laser_cube"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk13_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk13_24"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk13_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk13_24R"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk13_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk13_24D"
+		"xpos"		"146"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -17489,6 +18147,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk14_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk14_24"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk14_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk14_24R"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk14_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk14_24D"
+		"xpos"		"172"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk15_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -18612,6 +19317,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_laser_cube"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk15_24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk15_24"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk15_24R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk15_24R"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk15_24D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk15_24D"
+		"xpos"		"198"
+		"ypos"		"98"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_bot_die"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
