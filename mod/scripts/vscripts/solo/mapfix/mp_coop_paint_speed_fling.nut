@@ -69,19 +69,26 @@
 	return true
 }
 
-::SoloSpeedFlingHints <- {
-	next = 0.0, shown = ""
-	loop = ["포탈 보고 날아가기 핑: 추진젤에서 계속 달리기", "+mouse_menu"]
-	fling = ["포탈 보고 날아가기 핑: 추진젤 타고 날아가기", "+mouse_menu"]
+::SOLO_SPEED_FLING_HINTS <- {
+	loop = ["포털을 보고 날아가기 지시로 계속 달리기", "+mouse_menu"]
+	fling = ["포털을 보고 날아가기 지시", "+mouse_menu"]
 	stack = ["행동 쌓기", "solo_stack"]
-	move = ["착지 후 갈 곳에 이동 핑: 행동 추가", "+mouse_menu"]
-	run = ["포탈을 옮긴 뒤 행동 실행", "solo_stack"]
+	move = ["착지 후 갈 곳에 이동 지시 추가", "+mouse_menu"]
+	run = ["포털을 옮긴 뒤 행동 실행", "solo_stack"]
 }
+::SoloSpeedFlingHints <- { next = 0.0, shown = "", team = 0, wasDead = false, reshowAt = 0.0 }
 
 ::SoloSpeedFlingHintTick <- function(t) {
 	local h = SoloSpeedFlingHints
 	if (!Solo.ready || t < h.next) return
 	h.next = t + 0.2
+	if (Solo.human == null || !Solo.human.IsValid()) return
+	if (Solo.human.GetHealth() <= 0) { h.wasDead = true; h.shown = ""; return }
+	if (h.wasDead) { h.wasDead = false; h.reshowAt = t + 0.2 }
+	local team = Solo.human.GetTeam()
+	if (h.team != 0 && team != h.team) { h.shown = ""; h.reshowAt = t + 0.2 }
+	h.team = team
+	if (t < h.reshowAt) return
 	local want = "", m = SoloBot.move
 	if (m != null && ("portalRun" in m)) {
 		local r = m.portalRun
@@ -104,6 +111,6 @@
 	if (want == h.shown) return
 	if (h.shown != "") SoloHintEnd("solo_hint_speed_fling_" + h.shown)
 	h.shown = want
-	if (want != "") SoloHint("solo_hint_speed_fling_" + want, h[want][0], h[want][1])
+	if (want != "") SoloHint("solo_hint_speed_fling_" + want, SOLO_SPEED_FLING_HINTS[want][0], SOLO_SPEED_FLING_HINTS[want][1])
 }
 Solo.tickFns.append(SoloSpeedFlingHintTick)
