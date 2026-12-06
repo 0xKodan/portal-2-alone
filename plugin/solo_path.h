@@ -1097,6 +1097,23 @@ struct SearchState {
                 last = f;
             }
             if (!found) continue;
+            // The run starts where the strip starts: a node in the middle of it (walked onto from the side) would run
+            // only the rest and come off the bounce slower - mp_coop_paint_longjump_intro's bot joined the long strip
+            // halfway, bounced at 522 u/s and fell 60u short. Behind the node (one bare cell is still the strip) there
+            // must be no speed paint; the search then walks to the strip's real start.
+            bool midStrip = false;
+            {
+                Vec b = from;
+                for (int j = 1; j <= 2; ++j) {
+                    Vec f; bool ob = false;
+                    if (!PropFloor(from - dir * (step * j), b.z, f, ob) || fabsf(f.z - b.z) > STEP_UP) break;
+                    unsigned int paint = PaintAt(f, ob);
+                    if (paint & 2u) { midStrip = true; break; }
+                    if (paint & 1u) break;
+                    b = f;
+                }
+            }
+            if (midStrip) continue;
             float orange = orangeCells * step;
             if (orange < LONGJUMP_MIN_ORANGE) continue;
             // the strip back from the bounce cell: cells k-1 .. 1, the bare ones marked (the node's own cell is the start)
@@ -1108,7 +1125,11 @@ struct SearchState {
                     if (j <= 20) gapLo |= 1u << (j - 1); else gapHi |= 1u << (j - 21);
                 }
             }
-            float e = WALK_SPEED * WALK_SPEED + 2.0f * PROP_ACCEL * orange;
+            // (the bot sets off from standing at the node's centre: the first cell only brings it up to walking speed -
+            // counting it overestimated the launch, 543 planned against 522 flown)
+            float run = orange - step;
+            if (run < 0.0f) run = 0.0f;
+            float e = WALK_SPEED * WALK_SPEED + 2.0f * PROP_ACCEL * run;
             if (e > PROP_MAX * PROP_MAX) e = PROP_MAX * PROP_MAX;
             float h = sqrtf(e), vz = LONGJUMP_VZ;
             Vec takeoff = blue - dir * (step * 0.5f);
