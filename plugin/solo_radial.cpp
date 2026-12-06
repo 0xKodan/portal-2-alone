@@ -28,6 +28,7 @@
 #include <math.h>
 #include <vector>
 #include <string>
+#include <algorithm>
 
 typedef void* (*CreateInterfaceFn)(const char* name, int* ret);
 typedef void (*MsgFn)(const char* fmt, ...);
@@ -928,6 +929,321 @@ static bool HoleFind(int skipIdx, const float* eye, const float* pos, const floa
     for (int k = 0; k < 3; k++) outBest[k] = bestPos[k];
     *outCells = bestCells;
     return true;
+}
+
+static bool ShotLineClear(int skipIdx, const float* eye, const float* aimAt) {
+    alignas(16) char tr[256] = {};
+    if (!TracePortalRay(skipIdx, eye, aimAt, SOLO_MASK_SHOT_PORTAL, true, tr)) return false;
+    unsigned short flags = *reinterpret_cast<const unsigned short*>(tr + 66);
+    int contents = *reinterpret_cast<const int*>(tr + 48);
+    if ((flags & 0x20) != 0 || (contents & 0x2) != 0) return false;   // SURF_NOPORTAL, CONTENTS_WINDOW
+    float frac = *reinterpret_cast<const float*>(tr + 44);
+    if (frac >= 0.999f) return true;
+    const float* hit = reinterpret_cast<const float*>(tr + 12);
+    float dx = hit[0] - aimAt[0], dy = hit[1] - aimAt[1], dz = hit[2] - aimAt[2];
+    return dx * dx + dy * dy + dz * dz <= 24.0f * 24.0f;
+}
+
+static bool ThroughAimCalc(const float* pingPos, const float* pingN, const float* eye, const float* h, float slack, float* outAim) {
+    float wx = h[0] - eye[0], wy = h[1] - eye[1], wz = h[2] - eye[2];
+    float den = pingN[0] * wx + pingN[1] * wy + pingN[2] * wz;
+    if (fabsf(den) < 0.0001f) return false;
+    float s = (pingN[0] * (pingPos[0] - eye[0]) + pingN[1] * (pingPos[1] - eye[1]) + pingN[2] * (pingPos[2] - eye[2])) / den;
+    if (s < 1.05f) return false;
+    float ax = eye[0] + wx * s, ay = eye[1] + wy * s, az = eye[2] + wz * s;
+    float dx = ax - pingPos[0], dy = ay - pingPos[1], dz = az - pingPos[2];
+    if (dx * dx + dy * dy + dz * dz > slack * slack) return false;
+    outAim[0] = ax; outAim[1] = ay; outAim[2] = az;
+    return true;
+}
+
+static const unsigned int SOLO_MASK_FIRE_FLOOR = 0x1u | 0x2u | 0x8u | 0x4000u | 0x10000u;
+
+static bool FireTraceFloorRay(int botIdx, const float* a, const float* b, char* tr) {
+    if (!g_enginetrace) return false;
+    SoloRay ray = {};
+    for (int i = 0; i < 3; i++) { ray.start[i] = a[i]; ray.delta[i] = b[i] - a[i]; }
+    ray.isRay = true;
+    ray.isSwept = (ray.delta[0] != 0 || ray.delta[1] != 0 || ray.delta[2] != 0);
+    SoloSkipFilter filter;
+    if (g_edictBase && botIdx > 0 && botIdx < 2048) filter.skip = EdictEnt(g_edictBase + botIdx * g_edictSize);
+    if (g_edictBase && (botIdx == 1 || botIdx == 2)) filter.partner = EdictEnt(g_edictBase + (3 - botIdx) * g_edictSize);
+    filter.held = HeldSkipEnt();
+    memset(tr, 0, 256);
+    __try {
+        typedef void(__thiscall * TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
+        auto traceRay = reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5]);
+        traceRay(g_enginetrace, ray, SOLO_MASK_FIRE_FLOOR, &filter, tr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    return true;
+}
+
+static bool FireFindFloor(int botIdx, float x, float y, float zTop, float zBot, float fallbackTop, float* outF) {
+    alignas(16) char tr[256] = {};
+    float a[3] = { x, y, zTop }, b[3] = { x, y, zBot };
+    if (!FireTraceFloorRay(botIdx, a, b, tr)) return false;
+    if (tr[55] != 0 && fallbackTop < zTop - 4.0f && fallbackTop > zBot + 4.0f) {
+        a[2] = fallbackTop;
+        if (!FireTraceFloorRay(botIdx, a, b, tr)) return false;
+    }
+    if (tr[55] != 0) return false;
+    float frac = *reinterpret_cast<const float*>(tr + 44);
+    if (frac >= 1.0f || frac <= 0.0005f) return false;
+    const float* normal = reinterpret_cast<const float*>(tr + 24);
+    if (normal[2] < 0.65f) return false;
+    const float* endpos = reinterpret_cast<const float*>(tr + 12);
+    float f[3] = { endpos[0], endpos[1], endpos[2] };
+    float u0[3] = { f[0], f[1], f[2] + 2.0f }, u1[3] = { f[0], f[1], f[2] + 68.0f };
+    if (!FireTraceFloorRay(botIdx, u0, u1, tr)) return false;
+    if (tr[55] != 0 || *reinterpret_cast<const float*>(tr + 44) < 1.0f) return false;
+    outF[0] = f[0]; outF[1] = f[1]; outF[2] = f[2];
+    return true;
+}
+
+struct FireSpotCand {
+    float pos[3];
+    float walk[3];
+    float aim[3];
+    float cost;
+    bool hasWalk;
+};
+
+static inline float FlatDist2(const float* a, const float* b) {
+    float dx = a[0] - b[0], dy = a[1] - b[1];
+    return dx * dx + dy * dy;
+}
+static inline float Dist3(const float* a, const float* b) {
+    float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+
+static void FindFireSpotsThrough(
+    int botIdx, const float* from, float eyeH, const float* humanOrg, const float* humanEye,
+    const float* pingPos, const float* pingN, const float* holePos, const float* throughN, float slack,
+    bool hasAway, const float* awayPos, std::vector<FireSpotCand>& outSpots, int* outChecked)
+{
+    static const float PI_F = 3.14159265358979323846f;
+    float hf[3] = {};
+    bool hasHf = FireFindFloor(botIdx, humanEye[0], humanEye[1], humanEye[2], humanEye[2] - 200.0f, humanEye[2] - 1.0f, hf);
+    struct Pt2 { float x, y; };
+    std::vector<Pt2> cs;
+    cs.reserve(256);
+    const float* bases[2] = { hasHf ? hf : nullptr, from };
+    static const float radii[6] = { 24.0f, 48.0f, 72.0f, 96.0f, 128.0f, 160.0f };
+    for (int bi = 0; bi < 2; bi++) {
+        if (!bases[bi]) continue;
+        for (float r : radii) {
+            for (int i = 0; i < 12; i++) {
+                float a = i * (PI_F / 6.0f);
+                cs.push_back({ bases[bi][0] + cosf(a) * r, bases[bi][1] + sinf(a) * r });
+            }
+        }
+    }
+    float fl = sqrtf(throughN[0] * throughN[0] + throughN[1] * throughN[1]);
+    if (fl > 0.5f) {
+        float fx = throughN[0] / fl, fy = throughN[1] / fl;
+        float sx = -fy, sy = fx;
+        static const float lats[5] = { 0.0f, 40.0f, -40.0f, 96.0f, -96.0f };
+        for (float k = 32.0f; k <= 480.0f; k += 32.0f) {
+            for (float l : lats) {
+                cs.push_back({ holePos[0] + fx * k + sx * l, holePos[1] + fy * k + sy * l });
+            }
+        }
+    }
+
+    std::vector<FireSpotCand> cands;
+    cands.reserve(cs.size());
+    for (const auto& c : cs) {
+        float F[3] = {};
+        if (!FireFindFloor(botIdx, c.x, c.y, from[2] + 200.0f, from[2] - 200.0f, from[2] + 64.0f, F)) continue;
+        float fhDot = (F[0] - holePos[0]) * throughN[0] + (F[1] - holePos[1]) * throughN[1] + (F[2] - holePos[2]) * throughN[2];
+        if (fhDot < 16.0f) continue;   // stay on the human's side of the wall
+        if (FlatDist2(F, humanOrg) < 40.0f * 40.0f) continue;
+        if (hasAway && FlatDist2(F, awayPos) < 12.0f * 12.0f) continue;
+        bool dup = false;
+        for (const auto& o : cands) {
+            if (FlatDist2(o.pos, F) < 16.0f * 16.0f && fabsf(o.pos[2] - F[2]) < 16.0f) { dup = true; break; }
+        }
+        if (dup) continue;
+        float eye[3] = { F[0], F[1], F[2] + eyeH }, a[3] = {};
+        if (!ThroughAimCalc(pingPos, pingN, eye, holePos, slack, a)) continue;
+        FireSpotCand cd = {};
+        for (int k = 0; k < 3; k++) {
+            cd.pos[k] = F[k];
+            cd.aim[k] = a[k] + pingN[k] * 1.5f;
+        }
+        cd.cost = Dist3(F, from) + fabsf(F[2] - from[2]) + 2.0f * Dist3(a, pingPos);
+        cd.hasWalk = false;
+        cands.push_back(cd);
+    }
+    std::sort(cands.begin(), cands.end(), [](const FireSpotCand& x, const FireSpotCand& y) { return x.cost < y.cost; });
+
+    int checked = 0;
+    int limit = (int)cands.size() < 64 ? (int)cands.size() : 64;
+    for (int i = 0; i < limit && (int)outSpots.size() < 12; i++) {
+        checked++;
+        float eye[3] = { cands[i].pos[0], cands[i].pos[1], cands[i].pos[2] + eyeH };
+        if (ShotLineClear(botIdx, eye, cands[i].aim)) outSpots.push_back(cands[i]);
+    }
+    *outChecked = checked;
+}
+
+static void FindFireSpotsPlain(
+    int botIdx, const float* from, float eyeH, const float* humanOrg,
+    const float* aimAt, bool hasAway, const float* awayPos,
+    std::vector<FireSpotCand>& outSpots, int* outChecked)
+{
+    static const float PI_F = 3.14159265358979323846f;
+    struct Pt2 { float x, y; };
+    std::vector<Pt2> cs;
+    cs.reserve(256);
+    static const float aimR[8] = { 64.0f, 128.0f, 192.0f, 256.0f, 352.0f, 448.0f, 576.0f, 700.0f };
+    for (float r : aimR) {
+        for (int i = 0; i < 16; i++) {
+            float a = i * (PI_F / 8.0f);
+            cs.push_back({ aimAt[0] + cosf(a) * r, aimAt[1] + sinf(a) * r });
+        }
+    }
+    static const float fromR[4] = { 48.0f, 96.0f, 160.0f, 240.0f };
+    for (float r : fromR) {
+        for (int i = 0; i < 16; i++) {
+            float a = i * (PI_F / 8.0f);
+            cs.push_back({ from[0] + cosf(a) * r, from[1] + sinf(a) * r });
+        }
+    }
+    float dx = aimAt[0] - from[0], dy = aimAt[1] - from[1];
+    float dl = sqrtf(dx * dx + dy * dy);
+    if (dl > 1.0f) {
+        float ux = dx / dl, uy = dy / dl;
+        for (float s = 32.0f; s < dl && s <= 700.0f; s += 32.0f) {
+            cs.push_back({ from[0] + ux * s, from[1] + uy * s });
+        }
+    }
+
+    std::vector<FireSpotCand> cands;
+    cands.reserve(cs.size() + 16);
+    for (const auto& c : cs) {
+        float F[3] = {};
+        if (!FireFindFloor(botIdx, c.x, c.y, from[2] + 200.0f, from[2] - 200.0f, from[2] + 64.0f, F)) continue;
+        if (hasAway && FlatDist2(F, awayPos) < 64.0f * 64.0f) continue;
+        if (FlatDist2(F, humanOrg) < 36.0f * 36.0f && fabsf(F[2] - humanOrg[2]) < 64.0f) continue;
+        bool dup = false;
+        for (const auto& o : cands) {
+            if (FlatDist2(o.pos, F) < 16.0f * 16.0f && fabsf(o.pos[2] - F[2]) < 16.0f) { dup = true; break; }
+        }
+        if (dup) continue;
+        FireSpotCand cd = {};
+        for (int k = 0; k < 3; k++) { cd.pos[k] = F[k]; cd.aim[k] = aimAt[k]; }
+        cd.cost = Dist3(F, from) + fabsf(F[2] - from[2]);
+        cd.hasWalk = false;
+        cands.push_back(cd);
+    }
+
+    // Ledge-edge spots when shooting far down below a walkway (SoloFireLedgeSpots)
+    if (from[2] >= aimAt[2] + 64.0f) {
+        static const float LEDGE_OVERHANG = 8.0f;
+        auto floorAbove = [&](float px, float py, float* out) {
+            float F[3] = {};
+            if (!FireFindFloor(botIdx, px, py, from[2] + 200.0f, from[2] - 200.0f, from[2] + 64.0f, F)) return false;
+            if (F[2] <= aimAt[2] + 64.0f) return false;
+            out[0] = F[0]; out[1] = F[1]; out[2] = F[2];
+            return true;
+        };
+        for (int i = 0; i < 16; i++) {
+            float a = i * (PI_F / 8.0f), dirx = cosf(a), diry = sinf(a);
+            float miss = 0.0f, hs = 0.0f, hit[3] = {};
+            bool hasHit = false;
+            for (float s = 16.0f; s <= 320.0f; s += 16.0f) {
+                if (floorAbove(aimAt[0] + dirx * s, aimAt[1] + diry * s, hit)) { hasHit = true; hs = s; break; }
+                miss = s;
+            }
+            if (!hasHit || miss == 0.0f) continue;
+            for (int k = 0; k < 3; k++) {
+                float mid = (miss + hs) * 0.5f, F[3] = {};
+                if (floorAbove(aimAt[0] + dirx * mid, aimAt[1] + diry * mid, F) && fabsf(F[2] - hit[2]) < 8.0f) {
+                    hit[0] = F[0]; hit[1] = F[1]; hit[2] = F[2]; hs = mid;
+                } else {
+                    miss = mid;
+                }
+            }
+            float over[3] = { hit[0] - dirx * LEDGE_OVERHANG, hit[1] - diry * LEDGE_OVERHANG, hit[2] };
+            if (hasAway && FlatDist2(over, awayPos) < 64.0f * 64.0f) continue;
+            if (FlatDist2(over, humanOrg) < 36.0f * 36.0f && fabsf(over[2] - humanOrg[2]) < 64.0f) continue;
+            alignas(16) char tr[256] = {};
+            float p0[3] = { hit[0], hit[1], hit[2] + 36.0f }, p1[3] = { over[0], over[1], over[2] + 36.0f };
+            if (!FireTraceFloorRay(botIdx, p0, p1, tr)) continue;
+            if (tr[55] != 0 || *reinterpret_cast<const float*>(tr + 44) < 1.0f) continue;
+            FireSpotCand cd = {};
+            for (int k = 0; k < 3; k++) { cd.pos[k] = over[k]; cd.walk[k] = hit[k]; cd.aim[k] = aimAt[k]; }
+            cd.cost = Dist3(hit, from) + fabsf(hit[2] - from[2]);
+            cd.hasWalk = true;
+            cands.push_back(cd);
+        }
+    }
+
+    std::sort(cands.begin(), cands.end(), [](const FireSpotCand& x, const FireSpotCand& y) { return x.cost < y.cost; });
+
+    int checked = 0;
+    int limit = (int)cands.size() < 80 ? (int)cands.size() : 80;
+    for (int i = 0; i < limit && (int)outSpots.size() < 12; i++) {
+        checked++;
+        float eye[3] = { cands[i].pos[0], cands[i].pos[1], cands[i].pos[2] + eyeH };
+        if (ShotLineClear(botIdx, eye, cands[i].aim)) outSpots.push_back(cands[i]);
+    }
+    *outChecked = checked;
+}
+
+static void HandleFireSpotsCmd(const CCommand& args) {
+    int reqId = atoi(args.argv[1]);
+    int mode = atoi(args.argv[2]);
+    int botIdx = atoi(args.argv[3]);
+    float from[3] = { (float)atof(args.argv[4]), (float)atof(args.argv[5]), (float)atof(args.argv[6]) };
+    float eyeH = (float)atof(args.argv[7]);
+    float humanOrg[3] = { (float)atof(args.argv[8]), (float)atof(args.argv[9]), (float)atof(args.argv[10]) };
+    std::vector<FireSpotCand> spots;
+    int checked = 0, outMode = mode;
+    if (mode == 1 && args.argc >= 31) {
+        float humanEye[3] = { (float)atof(args.argv[11]), (float)atof(args.argv[12]), (float)atof(args.argv[13]) };
+        float pingPos[3] = { (float)atof(args.argv[14]), (float)atof(args.argv[15]), (float)atof(args.argv[16]) };
+        float pingN[3] = { (float)atof(args.argv[17]), (float)atof(args.argv[18]), (float)atof(args.argv[19]) };
+        float holePos[3] = { (float)atof(args.argv[20]), (float)atof(args.argv[21]), (float)atof(args.argv[22]) };
+        float throughN[3] = { (float)atof(args.argv[23]), (float)atof(args.argv[24]), (float)atof(args.argv[25]) };
+        float slack = (float)atof(args.argv[26]);
+        bool hasAway = atoi(args.argv[27]) != 0;
+        float away[3] = { (float)atof(args.argv[28]), (float)atof(args.argv[29]), (float)atof(args.argv[30]) };
+        FindFireSpotsThrough(botIdx, from, eyeH, humanOrg, humanEye, pingPos, pingN, holePos, throughN, slack, hasAway, away, spots, &checked);
+        if (spots.empty()) {
+            // Fall back to plain direct spots in the same frame when no spot shoots through the opening
+            float aimAt[3] = { pingPos[0] + pingN[0] * 1.5f, pingPos[1] + pingN[1] * 1.5f, pingPos[2] + pingN[2] * 1.5f };
+            int checked2 = 0;
+            FindFireSpotsPlain(botIdx, from, eyeH, humanOrg, aimAt, hasAway, away, spots, &checked2);
+            checked += checked2;
+            outMode = 0;
+        }
+    } else if (mode == 0 && args.argc >= 18) {
+        float aimAt[3] = { (float)atof(args.argv[11]), (float)atof(args.argv[12]), (float)atof(args.argv[13]) };
+        bool hasAway = atoi(args.argv[14]) != 0;
+        float away[3] = { (float)atof(args.argv[15]), (float)atof(args.argv[16]), (float)atof(args.argv[17]) };
+        FindFireSpotsPlain(botIdx, from, eyeH, humanOrg, aimAt, hasAway, away, spots, &checked);
+    }
+    char line[2048];
+    int pos = _snprintf_s(line, sizeof(line), _TRUNCATE,
+        "script if (\"SoloFireSpotsDone\" in getroottable()) SoloFireSpotsDone(%d,%d,%d,[", reqId, outMode, checked);
+    for (size_t i = 0; i < spots.size() && pos > 0 && pos < (int)sizeof(line) - 80; i++) {
+        const auto& s = spots[i];
+        if (i > 0) line[pos++] = ',';
+        if (s.hasWalk) {
+            pos += _snprintf_s(line + pos, sizeof(line) - pos, _TRUNCATE,
+                "[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]", s.pos[0], s.pos[1], s.pos[2], s.walk[0], s.walk[1], s.walk[2]);
+        } else {
+            pos += _snprintf_s(line + pos, sizeof(line) - pos, _TRUNCATE,
+                "[%.1f,%.1f,%.1f]", s.pos[0], s.pos[1], s.pos[2]);
+        }
+    }
+    if (pos > 0 && pos < (int)sizeof(line) - 4) {
+        _snprintf_s(line + pos, sizeof(line) - pos, _TRUNCATE, "])\n");
+    }
+    ServerCommand(line);
 }
 
 // IVEngineServer slots 129/131: HasPaintmap and SphereTracePaintSurface.
@@ -2943,24 +3259,40 @@ public:
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_holefind") == 0 && args.argc >= 14) {
+            int botIdx = atoi(args.argv[1]);
             float eye[3] = { (float)atof(args.argv[2]), (float)atof(args.argv[3]), (float)atof(args.argv[4]) };
             float pos[3] = { (float)atof(args.argv[5]), (float)atof(args.argv[6]), (float)atof(args.argv[7]) };
             float hit[3] = { (float)atof(args.argv[8]), (float)atof(args.argv[9]), (float)atof(args.argv[10]) };
             float n[3] = { (float)atof(args.argv[11]), (float)atof(args.argv[12]), (float)atof(args.argv[13]) };
             float best[3] = {}, outN[3] = {}, outC[3] = {};
             int cells = 0;
-            bool ok = HoleFind(atoi(args.argv[1]), eye, pos, hit, n, best, outN, &cells, outC);
-            char line[384];
+            bool ok = HoleFind(botIdx, eye, pos, hit, n, best, outN, &cells, outC);
+            int canShoot = 0;
+            float aim[3] = {};
+            if (ok && args.argc >= 21) {
+                float botEye[3] = { (float)atof(args.argv[14]), (float)atof(args.argv[15]), (float)atof(args.argv[16]) };
+                float pingN[3] = { (float)atof(args.argv[17]), (float)atof(args.argv[18]), (float)atof(args.argv[19]) };
+                float slack = (float)atof(args.argv[20]);
+                if (ThroughAimCalc(pos, pingN, botEye, best, slack, aim)) {
+                    float aimPlus[3] = { aim[0] + pingN[0] * 1.5f, aim[1] + pingN[1] * 1.5f, aim[2] + pingN[2] * 1.5f };
+                    if (ShotLineClear(botIdx, botEye, aimPlus)) canShoot = 1;
+                }
+            }
+            char line[448];
             if (ok) {
                 _snprintf_s(line, sizeof(line), _TRUNCATE,
-                    "script if (\"SoloHoleFindDone\" in getroottable()) SoloHoleFindDone(1, %.1f, %.1f, %.1f, %.3f, %.3f, %.3f, %d, %.1f, %.1f, %.1f)\n",
-                    best[0], best[1], best[2], outN[0], outN[1], outN[2], cells, outC[0], outC[1], outC[2]);
+                    "script if (\"SoloHoleFindDone\" in getroottable()) SoloHoleFindDone(1, %.1f, %.1f, %.1f, %.3f, %.3f, %.3f, %d, %.1f, %.1f, %.1f, %d, %.1f, %.1f, %.1f)\n",
+                    best[0], best[1], best[2], outN[0], outN[1], outN[2], cells, outC[0], outC[1], outC[2], canShoot, aim[0], aim[1], aim[2]);
             } else {
                 _snprintf_s(line, sizeof(line), _TRUNCATE,
-                    "script if (\"SoloHoleFindDone\" in getroottable()) SoloHoleFindDone(0, 0, 0, 0, %.3f, %.3f, %.3f, 0, %.1f, %.1f, %.1f)\n",
+                    "script if (\"SoloHoleFindDone\" in getroottable()) SoloHoleFindDone(0, 0, 0, 0, %.3f, %.3f, %.3f, 0, %.1f, %.1f, %.1f, 0, 0, 0, 0)\n",
                     outN[0], outN[1], outN[2], outC[0], outC[1], outC[2]);
             }
             ServerCommand(line);
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "solo_firespots") == 0 && args.argc >= 18) {
+            HandleFireSpotsCmd(args);
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_heldskip") == 0 && args.argc >= 2) {
