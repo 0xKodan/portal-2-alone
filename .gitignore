@@ -31,3 +31,7 @@ desktop.ini
 mod/addons/*.dll
 # tools/makevpk.py (deploy.ps1 packs it when missing)
 mod/pak02_dir.vpk
+
+# --- nutcheck build (tools/nutcheck.ps1) ---
+tools/nutcheck/bin/
+tools/nutcheck/obj/
