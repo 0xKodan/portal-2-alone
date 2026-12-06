@@ -1213,6 +1213,15 @@ Solo.tickFns.append(SoloLaserTick)
 	return [image, best]
 }
 
+// the line a -> b crosses portal p's plane from its front inside the opening (64 x 112, a little margin for the beam)
+::SoloLaserLineInRim <- function(p, a, b) {
+	local po = p.GetOrigin(), n = p.GetForwardVector()
+	local da = SoloDot(a - po, n), db = SoloDot(b - po, n)
+	if (da <= 0.0 || db >= 0.0) return false
+	local r = a + (b - a) * (da / (da - db)) - po
+	return fabs(SoloDot(r, p.GetLeftVector())) <= 28.0 && fabs(SoloDot(r, p.GetUpVector())) <= 48.0
+}
+
 // Square bend into portal p: what the beam out of its partner q should land on. Another open portal that q faces
 // (mp_coop_fan: the bot's wall portal sends the beam out across the room, through the glass, into the human's
 // portal in the office on the far side - the ping on p means "on through there"). Returned as its centre's image
@@ -1620,6 +1629,26 @@ Solo.tickFns.append(SoloLaserTick)
 		// any height along it, so hold it at the target's height; a level beam fixes the height itself.
 		local dl = bestBeam.delta.Length()
 		job.steep = fabs(bestBeam.delta.z) > 0.7 * dl
+		// A receiver beyond the pinged portal: the cube's level beam toward its image must enter the portal's opening.
+		// mp_coop_tripleaxis: the partner sat lower than the receiver, the image was 192u above the wall portal's
+		// centre, and the bot held the cube up there on the ceiling beam and shot over the portal. Out of the rim: aim
+		// through the portal itself (square bend at the portal's height), as for a portal with no receiver.
+		if (("behindPortal" in job) && job.behindPortal != null && job.behindPortal.IsValid()) {
+			local from = job.steep ? Vector(best.x, best.y, job.target.z) : best
+			if (!SoloLaserLineInRim(job.behindPortal, from, job.target)) {
+				local pe = job.behindPortal
+				SoloLog("laser aim: a level beam from " + SoloVecStr(from) + " to the receiver's image misses " + pe + "'s rim - aim through the portal")
+				local t2 = pe.GetOrigin() + pe.GetForwardVector() * 1.0
+				local far = SoloLaserPortalFar(pe)
+				if (far != null) t2 = far
+				job.target = t2
+				job.goal = t2
+				job.sig.pos = t2
+				job.free = false
+				job.portalAim = pe
+				job.behindPortal = null
+			}
+		}
 		if (job.steep) {
 			local t = (job.target.z - bestBeam.start.z) / bestBeam.delta.z
 			t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t)
