@@ -2206,7 +2206,7 @@ struct CatapultTarget {
     float axes[3][3];
     float mins[3], maxs[3];
     bool lever;
-    int ent;   // a faith plate's entity index (0: none, no outline)
+    int ent;   // the entity outlined while aimed at: a faith plate, a lever's model (0: none, no outline)
 };
 static std::vector<CatapultTarget> g_catapultTargets;
 // The plate picked by SelectCatapultTarget, handed to the menu like a native trace entity (SelectCatapultContext puts
@@ -2279,6 +2279,7 @@ static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float*
         for (int i = 0; i < 3; ++i) { d[i] = ray[i] - ray[3 + i]; len += d[i] * d[i]; }
         len = sqrtf(len);
         for (int i = 0; i < 3; ++i) normal[i] = len > 0.001f ? d[i] / len : 0.0f;
+        g_catapultPickEnt = ClientEntByIndex(best->ent);   // the lever model, outlined (null: no outline)
         return true;
     }
     memcpy(context, kCatapultContext, sizeof(kCatapultContext));
@@ -3137,8 +3138,9 @@ public:
             }
             return PLUGIN_STOP;
         }
-        // a lever's box: origin, forward / left / up, local mins, maxs (solo/use.nut SoloSendLeverTargets)
-        if (_stricmp(args.argv[0], "solo_radial_lever") == 0 && args.argc == 19) {
+        // a lever's box: origin, forward / left / up, local mins, maxs, the lever model's entity index (outlined like a
+        // button or a faith plate; solo/use.nut SoloSendLeverTargets)
+        if (_stricmp(args.argv[0], "solo_radial_lever") == 0 && (args.argc == 19 || args.argc == 20)) {
             if (g_coopView && g_catapultMenuSite) {
                 CatapultTarget lever;
                 for (int i = 0; i < 3; ++i) lever.origin[i] = static_cast<float>(atof(args.argv[1 + i]));
@@ -3149,7 +3151,7 @@ public:
                     lever.maxs[i] = static_cast<float>(atof(args.argv[16 + i]));
                 }
                 lever.lever = true;
-                lever.ent = 0;
+                lever.ent = args.argc == 20 ? atoi(args.argv[19]) : 0;
                 g_catapultTargets.push_back(lever);
             }
             return PLUGIN_STOP;

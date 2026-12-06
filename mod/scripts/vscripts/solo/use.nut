@@ -631,14 +631,25 @@ Solo.tickFns.append(SoloUseChaseTick)
 // The levers' boxes for the plugin's ping menu (solo_radial_lever): aimed at, the menu is the lever's own
 // (radialmenu.txt "Entity.SoloLever") and the ping is "pull the lever" (lever_pull) with the lever icon. A little
 // bigger than the knob, so the menu does not flicker off its thin handle (sent once, with the faith plates: bot.nut).
+// The lever's model (the prop parented to the knob; the knob brush itself is not drawn) goes along too: aimed at, the
+// menu outlines it like a button or a faith plate.
 ::SOLO_LEVER_MENU_MARGIN <- 8.0
+::SoloLeverModel <- function(knob) {
+	foreach (cls in ["prop_dynamic", "prop_dynamic_override"]) {
+		local p = null
+		while ((p = Entities.FindByClassname(p, cls)) != null) if (p.GetMoveParent() == knob) return p
+	}
+	return null
+}
 ::SoloSendLeverTargets <- function() {
 	foreach (c in SoloCountdownTargets()) {
 		if (!c.lever) continue
 		local e = c.ent, o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector()
 		local m = SOLO_LEVER_MENU_MARGIN, lo = e.GetBoundingMins(), hi = e.GetBoundingMaxs()
-		SoloServerCmd(format("cmd1 solo_radial_lever %.3f %.3f %.3f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.2f %.2f %.2f %.2f %.2f %.2f",
-			o.x, o.y, o.z, f.x, f.y, f.z, l.x, l.y, l.z, u.x, u.y, u.z, lo.x - m, lo.y - m, lo.z - m, hi.x + m, hi.y + m, hi.z + m))
+		local model = SoloLeverModel(e)
+		SoloServerCmd(format("cmd1 solo_radial_lever %.3f %.3f %.3f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.2f %.2f %.2f %.2f %.2f %.2f %d",
+			o.x, o.y, o.z, f.x, f.y, f.z, l.x, l.y, l.z, u.x, u.y, u.z, lo.x - m, lo.y - m, lo.z - m, hi.x + m, hi.y + m, hi.z + m,
+			model != null ? SoloEntIndex(model) : 0))
 	}
 }
 // walk up to the lever and pull it (Use, the bot as the activator)
