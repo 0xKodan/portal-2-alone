@@ -768,6 +768,35 @@ Solo.tickFns.append(SoloLaserTick)
 	return hit
 }
 
+// The beam parts carried out of portals for the background scan: the world trace stops at glass the laser goes
+// through (mp_coop_separation_1: the beam out of the human's wall portal crossed the window and the bot's walk
+// across the room, but the scan cut it at the window, so the bot never jumped and pushed against it until stuck).
+// The engine's laser trace answers later, so each part's end is kept by its start and heading and used from the
+// next scan on.
+::SoloLaserEngineEnds <- {}
+::SoloLaserEngineBusy <- false
+::SoloLaserEngineExtend <- function(key, from, to) {
+	if (::SoloShotEngine == false || ::SoloLaserEngineBusy || ::SoloShotReq != null) return
+	::SoloLaserEngineBusy = true
+	local req = { kind = "laser", cb = null, done = false }
+	req.cb = function(ok, hit) : (req, key) {
+		if (req.done) return
+		req.done = true
+		::SoloLaserEngineBusy = false
+		if (!ok) return   // (tried again on a later scan)
+		if (::SoloLaserEngineEnds.len() > 32) ::SoloLaserEngineEnds = {}
+		::SoloLaserEngineEnds[key] <- hit
+	}
+	::SoloShotReq = req
+	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.bot.entindex(), from.x, from.y, from.z,
+		to.x, to.y, to.z, SOLO_LASER_MASK))
+	SoloLater(0.6, function() : (req) {
+		if (req.done) return
+		if (::SoloShotReq == req) ::SoloShotReq = null
+		req.cb(false, null)
+	})
+}
+
 ::SoloLaserExtendSync <- function(beams) {
 	for (local i = 0; i < beams.len() && i < 8; i++) {
 		local beam = beams[i], pq = SoloLaserPortalAt(beam)
@@ -775,7 +804,13 @@ Solo.tickFns.append(SoloLaserTick)
 		local p = pq[0], q = pq[1], hitP = pq[2]
 		local dir = SoloNorm(SoloLaserThrough(p, q, SoloNorm(beam.delta)))
 		local from = q.GetOrigin() + SoloLaserThrough(p, q, hitP - p.GetOrigin()) + dir * 2.0
-		local hit = SoloTrace(from, from + dir * 4096.0, Solo.bot).pos
+		local key = format("%.0f %.0f %.0f %.2f %.2f %.2f", from.x, from.y, from.z, dir.x, dir.y, dir.z)
+		local hit = null
+		if (key in ::SoloLaserEngineEnds) hit = ::SoloLaserEngineEnds[key]
+		else {
+			hit = SoloTrace(from, from + dir * 4096.0, Solo.bot).pos
+			SoloLaserEngineExtend(key, from, from + dir * 4096.0)
+		}
 		if ((hit - from).Length() > 1.0)
 			beams.append({ start = from, delta = hit - from, reflector = beam.reflector })
 	}
