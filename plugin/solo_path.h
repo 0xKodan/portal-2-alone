@@ -43,7 +43,8 @@ enum WpType : int {
     WP_PORTAL = 5,
     WP_PORTAL_FLIGHT = 6,
     WP_FUNNEL = 7,
-    WP_GEL = 8
+    WP_GEL = 8,
+    WP_WALLJUMP = 9
 };
 
 struct Vec {
@@ -228,6 +229,15 @@ struct PortalEdge {
     float costToGoal = 0.0f;
 };
 
+// A fixed jump the script has checked (a painted wall jump): from within `reach` of `launch`, one move to `land`.
+struct JumpEdge {
+    int idx = -1;
+    WpType type = WP_WALLJUMP;
+    Vec launch, land;
+    float cost = 360.0f;
+    float reach = 32.0f;
+};
+
 struct FunnelSeg {
     int entIdx = 0;
     Vec s, f;
@@ -322,6 +332,7 @@ struct SearchState {
     std::vector<ObstacleObb> obstacles;
     std::vector<MapFace> mapFaces;
     std::vector<PortalEdge> portals;
+    std::vector<JumpEdge> jumps;
     std::vector<FunnelChain> funnels;
     std::vector<FunnelSeg> allFsegs;
 
@@ -360,6 +371,7 @@ struct SearchState {
         obstacles.clear();
         mapFaces.clear();
         portals.clear();
+        jumps.clear();
         funnels.clear();
         allFsegs.clear();
         nodes.clear();
@@ -968,6 +980,12 @@ struct SearchState {
             PushNode(curIdx, e.exit, PORTAL_COST, e.isFlight ? WP_PORTAL_FLIGHT : WP_PORTAL, e.idx, false);
         }
 
+        for (const auto& j : jumps) {
+            if (Len(j.launch - p) > j.reach) continue;
+            if (!ClearBetween(p, j.launch, 0.0f)) continue;
+            PushNode(curIdx, j.land, j.cost, j.type, j.idx, false);
+        }
+
         ExpandFunnels(curIdx);
         ExpandBounceGel(curIdx);
     }
@@ -1146,7 +1164,7 @@ struct SearchState {
                         "[%d,%.1f,%.1f,%.1f,%d,0,0]",
                         (int)w.type, w.pos.x, w.pos.y, w.pos.z, w.refIdx);
                 }
-            } else if (w.type == WP_FUNNEL) {
+            } else if (w.type == WP_FUNNEL || w.type == WP_WALLJUMP) {
                 _snprintf_s(item, sizeof(item), _TRUNCATE,
                     "[%d,%.1f,%.1f,%.1f,%d]",
                     (int)w.type, w.pos.x, w.pos.y, w.pos.z, w.refIdx);
@@ -1401,6 +1419,17 @@ static bool HandlePathCommand(const CCommand& args) {
         pe.po = { (float)atof(args.argv[11]), (float)atof(args.argv[12]), (float)atof(args.argv[13]) };
         pe.nf = { (float)atof(args.argv[14]), (float)atof(args.argv[15]), (float)atof(args.argv[16]) };
         g_path.portals.push_back(pe);
+        return true;
+    }
+    if (_stricmp(sub, "jump") == 0 && args.argc >= 11) {
+        JumpEdge je;
+        je.idx = atoi(args.argv[1]);
+        je.type = (WpType)atoi(args.argv[2]);
+        je.launch = { (float)atof(args.argv[3]), (float)atof(args.argv[4]), (float)atof(args.argv[5]) };
+        je.land   = { (float)atof(args.argv[6]), (float)atof(args.argv[7]), (float)atof(args.argv[8]) };
+        je.cost = (float)atof(args.argv[9]);
+        je.reach = (float)atof(args.argv[10]);
+        g_path.jumps.push_back(je);
         return true;
     }
     if (_stricmp(sub, "fseg") == 0 && args.argc >= 10) {

@@ -9,7 +9,6 @@
 ::SOLO_GEL_DESCENT_HSPEED <- 272.0
 ::SoloMapGelDescent <- null
 ::SoloMapWallJump <- null
-::SoloPathSkipWallJump <- false   // set for the walks of a wall-jump-first search (SoloWallJumpFirst)
 ::SoloMapLongjumps <- null   // map fix: long jump runway lanes searched first (longjump.nut)
 ::SoloMapLongjumpRebound <- null   // map fix: a wall across a long jump that throws the body back (longjump.nut)
 
@@ -21,7 +20,7 @@
 ::SoloGelSearchInit <- function(s) {
 	if (!SoloGelAvailable()) return
 	s.gel <- { queue = [], pending = [], nodes = [], id = 0, sent = 0.0, direction = 0, runway = null, paintAt = {} }
-	if (::SoloMapWallJump != null && s.goalWaypoint == null && !::SoloPathSkipWallJump)
+	if (::SoloMapWallJump != null && s.goalWaypoint == null)
 		s.gel.wallJump <- ::SoloMapWallJump(s.goal)
 	if (::SoloMapLongjumpRebound != null && s.goalWaypoint == null)
 		s.gel.rebound <- ::SoloMapLongjumpRebound(s.goal)
@@ -755,42 +754,17 @@
 	SoloPathPush(s, cur, route.land, 360.0, "walljump", null, route)
 }
 
-// Wall jump first: with the wall painted for it, the way up is nearly always walk to the launch spot -> wall jump ->
-// walk from the landing. Find the two walks with the native search (a few ms each) instead of letting the script
-// search spread over the whole map until it happens on the launch spot (mp_coop_paint_walljumps: 717 nodes, 2.4s).
-// Either walk not found: the full script search from the start, as before. Returns true when it took the search over.
-::SoloWallJumpFirst <- function(s) {
+// The same move for the native search: one edge from the launch spot of the painted side to the landing (the native
+// search expands it from any node within 32u of the launch with a clear line to it, as SoloWallJumpExpand does).
+::SoloPathWallJumpEdge <- function(s) {
+	if (!("gel" in s) || !("wallJump" in s.gel) || s.gel.wallJump == null) return
 	local route = s.gel.wallJump
-	if (!("paint" in route)) return false
+	if (!("paint" in route)) return
 	local side = route.pick(route.paint)
-	if (side == null) return false
-	if (SoloPathCrossesFunnel(s, side.launch, route.land)) return false
-	local from = s.open[0].pos, goal = s.goal, done = s.done, doorsOpen = "doorsOpen" in s, t0 = s.t0
-	local fallback = function(why) : (from, goal, done, doorsOpen) {
-		SoloLog("wall jump first: " + why + " - full search")
-		::SoloPathNoWallJumpFirst = true
-		::SoloPathDoorsOpenNext = doorsOpen
-		SoloPathStart(from, goal, done)
-	}
-	SoloLog("wall jump first: walk to " + SoloVecStr(side.launch) + ", jump to " + SoloVecStr(route.land))
-	::SoloPathDoorsOpenNext = doorsOpen
-	::SoloPathSkipWallJump = true
-	SoloPathStart(from, side.launch, function(up, partial) : (route, side, goal, done, doorsOpen, t0, fallback) {
-		if (up == null || (up[up.len() - 1].pos - side.launch).Length() > 32) { fallback("no walk to the launch spot"); return }
-		::SoloPathDoorsOpenNext = doorsOpen
-		::SoloPathSkipWallJump = true
-		SoloPathStart(route.land, goal, function(top, partial) : (route, up, done, t0, fallback) {
-			if (top == null) { fallback("no walk on from the landing"); return }
-			local path = []
-			foreach (w in up) path.append(w)
-			path.append({ pos = route.land, type = "walljump", portal = null, gel = route })
-			for (local i = 1; i < top.len(); i++) path.append(top[i])
-			foreach (i, w in path) SoloLog(format("  wp %d %s %s", i, w.type, SoloVecStr(w.pos)))
-			SoloLog(format("path found (wall jump first): %d waypoints, %.2fs", path.len(), Time() - t0))
-			done(path, path)
-		})
-	})
-	return true
+	if (side == null) return
+	if (!("jumps" in s)) s.jumps <- []
+	s.jumps.append({ tid = 9, launch = side.launch, land = route.land, cost = 360.0, reach = 32.0, route = route })
+	SoloLog("wall jump edge " + SoloVecStr(side.launch) + " -> " + SoloVecStr(route.land))
 }
 
 ::SoloBotWallJumpTick <- function(t, m, wp, o, v) {
