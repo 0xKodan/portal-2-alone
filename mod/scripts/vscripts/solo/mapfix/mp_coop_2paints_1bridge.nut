@@ -105,6 +105,10 @@ if ("*34" in SoloBrushFloorData) SoloBrushFloorData["*34"].bspYAxis <- true
 			local b = this.bridge
 			return !b.IsValid() || (b.GetOrigin() - this.bridgeAt).Length() > 4 || fabs(b.GetUpVector().x) < 0.98 ? "bridge gone" : null
 		},
+		// well past the edge onto the landing floor (the body's box clear of the pit): brake from here on
+		over = function(o) {
+			return this.dir > 0 ? o.y > SOLO_2P1B_WJ_NEAR + 24 : o.y < SOLO_2P1B_WJ_FAR - 24
+		},
 		landed = function(o, v) {
 			local over = this.dir > 0 ? o.y > SOLO_2P1B_WJ_NEAR : o.y < SOLO_2P1B_WJ_FAR
 			return over && fabs(o.z - this.land.z) < 8 && fabs(v.z) < 8 && SoloOnGround(Solo.bot)
