@@ -540,6 +540,8 @@ Solo.tickFns.append(SoloPanelWaitTick)
 			SoloUse.laser = { cube = held, index = SoloEntIndex(held), sig = look, target = target, goal = goal,
 				point = null, beams = [], request = 0, attempt = 0, move = null, turned = false, steep = false, snapYaw = null,
 				portalAim = portalAim, reached = 0, reaching = false,
+				// the portal whose far-side receiver the beam aims at (checked against its rim once the hold point is known)
+				behindPortal = behind != null ? e : null,
 				portalEnt = (e != null && e.GetClassname() == "prop_portal") ? e : null,
 				// a receiver, relay, turret or a receiver beyond a portal wants the beam exactly on it; anything else
 				// (a plain portal too) gets a square bend
