@@ -225,6 +225,27 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 // them, so without these the bot plans along a railing's invisible clip and scrapes it (mp_coop_bridge_catch).
 // Static prop railings go in the same way: TraceLine does not see static props (mp_coop_start: a handrail's end).
 ::SoloWorldClipCache <- null
+// Box of a convex brush (flat list of planes n.x n.y n.z d, inside: n.p <= d) from its corners - every three planes
+// meeting at a point inside all of them. [lo, hi] as arrays, or null when it has no corners.
+::SoloBrushVertexBox <- function(b) {
+	local n = b.len() / 4, lo = [999999.0, 999999.0, 999999.0], hi = [-999999.0, -999999.0, -999999.0], any = false
+	for (local i = 0; i < n; i++) for (local j = i + 1; j < n; j++) for (local k = j + 1; k < n; k++) {
+		local a = Vector(b[i * 4], b[i * 4 + 1], b[i * 4 + 2]), c = Vector(b[j * 4], b[j * 4 + 1], b[j * 4 + 2])
+		local e = Vector(b[k * 4], b[k * 4 + 1], b[k * 4 + 2])
+		local ce = c.Cross(e), det = a.Dot(ce)
+		if (fabs(det) < 0.000001) continue
+		local p = (ce * b[i * 4 + 3] + e.Cross(a) * b[j * 4 + 3] + a.Cross(c) * b[k * 4 + 3]) * (1.0 / det)
+		local inside = true
+		for (local m = 0; m < n && inside; m++)
+			if (b[m * 4] * p.x + b[m * 4 + 1] * p.y + b[m * 4 + 2] * p.z > b[m * 4 + 3] + 0.05) inside = false
+		if (!inside) continue
+		any = true
+		local q = [p.x, p.y, p.z]
+		for (local ax = 0; ax < 3; ax++) { if (q[ax] < lo[ax]) lo[ax] = q[ax]; if (q[ax] > hi[ax]) hi[ax] = q[ax] }
+	}
+	return any ? [lo, hi] : null
+}
+
 ::SoloWorldClipRecs <- function() {
 	if (SoloWorldClipCache != null) return SoloWorldClipCache
 	local out = [], o = Vector(0, 0, 0), f = Vector(1, 0, 0), l = Vector(0, 1, 0), u = Vector(0, 0, 1)
@@ -236,6 +257,13 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 				if (b[i + axis] == 1) hi[axis] = b[i + 3]
 				if (b[i + axis] == -1) lo[axis] = -b[i + 3]
 			}
+		}
+		// a piece turned in the plane (a railing at an angle, mp_coop_paint_conversion) has no axis-aligned side on x/y:
+		// the box stayed +-99999 and indexing it walked billions of grid cells - the script timed out on every tick
+		if (lo[0] < -99998 || hi[0] > 99998 || lo[1] < -99998 || hi[1] > 99998 || lo[2] < -99998 || hi[2] > 99998) {
+			local box = SoloBrushVertexBox(b)
+			if (box == null) continue
+			lo = box[0]; hi = box[1]
 		}
 		out.append({ ent = null, o = o, f = f, l = l, u = u, solids = [b], brushGrid = null,
 			minx = lo[0], maxx = hi[0], miny = lo[1], maxy = hi[1], minz = lo[2], maxz = hi[2] })
