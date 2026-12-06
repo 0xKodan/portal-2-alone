@@ -21,7 +21,7 @@
 		local o = SoloPlayerOfGroup(k.group)
 		if (p.GetTeam() != o.GetTeam()) bad.append(p + " team " + p.GetTeam() + " owner team " + o.GetTeam())
 	}
-	SoloTest(bad.len() == 0, "portal_outline_team_" + tag, bad.len() == 0 ? "all match" : bad.reduce(@(a, b) a + "; " + b))
+	SoloTest(bad.len() == 0, "portal_outline_team_" + tag, bad.len() == 0 ? "all match" : bad.reduce(function(a, b) { return a + "; " + b }))
 }
 ::POClear <- function() { local e = null; while ((e = Entities.FindByClassname(e, "prop_portal")) != null) EntFireByHandle(e, "Fizzle", "", 0, null, null) }
 ::POHumanShoot <- function(idx, target) {
