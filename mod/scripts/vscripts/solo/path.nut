@@ -477,6 +477,17 @@ Solo.tickFns.append(SoloPropDoorPoll)
 
 // ---------------------------------------------------------------- portal edges
 
+// The bot already standing right at a wall portal's mouth, on something the floor probes do not see as floor
+// (mp_coop_separation_1: out of the slanted panel portal it stood on the panel's thin bottom lip, 270u over the pit -
+// no floor in front, so the pair was left out and the bot never stepped back in). Its own spot is the way in.
+::SoloBotAtWallPortal <- function(po, np, maxRise) {
+	if (!Solo.ready || Solo.bot == null || !Solo.bot.IsValid() || !SoloOnGround(Solo.bot)) return null
+	local o = Solo.bot.GetOrigin(), n = SoloNorm(SoloFlat(np)), side = Vector(-n.y, n.x, 0)
+	local d = SoloFlat(o - po), gap = SoloDot(d, n), rise = po.z - o.z
+	if (gap < 0.0 || gap > 64.0 || fabs(SoloDot(d, side)) > 24.0 || rise <= 0.0 || rise >= maxRise) return null
+	return o
+}
+
 // A wall portal hanging past the end of a walkway has no floor straight in front of it (mp_coop_paint_longjump_intro:
 // the human's portal on the wall beside the broken catwalk's end - the pair was left out and the bot climbed over the
 // debris instead). Take a floor spot off to the side whose straight walk to SoloBotPortalStep's aim (48u behind the
@@ -599,6 +610,10 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			if (entry == null) {
 				entry = SoloWallPortalSideEntry(po, np, SOLO_PORTAL_ENTRY_RISE)
 				if (entry != null) SoloLog("portal " + p + ": no floor straight in front - walk in from the side at " + SoloVecStr(entry))
+			}
+			if (entry == null) {
+				entry = SoloBotAtWallPortal(po, np, SOLO_PORTAL_ENTRY_RISE)
+				if (entry != null) SoloLog("portal " + p + ": no floor in front, but the bot stands at its mouth - walk in from " + SoloVecStr(entry))
 			}
 		} else if (np.z > 0.5) entry = po   // floor portal: step onto it and fall in
 		// exits: a wall portal anywhere up a wall drops us onto whatever is below in front of it (no fall damage -

@@ -820,6 +820,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if (entry == null) entry = SoloFindFloor(o.x + n.x * 40, o.y + n.y * 40, o.z + 8, o.z - 160)
 		if (entry != null && o.z - entry.z > 174) entry = null   // bottom edge out of jumping reach
 		if (entry == null) entry = SoloWallPortalSideEntry(o, n, 174.0)   // past a walkway's end: from the side
+		if (entry == null) entry = SoloBotAtWallPortal(o, n, 174.0)   // already at its mouth (path.nut)
 	}
 	else if (n.z > 0.5) {
 		// next to a floor portal, on the side the bot comes from: walking to a spot on the far side would cross the
