@@ -491,9 +491,11 @@
 			if (delay > latest) delay = latest
 		}
 		local found = false
-		// Off the floor: a straight arc from the take-off first (a running jump onto the gel - the jump itself bounces,
-		// keeping the run's speed: SoloBotGelRunTick), the wait at the shelf's face only when that arc hits it
-		local waits = fromBridge ? (delay > 0 ? [delay, delay * 0.5, 0.0] : [delay]) : (delay > 0 ? [0.0, delay] : [0.0])
+		// A straight arc from the take-off first, off the floor and off a bridge alike (a running jump onto the gel - the
+		// jump itself bounces, keeping the run's speed: SoloBotGelRunTick), the wait at the shelf's face only when that
+		// arc hits it (a bridge also tries half the wait between). The bridge used to try the full wait first: a standing
+		// pop and a slow air-steered drift where running on into the jump was quicker (mp_coop_paint_bridge).
+		local waits = delay > 0 ? (fromBridge ? [0.0, delay * 0.5, delay] : [0.0, delay]) : [0.0]
 		local straightWhy = ""   // why the straight arc (a running jump) was not taken, for the move's log
 		foreach (wait in waits) {
 			if (flight <= wait || distance > SOLO_WALK_SPEED * (flight - wait)) {
@@ -520,7 +522,7 @@
 // same floor, else null (the standing pop).
 ::SOLO_GEL_RUNUP <- 40.0
 ::SoloGelRunUp <- function(wp) {
-	if (!SOLO_NATIVE_MOVE || wp.gel.fromBridge) return null
+	if (!SOLO_NATIVE_MOVE) return null
 	if (wp.gel.delay > 0.0) {
 		SoloLog(format("gel: standing jump - the plan waits %.2fs at the shelf's face (%s)", wp.gel.delay,
 			"straightWhy" in wp.gel ? wp.gel.straightWhy : "planned before the running jump"))
