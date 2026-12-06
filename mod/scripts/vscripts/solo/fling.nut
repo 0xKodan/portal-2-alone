@@ -43,6 +43,9 @@
 			if (SoloTrace(a, b, Solo.bot).hit) return false
 			if (i >= 4 && b.z < a.z && SoloEntFloorZ(b.x, b.y, a.z, b.z) != null) return false
 		}
+		// entity walls and world player clips (railings) are not seen by the trace
+		local mid = p + Vector(0, 0, 36)
+		if (SoloEntSolidNear(mid, 48) && (SoloInEntSolid(mid, SOLO_HALF) || SoloInEntSolid(p + Vector(0, 0, 4), SOLO_HALF))) return false
 		prev = p
 	}
 	return true
@@ -70,8 +73,16 @@
 ::SOLO_FLING_DROP_MIN_SPEED <- 60.0   // walk-off speed at least this: the hull leaves the edge quickly
 ::SOLO_FLING_DROP_SIDE <- 45.0       // sideways speed the air control may add during the fall (it tops out at 60)
 ::SOLO_FLING_DROP_REACH <- 72.0      // the hull must be off the floor within this far from the launch spot
-::SOLO_FLING_DROP_CHECKS <- 3        // fall clearance checks per spot (each traces the whole fall)
-::SoloFlingDropStat <- { dirs = 0, blocked = 0 }   // the last walk-off check, for the log
+::SOLO_FLING_DROP_CHECKS <- 2        // fall clearance checks per spot (each traces the whole fall)
+::SOLO_FLING_MAX_DROPS <- 8          // launch search: walk-off checks on probe points per order (script time limit)
+::SoloFlingDropStat <- { dirs = 0, blocked = 0, traced = false }   // the last walk-off check, for the log
+// Can the body (32x32) stand at floor point f? A floor point inside a railing's player clip (longjump_intro: the
+// walkway's south edge) was taken as the launch spot and the bot scraped along the clip, 8u short of it.
+::SoloFlingRoom <- function(f) {
+	local knee = f + Vector(0, 0, SOLO_KNEE)
+	if (SoloEntSolidNear(knee, 32) && SoloInEntSolid(knee, SOLO_HALF)) return false
+	return SoloDropRoom(f, f)
+}
 // Is the whole hull (32x32) at c off the ledge floor at height z?
 ::SoloFlingHullOff <- function(c, z) {
 	foreach (o in [Vector(0, 0, 0), Vector(16, 16, 0), Vector(16, -16, 0), Vector(-16, 16, 0), Vector(-16, -16, 0)])
@@ -83,16 +94,24 @@
 // edge), and a walk at the portal stays on the floor along the edge. Off the edge, the air control adds the sideways
 // part. Returns the walk-off velocity (horizontal), or null.
 ::SoloFlingDropVelocity <- function(L, P) {
+	SoloFlingDropStat.dirs = 0; SoloFlingDropStat.blocked = 0; SoloFlingDropStat.traced = false
 	if (!SOLO_NATIVE_MOVE) return null
 	local h = L.z - P.z
 	if (h < SOLO_FLING_DROP_MIN_H) return null
+	if (!SoloFlingRoom(L)) return null
 	local t = sqrt(2.0 * (h - 6.0) / SOLO_GRAVITY)
-	local cands = []
+	local cands = [], toP = SoloFlat(P - L)
 	for (local i = 0; i < 16; i++) {
 		local a = i * 3.14159265 / 8.0, dir = Vector(cos(a), sin(a), 0)
+		// the sideways part does not depend on how far out the edge is: rule the direction out before any trace
+		local alongP = SoloDot(toP, dir)
+		if (alongP <= 0 || (toP - dir * alongP).Length() / t > SOLO_FLING_DROP_SIDE) continue
+		SoloFlingDropStat.traced = true
 		local off = -1.0
-		for (local k = 8.0; k <= SOLO_FLING_DROP_REACH; k += 4.0) {
-			if (SoloFlingHullOff(L + dir * k, L.z)) { off = k; break }
+		for (local k = 8.0; k <= SOLO_FLING_DROP_REACH; k += 8.0) {
+			local c = L + dir * k
+			if (SoloFindFloor(c.x, c.y, L.z + 4, L.z - 24) != null) continue   // (the centre first: one trace)
+			if (SoloFlingHullOff(c, L.z)) { off = k; break }
 		}
 		if (off < 0) continue
 		local s = L + dir * (off + 4.0)
@@ -105,10 +124,12 @@
 	}
 	cands.sort(function(x, y) { return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0) })
 	local checks = 0
-	SoloFlingDropStat.dirs = cands.len(); SoloFlingDropStat.blocked = 0
+	SoloFlingDropStat.dirs = cands.len()
 	foreach (c in cands) {
 		if (checks >= SOLO_FLING_DROP_CHECKS) break
 		if (!SoloClearBetween(L, c.s, 0)) continue
+		local kneeL = L + Vector(0, 0, SOLO_KNEE), kneeS = c.s + Vector(0, 0, SOLO_KNEE)
+		if (SoloEntSolidNear(kneeL, 96) && SoloSegmentInEntSolid(kneeL, kneeS, SOLO_HALF)) continue
 		checks++
 		// the fall as steered: straight down onto the portal (the air control brakes a faster walk-off and adds the side)
 		local fly = c.dir * c.along + c.side
@@ -143,6 +164,7 @@
 			f = SoloFindFloor(c.x, c.y, spot.z + 4, spot.z - 4)
 			if (f == null || SoloInHazard(f)) return null
 		}
+		if (!SoloFlingRoom(f)) continue
 		local v = SoloFlingVelocity(f, P)
 		if (v != null) return { pos = f, v = v }
 	}
@@ -227,7 +249,8 @@
 			if (f == null || SoloInHazard(f)) continue
 			ledges++
 			local spot = SoloFlingLedge(f, P)
-			if (spot == null) continue
+			// a spot in a railing's clip is no launch spot (and must not use up the parabola budget)
+			if (spot == null || !SoloFlingRoom(spot)) continue
 			local cost = (spot - from).Length() + fabs(spot.z - from.z) * 2.0
 			if (cost >= bestD) continue
 			evals++
@@ -237,6 +260,35 @@
 			bestD = cost; best = L
 		}
 		if (best != null) return best
+		if (sameLevel) {
+			local L = SoloFlingDropSearch(P, from)
+			if (L != null) return L
+		}
+	}
+	return null
+}
+
+// No jump from this level: walk off the ledge where it comes closest to the portal. The edge toward the portal may be
+// a railing's clip (longjump_intro: the walkway's south side), so the ledge-refined spots all stood in the clip;
+// probe floor points round the portal nearest it first, and the walk-off picks its own way out of the ledge.
+::SoloFlingDropSearch <- function(P, from) {
+	if (from.z - P.z < SOLO_FLING_DROP_MIN_H) return null
+	local drops = 0
+	foreach (r in [56.0, 72.0, 88.0, 104.0, 120.0, 144.0, 176.0, 208.0]) {
+		for (local i = 0; i < 24; i++) {
+			local a = i * 3.14159265 / 12.0, c = P + Vector(cos(a) * r, sin(a) * r, 0)
+			local f = SoloFindFloor(c.x, c.y, from.z + 24, from.z - 24)
+			if (f == null || SoloInHazard(f)) continue
+			local dv = SoloFlingDropVelocity(f, P)
+			if (dv != null) {
+				SoloLog("fling: walk-off spot " + SoloVecStr(f) + " (" + SoloFlingDropStat.dirs + " ways off the edge)")
+				return { pos = f, v = dv, drop = true }
+			}
+			if (SoloFlingDropStat.traced && ++drops >= SOLO_FLING_MAX_DROPS) {
+				SoloLog("fling: walk-off search capped (" + drops + " spots)")
+				return null
+			}
+		}
 	}
 	return null
 }
@@ -607,13 +659,17 @@
 		f.last = o
 		if (v.z < -40 && !SoloOnGround(bot)) f.descending = true
 		else {
-			if (t - f.t0 > 1.5 || !f.portal.IsValid()) {
+			if (t - f.t0 > 3.0 || !f.portal.IsValid()) {
 				SoloFling.s = null; SoloBotBrake()
 				SoloLog("fling: did not walk off the edge at " + SoloVecStr(o) + " v " + SoloVecStr(v))
 				SoloHud("봇: 포탈에 못 들어감", 1.2)
 				return
 			}
-			SoloBotDriveWish(f.drop, 0)
+			// the centre past the edge with the hull still on a rounded lip: the slow walk crept along it at 10 u/s
+			// (longjump_intro, 1.5 s on the lip) - push off at full speed, the air control brakes it in the fall
+			local w = f.drop
+			if (SoloFindFloor(o.x, o.y, f.takeoff.z + 4, f.takeoff.z - 24) == null) w = SoloNorm(w) * SOLO_FLING_MAX_HSPEED
+			SoloBotDriveWish(w, 0)
 			return
 		}
 	}
