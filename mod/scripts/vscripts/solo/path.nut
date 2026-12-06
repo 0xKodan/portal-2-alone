@@ -982,6 +982,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 }
 
 ::SoloPathDoorsOpenNext <- false
+::SoloPathNoWallJumpFirst <- false
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
 ::SoloPathStart <- function(from, goal, done, goalWaypoint = null) {
 	SoloPathCancel()
@@ -1000,6 +1001,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	SoloPath.search.holes <- SoloFloorPortalHoles()
 	SoloPath.search.fsegs <- SoloFunnelSegs()
 	SoloGelSearchInit(SoloPath.search)
+	::SoloPathSkipWallJump = false
 	start.f = SoloPathEstimate(SoloPath.search, from)
 	// starting inside an excursion funnel: the way out is along it (funnel.nut)
 	local inf = Solo.ready ? SoloFunnelInside(Solo.bot) : null
@@ -1017,6 +1019,14 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	if (SOLO_NATIVE_PATH && goalWaypoint == null && !specialGel) {
 		SoloPathNativeStart(s, from)
 	}
+	// wall jump first (gel.nut SoloWallJumpFirst): once the paint is known, try walk -> wall jump -> walk as two quick
+	// native searches before the slow script search over the whole map
+	local noWjFirst = ::SoloPathNoWallJumpFirst
+	::SoloPathNoWallJumpFirst = false
+	if (SOLO_NATIVE_PATH && goalWaypoint == null && !noWjFirst && ("gel" in s) && "wallJump" in s.gel && s.gel.wallJump != null &&
+		!("rebound" in s.gel && s.gel.rebound != null) && !("descent" in s.gel && s.gel.descent != null) &&
+		!("seed" in s.gel && s.gel.seed != null) && from.z < s.gel.wallJump.land.z - 100)
+		s.wjFirst <- true
 }
 
 ::SoloPathCancel <- function() {
@@ -1179,6 +1189,10 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		return
 	}
 	if (!SoloGelSearchReady(s, t)) return
+	if ("wjFirst" in s) {
+		delete s.wjFirst
+		if (SoloWallJumpFirst(s)) return
+	}
 	// The script time limit (SQQuerySuspend) can kill this tick mid-expansion (maps with many entity floors make
 	// every probe expensive). The node being expanded would then stay closed without its neighbours - a hole in
 	// the search. Put it back and do less work per tick from now on.
