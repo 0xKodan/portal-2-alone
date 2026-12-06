@@ -160,6 +160,39 @@ static bool RawTraceRay(const Vec& a, const Vec& b, unsigned int mask, PathSkipF
     return true;
 }
 
+static bool RawTraceHull(const Vec& a, const Vec& b, const Vec& mins, const Vec& maxs, unsigned int mask, PathSkipFilter* filter, TraceRes* out) {
+    if (!g_enginetrace) return false;
+    SoloRay ray = {};
+    ray.delta[0] = b.x - a.x; ray.delta[1] = b.y - a.y; ray.delta[2] = b.z - a.z;
+    ray.extents[0] = (maxs.x - mins.x) * 0.5f;
+    ray.extents[1] = (maxs.y - mins.y) * 0.5f;
+    ray.extents[2] = (maxs.z - mins.z) * 0.5f;
+    float offx = (mins.x + maxs.x) * 0.5f;
+    float offy = (mins.y + maxs.y) * 0.5f;
+    float offz = (mins.z + maxs.z) * 0.5f;
+    ray.start[0] = a.x + offx; ray.start[1] = a.y + offy; ray.start[2] = a.z + offz;
+    ray.startOffset[0] = -offx; ray.startOffset[1] = -offy; ray.startOffset[2] = -offz;
+    ray.isRay = false;
+    ray.isSwept = (ray.delta[0] != 0.0f || ray.delta[1] != 0.0f || ray.delta[2] != 0.0f);
+    alignas(16) char tr[256] = {};
+    __try {
+        typedef void(__thiscall* TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
+        auto traceRay = reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5]);
+        traceRay(g_enginetrace, ray, mask, filter, tr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    const float* endp = reinterpret_cast<const float*>(tr + 12);
+    const float* norm = reinterpret_cast<const float*>(tr + 24);
+    out->frac = *reinterpret_cast<const float*>(tr + 44);
+    out->startsolid = (tr[55] != 0);
+    out->hit = (out->frac < 1.0f) || out->startsolid;
+    out->endpos = { endp[0], endp[1], endp[2] };
+    out->normal = { norm[0], norm[1], norm[2] };
+    out->onBridge = false;
+    return true;
+}
+
 static const void* GetPaintWorldSafe() {
     if (!g_engine || !g_modelInfo || !g_memAlloc || !g_enginetrace) return nullptr;
     __try {
@@ -431,6 +464,12 @@ struct SearchState {
         return r;
     }
 
+    inline TraceRes TraceHull(const Vec& a, const Vec& b, const Vec& mins, const Vec& maxs) {
+        TraceRes r;
+        RawTraceHull(a, b, mins, maxs, MASK_PATH, &filter, &r);
+        return r;
+    }
+
     static bool InPoly2D(const std::vector<Vec>& pts, float x, float y) {
         bool pos = false, neg = false;
         size_t m = pts.size();
@@ -683,7 +722,35 @@ struct SearchState {
                 if (Trace(c, c + d).hit) return false;
             }
         }
-        return true;
+        // Check that the player's 32x32 hull can actually clear the upper ledge (e.g. a narrow gap
+        // between a light bridge and a wall) and descend below it. If f is still within 16u of the
+        // lip, slide horizontally past f along p->f (stopping at any wall) and test dropping there.
+        static constexpr Vec mins = { -16.5f, -16.5f, 0.0f };
+        static constexpr Vec maxs = {  16.5f,  16.5f, 60.0f };
+        const float startZ = p.z + 6.0f;
+        const float dropZ = p.z - STEP_UP - 4.0f;
+        const float clearZ = p.z - STEP_UP + 1.0f;
+
+        TraceRes tr = TraceHull({ f.x, f.y, startZ }, { f.x, f.y, dropZ }, mins, maxs);
+        if (!tr.startsolid && (!tr.hit || tr.endpos.z < clearZ)) return true;
+
+        Vec dir = FlatNorm(f - p);
+        if (LenSq(dir) < 0.25f) return false;
+        const float maxSlide = 26.0f;
+        TraceRes slide = TraceHull({ f.x, f.y, startZ }, { f.x + dir.x * maxSlide, f.y + dir.y * maxSlide, startZ }, mins, maxs);
+        if (slide.startsolid) return false;
+        const float reach = maxSlide * slide.frac;
+        if (reach < 1.0f) return false;
+
+        static constexpr float steps[3] = { 10.0f, 18.0f, 26.0f };
+        for (float d : steps) {
+            float dist = d < reach ? d : reach;
+            Vec q = { f.x + dir.x * dist, f.y + dir.y * dist, startZ };
+            TraceRes drop = TraceHull(q, { q.x, q.y, dropZ }, mins, maxs);
+            if (!drop.startsolid && (!drop.hit || drop.endpos.z < clearZ)) return true;
+            if (dist >= reach) break;
+        }
+        return false;
     }
 
     float WallCost(int64_t key, const Vec& pos) {
