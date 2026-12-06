@@ -39,7 +39,7 @@
 		SoloLog("TB: human pulls lever 1 at " + (t - TB.t0))
 		TB.stage = 4; TB.until = t + 2.5; break
 	case 4:
-		SoloTest(SoloStack.run == null && !SoloStack.on, "stack_done", "run " + SoloStack.run)
+		SoloTest(SoloStack.run == null && SoloStack.on && SoloStack.items.len() == 2, "stack_done_kept", "run " + SoloStack.run)
 		SoloTest(TB.allTrue, "teambts_levers_together", "both down: " + TB.allTrue + " bot " + SoloVecStr(Solo.bot.GetOrigin()))
 		SoloServerCmd("screenshot")
 		SoloServerCmdDelayed("quit", 0.5); TB.stage = 100; break

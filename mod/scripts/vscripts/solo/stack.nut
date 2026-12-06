@@ -7,8 +7,10 @@
 // (the plugin: SoloRadialWaitSecs, kept as the item's secs; shown as n..1): portal > countdown > button opens
 // the portal and presses 3 s later. Followed by a button / lever ping the bot walks up during the wait and works it at
 // zero; followed by a portal ping it fires at zero (so the human can act on zero at the same moment).
-// The stop key (B) empties the stack and leaves stack mode, also while it runs. Outside stack mode a countdown ping
-// does nothing (radial.nut): it is only a wait on the stack.
+// When the run is over the stack stays: back in stack mode with the same actions (the stack key runs them again, pings
+// add to them). The stop key (B) while it runs stops the run only (the bot stops, the stack stays, back in stack mode);
+// not running, B empties the stack and leaves stack mode. Outside stack mode a countdown ping does nothing
+// (radial.nut): it is only a wait on the stack.
 
 ::SoloStack <- { on = false, items = [], run = null }   // run: { i, items, waitUntil, deadline, started, cdUntil }
 ::SOLO_STACK_ITEM_SECS <- 40.0   // one action may take that long before the stack goes on without it
@@ -36,10 +38,10 @@
 ::SoloStackIntercept <- function(sig) {
 	if (SoloStack.run != null) {   // running: pings wait for the run to finish
 		if (SoloStack.run.landing != null && sig.cmd == "move_here") {
-			SoloStackClear("취소")
+			SoloStackHalt("정지")
 			return false
 		}
-		SoloHud("행동 실행 중 - 끝난 뒤에 핑하세요 (B: 취소)", 1.5)
+		SoloHud("행동 실행 중 - 끝난 뒤에 핑하세요 (B: 정지)", 1.5)
 		return true
 	}
 	if (!SoloStack.on) return false
@@ -98,7 +100,7 @@
 // the stack key: on -> run (nothing stacked: off)
 ::SoloCmd_Stack <- function() {
 	if (!Solo.ready) return
-	if (SoloStack.run != null) { SoloHud("행동 실행 중 (B: 취소)", 1.2); return }
+	if (SoloStack.run != null) { SoloHud("행동 실행 중 (B: 정지)", 1.2); return }
 	if (!SoloStack.on) {
 		SoloStack.on = true; SoloStack.items = []
 		SoloLog("stack: on")
@@ -115,8 +117,31 @@
 	if (had) { SoloLog("stack: cleared (" + why + ")"); SoloHud("행동 쌓기: " + why, 1.2); SoloStackShow(true) }
 }
 
+// The run is over (done, or stopped): back in stack mode with the same actions, ready to run again
+::SoloStackHalt <- function(why) {
+	local r = SoloStack.run
+	if (r == null) return
+	SoloStack.run = null
+	SoloStack.on = true; SoloStack.items = r.items
+	SoloStackRehand(r.items)   // the bot's hands now: the icons as they will be on the next run
+	SoloLog("stack: run over (" + why + ") - " + r.items.len() + " action(s) kept")
+	if (why != "") SoloHud("행동 쌓기: " + why, 1.2)
+	SoloStackShow(true)
+}
+// each action's "hands" (its icon) again from what the bot holds now
+::SoloStackRehand <- function(items) {
+	local before = []
+	foreach (it in items) { it.hands <- SoloStackHandsAfter(before); before.append(it) }
+}
+// B: running -> stop the run (the stack stays); not running -> empty the stack
+::SoloStackStop <- function() {
+	if (SoloStack.run != null) SoloStackHalt("정지")
+	else SoloStackClear("취소")
+}
+
 ::SoloStackStart <- function() {
 	local items = SoloStack.items
+	foreach (it in items) if ("pinged" in it) delete it.pinged   // a kept stack run again: each action pinged again
 	local m = SoloBot.move, landing = m != null && ("portalRun" in m) ? m : null
 	SoloStack.on = false
 	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, deadline = 0.0, started = false, cdUntil = 0.0, landing = landing,
@@ -218,7 +243,7 @@
 		if (r.landing.portalRun.phase == "landed") {
 			r.landing = null
 			SoloStackDo(true)
-		} else if (SoloBot.move != r.landing) SoloStackClear("취소")
+		} else if (SoloBot.move != r.landing) SoloStackHalt("정지")
 		return
 	}
 	SoloStackCountdownPings(t)
@@ -229,7 +254,7 @@
 	if (!SoloStackBotIdle() && t < r.deadline) return
 	if (t >= r.deadline) SoloLog("stack: action " + (r.i + 1) + " took too long - going on")
 	r.i++
-	if (r.i >= r.items.len()) { SoloStack.run = null; SoloLog("stack: done"); SoloStackShow(true); return }
+	if (r.i >= r.items.len()) { SoloLog("stack: done"); SoloStackHalt(""); return }
 	SoloStackDo()
 }
 Solo.tickFns.append(SoloStackTick)

@@ -35,7 +35,7 @@
 	case 10: SoloServerCmd("jpeg stack_hud_countdown 90"); SHW(t, 2.6); break
 	case 11: SoloServerCmd("jpeg stack_hud_running 90"); SHW(t, 8.0); break
 	case 12:
-		SoloTest(SoloStack.run == null && !SoloStack.on, "stack_hud_done", "")
+		SoloTest(SoloStack.run == null && SoloStack.on && SoloStack.items.len() == 4, "stack_hud_done_kept", "" + SoloStack.items.len())
 		SoloServerCmd("jpeg stack_hud_after 90"); SoloServerCmdDelayed("quit", 0.6); SH.stage = 100; break
 	}
 }

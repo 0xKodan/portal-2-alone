@@ -264,7 +264,7 @@ def main():
             out.append(image("Sk%d_%d" % (i, t), x, y, ICON, ICON, img=icon, z=2))
             out.append(image("Sk%d_%dR" % (i, t), x, y, ICON, ICON, img=icon, z=2, tint=TINT_RUN))
             out.append(image("Sk%d_%dD" % (i, t), x, y, ICON, ICON, img=icon, z=2, tint=TINT_DONE))
-    # hint row: [N] 실행   [B] 취소   (running: [B] 취소 only)
+    # hint row: [N] 실행   [B] 취소   (running: [B] 정지 only)
     hx = tx
     out.append(image("SkHintCd", hx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
     out.append(label("SkHintCdN", hx, ROW_HINT, 15, 13, "N", align="center", color="20 20 22 255", z=3))
@@ -273,10 +273,10 @@ def main():
     out.append(image("SkHintKey", kx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
     out.append(label("SkHintKeyB", kx, ROW_HINT, 15, 13, "B", align="center", color="20 20 22 255", z=3))
     out.append(label("SkHintCancel", kx + 18, ROW_HINT, 40, 13, "취소", color="210 214 220 255", z=2))
-    # while running only the cancel key, at the start of the row
+    # while running only the stop key, at the start of the row (stops the run, the stack stays)
     out.append(image("SkRunKey", hx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
     out.append(label("SkRunKeyB", hx, ROW_HINT, 15, 13, "B", align="center", color="20 20 22 255", z=3))
-    out.append(label("SkRunCancel", hx + 18, ROW_HINT, 40, 13, "취소", color="210 214 220 255", z=2))
+    out.append(label("SkRunCancel", hx + 18, ROW_HINT, 40, 13, "정지", color="210 214 220 255", z=2))
     text = ('"Resource/UI/hud_challenge_stats_panel.res"\n{\n'
             '\t// solo co-op (tools/stackhud.py): the swap counter (lower right) and the action stack box (lower left)\n'
             + "\n\n".join(out) + "\n}\n")

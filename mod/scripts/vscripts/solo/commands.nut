@@ -36,7 +36,7 @@
 	if (!SoloRequireReady()) return
 	SoloBotStop()
 	SoloUse.reach = null
-	SoloStackClear("취소")
+	SoloStackStop()   // running: the run stops, the stack stays; not running: the stack is emptied
 	SoloHud("봇: 정지", 0.8)
 }
 

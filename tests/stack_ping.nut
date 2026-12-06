@@ -33,7 +33,7 @@
 	case 8: SoloServerCmd("jpeg stack_ping_running2 85"); SPW(t, 1.2); break
 	case 9: SoloServerCmd("jpeg stack_ping_running3 85"); SPW(t, 5.0); break
 	case 10:
-		SoloTest(SoloStack.run == null && !SoloStack.on, "stack_ping_done", "")
+		SoloTest(SoloStack.run == null && SoloStack.on && SoloStack.items.len() == 1, "stack_ping_done_kept", "" + SoloStack.items.len())
 		SoloServerCmdDelayed("quit", 0.6); SP.stage = 100; break
 	}
 }
