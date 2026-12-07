@@ -297,11 +297,13 @@ Solo.tickFns.append(SoloProgressTick)
 	}
 	local sel = 1
 	try { sel = GetCoopBranchLevelIndex(c) } catch (e) {}
-	SoloSelIcon(c, panel, sel >= 1 && sel <= done)
-	SoloSelBadge(c, panel, sel >= 1 && sel <= n ? (SoloHasBadge(c - 1, sel - 1) ? "solo_selbadge_yes" : "solo_selbadge_no") : "off")
+	local fin = sel >= 1 && sel <= done
+	SoloSelIcon(c, panel, fin)
+	// the badge or its dashed outline only beside the finished mark: an unfinished level shows neither
+	SoloSelBadge(c, panel, fin ? (SoloHasBadge(c - 1, sel - 1) ? "solo_selbadge_yes" : "solo_selbadge_no") : "off")
 }
 
-// The selected level's no-swap badge (finished without a swap) or, without it, a dashed outline: one little
+// The selected finished level's no-swap badge (finished without a swap) or, without it, a dashed outline: one little
 // vgui_screen right of the state icon (tools/hubboards.py BADGE_RECT 146,229 96x106 on the 854x534 screen), a little
 // in front of the icon's screen: it overlaps that one's empty right edge
 ::SoloSelState.badge <- {}
