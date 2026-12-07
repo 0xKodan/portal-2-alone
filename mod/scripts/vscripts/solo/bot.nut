@@ -2136,14 +2136,59 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			break
 		}
 	}
-	list.sort(function(a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0) })
 	return list
 }
 
-::SoloBotDie <- function() {
+// Brinks around the pinged goo / pit: walks straight out from the ping over the hazard until a floor out of it comes
+// up. The bot's own walks above only find a hazard in a straight line from where it stands - from another room (the
+// way round through a door) none did (mp_coop_catapult_catch: the bot in the start room, the goo by the human). The
+// way to such a brink is the path search's.
+::SOLO_DIE_PING_RANGE <- 640.0    // a walk out from the ping, this far
+::SOLO_DIE_PING_STEP <- 16.0
+::SOLO_DIE_PING_UP <- 600.0       // floors this far above the hazard's top at most (a catwalk over a pit)
+::SoloDieBrinksNear <- function(pos) {
+	local list = [], box = null
+	foreach (h in SoloPath.hazards)
+		if (pos.x >= h.mins.x - 8 && pos.x <= h.maxs.x + 8 && pos.y >= h.mins.y - 8 && pos.y <= h.maxs.y + 8 &&
+			pos.z >= h.mins.z - 64 && pos.z <= h.maxs.z + 64) { box = h; break }
+	if (box == null) return list
+	local top = box.maxs.z
+	local px = pos.x < box.mins.x ? box.mins.x : (pos.x > box.maxs.x ? box.maxs.x : pos.x)
+	local py = pos.y < box.mins.y ? box.mins.y : (pos.y > box.maxs.y ? box.maxs.y : pos.y)
+	// the open column over the ping: floors are looked for below its ceiling
+	local up = SoloTrace(Vector(px, py, top + 2), Vector(px, py, top + SOLO_DIE_PING_UP), SoloIgnore())
+	local ceil = up.pos.z - 4
+	local bot = Solo.bot.GetOrigin()
+	local n = (SOLO_DIE_PING_RANGE / SOLO_DIE_PING_STEP).tointeger()
+	for (local i = 0; i < SOLO_DIE_DIRS; i++) {
+		local ang = i * 2.0 * PI / SOLO_DIE_DIRS, dir = Vector(cos(ang), sin(ang), 0)
+		for (local k = 1; k <= n; k++) {
+			local x = px + dir.x * k * SOLO_DIE_PING_STEP, y = py + dir.y * k * SOLO_DIE_PING_STEP
+			local f = SoloFindFloor(x, y, ceil, top + 2)
+			if (f == null || SoloInHazard(f)) continue
+			// a floor out of the hazard: open across to the ping at its height (not behind a wall)
+			if (SoloTrace(f + Vector(0, 0, 30), Vector(px, py, f.z + 30), SoloIgnore()).hit) break
+			local to = f - dir * (SOLO_DIE_PING_STEP + SOLO_DIE_IN)
+			if (SoloDieHazardBelow(to.x, to.y, f.z + 8) == null) break
+			// stand a little back from the very edge
+			local spot = f + dir * 8
+			local g = SoloFindFloor(spot.x, spot.y, f.z + 24, f.z - 24)
+			if (g != null && !SoloInHazard(g)) spot = g
+			else spot = f
+			list.append({ spot = spot, to = Vector(to.x, to.y, top), d = SoloFlat(spot - bot).Length() })
+			break
+		}
+	}
+	return list
+}
+
+::SoloBotDie <- function(ping) {
 	SoloBotStop()
 	local brinks = SoloDieBrinks()
-	SoloLog("bot_die: " + brinks.len() + " brinks of goo / pits in reach")
+	local nb = brinks.len()
+	if (ping != null) brinks.extend(SoloDieBrinksNear(ping))
+	brinks.sort(function(a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0) })
+	SoloLog("bot_die: " + nb + " brinks from the bot, " + (brinks.len() - nb) + " by the ping")
 	if (brinks.len() == 0) { SoloHud(SoloBriefMsg("die_no_spot", "봇: 근처에 뛰어들 곳이 없음"), 1.5); return }
 	// near brinks are often next to each other: try spots a little apart
 	local tries = []
