@@ -12,6 +12,7 @@
 // The second player's name is sent when it joins, so a name2 set at script load (before the join, on every map
 // change) is lost and the chat shows "split"/"empty". It is set once both players are there instead - first to
 // something else, because name2 already holds the name and setting the same value sends nothing.
+// The chat's "changed name" lines this prints are hidden by the plugin (NameMsgPatch).
 ::SoloChatSetName <- function() {
 	SoloServerCmd("name2 \"" + SOLO_CHAT_NAME + "x\"")
 	SoloServerCmdDelayed("name2 \"" + SOLO_CHAT_NAME + "\"", 0.2)

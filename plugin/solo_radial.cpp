@@ -1772,6 +1772,8 @@ static constexpr size_t kCountdown3Icon = 0x81BD50;   // "icon_countdown_3"
 //   bot_die        goo or a deadly pit's (radialmenu.txt "World.SoloHazard")        -> cmd_bot_die
 static constexpr size_t kLookIconPush = 0x3C3CC8;   // push "icon_look"
 static constexpr size_t kLookIconName = 0x81BDA4;   // "icon_look"
+static constexpr size_t kPingMarkFlag = 0x3C4122;   // mov bl, 1: the ping gets its floor mark (0x3C4140 test bl)
+static const unsigned char kPingMarkOn[] = { 0xB3, 0x01 };
 static const struct { const char* command; const char* icon; } kOwnPingIcons[] = {
     { "lever_pull", "icon_lever_pull" },
     { "catapult_ride", "icon_catapult_ride" },
@@ -1798,6 +1800,16 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
     if (command && strcmp(command, "button_press") == 0) icon = "icon_floor_put";
     if (command && strcmp(command, "move_here") == 0 && g_pingOwn && g_menuOnFloorButton) icon = "icon_floor_stand";
     if (command && strcmp(command, "look") == 0 && g_botHands == 2) icon = "icon_laser_cube";
+    // bot_die: the icon alone, no floor mark under it (the "command_target_ping" particle, 0x3C0590, drawn only while
+    // the icon branch's `mov bl, 1` at 0x3C4122 holds; made `mov bl, 0` for this call)
+    bool noMark = false;
+    if (command && strcmp(command, "bot_die") == 0) {
+        static const unsigned char markOff[] = { 0xB3, 0x00 };
+        char* site = g_funnelClient + kPingMarkFlag;
+        if (HudBytes(site, kPingMarkOn, sizeof(kPingMarkOn)) && HudWrite(site, markOff, sizeof(markOff))) noMark = true;
+        else Log("radial: ping floor mark flag not found - bot_die keeps its mark");
+    }
+    // (no restoring object: __try below rules out unwinding - each way out puts the byte back)
     if (icon) {
         char* imm = g_funnelClient + kLookIconPush + 1;
         const unsigned look = reinterpret_cast<unsigned>(g_funnelClient + kLookIconName);
@@ -1807,11 +1819,13 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
         if (HudBytes(imm - 1, want, sizeof(want)) && HudWrite(imm, reinterpret_cast<const unsigned char*>(&name), sizeof(name))) {
             __try { ping(target, pos, normal, pinger, "look", t); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: own ping icon fault"); }
             HudWrite(imm, reinterpret_cast<const unsigned char*>(&look), sizeof(look));
+            if (noMark) HudWrite(g_funnelClient + kPingMarkFlag, kPingMarkOn, sizeof(kPingMarkOn));
             return;
         }
         command = "look";
     }
     ping(target, pos, normal, pinger, command, t);
+    if (noMark) HudWrite(g_funnelClient + kPingMarkFlag, kPingMarkOn, sizeof(kPingMarkOn));
 }
 
 // The human's own ping (the ping menu's signify, client 0x3C48CD -> 0x3C3840)
@@ -2403,6 +2417,24 @@ static void UnpatchCatapultMenu() {
     HudWrite(g_catapultMenuSite, kCatapultMenuOriginal, sizeof(kCatapultMenuOriginal));
     g_catapultMenuSite = nullptr;
     g_catapultTargets.clear();
+}
+
+// The chat's "<old> changed name to <new>" line (CBaseHudChat, "#game_player_changed_name", RVA 0xE8CFD): the mod
+// renames the second player every map (chat.nut: split -> the bot's chat name), so the line is never printed - the
+// ChatPrintf call (cdecl, the caller pops its arguments) becomes two NOPs. (cl_chatfilters' name-change bit did not
+// hide it.)
+static bool g_nameMsgTried = false;
+static void NameMsgPatch() {
+    if (g_nameMsgTried) return;
+    g_nameMsgTried = true;
+    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+    if (!client) return;
+    char* at = client + 0xE8CFA;
+    const unsigned char want[] = { 0x6A, 0x02, 0x57, 0xFF, 0xD0, 0x83, 0xC4, 0x10 };   // push 2; push edi; call eax; add esp, 10h
+    const unsigned char nops[] = { 0x90, 0x90 };
+    if (!HudBytes(at, want, sizeof(want))) { Log("name change line: client.dll bytes differ, not hidden"); return; }
+    if (HudWrite(at + 3, nops, sizeof(nops))) Log("name change line: hidden");
+    else Log("name change line: patch write failed");
 }
 
 static void QuickInfoPatch();
@@ -3137,7 +3169,7 @@ public:
     virtual void LevelInit(const char* map) {                                      // 5
         g_hudShow = 0; g_stackOn = false; g_counterOn = true;
         g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
-        if (g_coopView) { PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); }
+        if (g_coopView) { PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); }
         else HudUnpatch();
         // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
         // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
