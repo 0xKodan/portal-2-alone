@@ -286,8 +286,10 @@ Solo.tickFns.append(SoloExitLiftTick)
 Solo.tickFns.append(SoloExitLeaveTick)
 
 ::SoloMapPingFloor <- null
+::SoloMovePingRawNormal <- null   // the surface normal at the raw ping point, for SoloBotCommandMove's door check
 ::SoloBotCommandMovePing <- function(ping, raw) {
 	SoloFireClearResume()   // (a move order: no shot's walk/resume to keep)
+	::SoloMovePingRawNormal = "rawNormal" in ping ? ping.rawNormal : ping.normal
 	local dest = SoloPingFloorPoint(ping)
 	local floor = SoloMapPingFloor != null ? SoloMapPingFloor(ping, dest) : null
 	if (floor != null) {
@@ -312,11 +314,13 @@ Solo.tickFns.append(SoloExitLeaveTick)
 	SoloUseCancel()
 	local lift = null
 	SoloLog("move ping raw " + (raw ? SoloVecStr(raw) : "-") + " floor " + SoloVecStr(dest))
+	local rawN = SoloMovePingRawNormal
+	::SoloMovePingRawNormal = null   // (one ping's: never left for a later order)
 	try { lift = SoloExitLiftFor(dest, raw) } catch (e) { SoloLog("exit lift lookup failed: " + e) }
 	if (lift != null) { SoloBotGoToLift(lift); return }
 	if (raw != null) {   // a ping on a closed door = the floor behind it (wait there until it opens)
 		local b = null
-		try { b = SoloBehindDoor({ pos = raw }) } catch (e) { SoloLog("door check failed: " + e) }
+		try { b = SoloBehindDoor({ pos = raw, normal = rawN }) } catch (e) { SoloLog("door check failed: " + e) }
 		if (b != null) { SoloBotThroughDoor(b); return }
 	}
 	SoloBotGoTo(dest)
