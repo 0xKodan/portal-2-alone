@@ -9,7 +9,8 @@
 // zero; followed by a portal ping it fires at zero (so the human can act on zero at the same moment).
 // When the run is over the stack stays: back in stack mode with the same actions (the stack key runs them again, pings
 // add to them). The stop key (B) while it runs stops the run only (the bot stops, the stack stays, back in stack mode);
-// not running, B empties the stack and leaves stack mode. Outside stack mode a countdown ping does nothing
+// not running, B empties the stack and leaves stack mode. The bot dying stops the run the same way (unless the action
+// was the stacked "die"). Outside stack mode a countdown ping does nothing
 // (radial.nut): it is only a wait on the stack.
 
 ::SoloStack <- { on = false, items = [], run = null }   // run: { i, items, waitUntil, deadline, started, cdUntil }
@@ -247,6 +248,13 @@
 	local r = SoloStack.run
 	SoloStackShow(false)
 	if (r == null) return
+	// the bot died (and respawns at the checkpoint): what is left of the run was planned from where it was - stop the
+	// run (the stack stays). Not when the action is the stacked "die" itself: then the run goes on after the respawn.
+	local bot = Solo.bot
+	if (bot != null && bot.IsValid() && bot.GetHealth() <= 0 && (r.i >= r.items.len() || r.items[r.i].cmd != "bot_die")) {
+		SoloStackHalt("봇 사망 - 중단")
+		return
+	}
 	if (r.landing != null) {
 		if (r.landing.portalRun.phase == "landed") {
 			r.landing = null
