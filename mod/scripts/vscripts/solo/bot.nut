@@ -52,18 +52,19 @@
 	SoloBotCmd(format("setang %.2f %.2f 0", a[0], a[1]))
 }
 
-// How squarely a shot from `eye` meets the target surface: the sine of the angle between the line and the surface
-// (1 head-on, 0 along it, below 0 from behind it). mp_coop_laser_2: the spot finder picked a spot 2u behind the plane of
-// a wall's face, almost in line with it - the line to the point 1.5u off the face was clear, but the shot slid past
-// the face onto the wall behind it (and from the same spot onto the wall's end) - flatter than this is not a spot to shoot from.
-// That spot was in the plane itself (~0.02 at 200u). 0.2 (11.5 degrees) also refused shots a player makes without a
-// thought: mp_coop_infinifling_train, the ceiling 700u off seen at 0.07 with the engine's shot trace landing right on it
-// - the bot aims with setang to 0.01 degree, so such a shot lands within a few units of the point.
-::SOLO_FIRE_MIN_GRAZE <- 0.04
-::SoloFireGraze <- function(eye, pos, normal) {
-	local d = pos - eye, l = d.Length()
-	if (l < 1.0) return 1.0
-	return -(d.x * normal.x + d.y * normal.y + d.z * normal.z) / l
+// Does a shot from the eye land on the target surface itself? The line is traced on past the target point
+// (SOLO_SHOT_PAST) and must stop right there: near the point, in the target's plane, on a face turned the same way.
+// A line only traced up to a point 1.5u off the face (mp_coop_laser_2: a spot 2u behind the plane of a wall's face) was
+// "clear" while the real shot slid past the face onto the wall behind it; an angle limit put in for that also refused
+// plain shots (mp_coop_infinifling_train: a ceiling 700u off, seen at 4 degrees, that the shot meets dead on).
+::SOLO_SHOT_PAST <- 32.0
+::SoloShotPast <- function(eye, target) { return target + SoloNorm(target - eye) * SOLO_SHOT_PAST }
+// hitN null: not known (the script's own trace) - the point and the plane alone decide
+::SoloShotLands <- function(hit, hitN, target, normal) {
+	local d = hit - target
+	if (d.Length() > 24) return false
+	if (fabs(d.x * normal.x + d.y * normal.y + d.z * normal.z) > 4) return false
+	return hitN == null || hitN.x * normal.x + hitN.y * normal.y + hitN.z * normal.z >= 0.9
 }
 // where a shot along `dir` from `eye` meets the target's surface plane: its distance from the target (999 = never meets it)
 ::SoloFireAimOff <- function(eye, dir, pos, normal) {
@@ -107,11 +108,11 @@
 		if (ta == null && "throughAim" in ping) ta = ping.throughAim
 		if (ta != null) tpos = ta
 	}
-	local aimAt = tpos + ping.normal * 1.5
+	local aimAt = tpos + ping.normal * 1.5, past = SoloShotPast(eye, tpos)
 	if (::SoloShotEngine != false && !("engineChecked" in ping)) {
-		local req = { idx = idx, ping = ping, aimAt = aimAt, eye = eye, t = Time() }
+		local req = { idx = idx, ping = ping, aimAt = aimAt, target = tpos, eye = eye, t = Time() }
 		::SoloShotReq = req
-		SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", bot.entindex(), eye.x, eye.y, eye.z, aimAt.x, aimAt.y, aimAt.z))
+		SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", bot.entindex(), eye.x, eye.y, eye.z, past.x, past.y, past.z))
 		SoloLater(0.6, function() : (idx, ping, req) {
 			if (::SoloShotReq != req) return
 			::SoloShotReq = null
@@ -124,20 +125,12 @@
 	local hidden
 	if ("engineClear" in ping) hidden = !ping.engineClear
 	else {
-		local tr = SoloShotTrace(eye, aimAt, bot)
-		// (blocked right at the target - within 32u of it - is not hidden: a surface just over the spot)
-		hidden = tr.frac < 0.99 && (tr.pos - aimAt).Length() > 32
-		if (hidden) SoloLog("fire: target " + SoloVecStr(aimAt) + " hidden from the bot (blocked at " + SoloVecStr(tr.pos) + ")")
+		local tr = SoloShotTrace(eye, past, bot)
+		hidden = !tr.hit || !SoloShotLands(tr.pos, null, tpos, ping.normal)
+		if (hidden) SoloLog("fire: a shot at " + SoloVecStr(tpos) + " would not land there (" + (tr.hit ? "stops at " + SoloVecStr(tr.pos) : "meets nothing") + ")")
 		else {
 			local fz = SoloFizzOnShot(eye, aimAt, null)
 			if (fz != null) { hidden = true; SoloLog("fire: the shot would fizzle in fizzler " + fz.GetModelName() + " on the way") }
-		}
-	}
-	if (!hidden) {
-		local g = SoloFireGraze(eye, tpos, ping.normal)
-		if (g < SOLO_FIRE_MIN_GRAZE) {
-			hidden = true
-			SoloLog(format("fire: the line meets the target surface too flat from here (%.2f) - a shot would slide past it", g))
 		}
 	}
 	if (hidden) {
@@ -166,17 +159,17 @@
 ::SoloHoleReq <- null
 ::SoloFireSpotReq <- null
 ::SoloFireSpotId <- 0
-::SoloShotEngineClear <- function(frac, hit, aimAt, contents, flags) {
-	// A nearby backing panel or pane of glass can still block the shot before it reaches the ping.
+// the engine trace (from the eye to past the target) stopped on the target surface, and it takes portals
+::SoloShotEngineClear <- function(frac, hit, hitN, target, normal, contents, flags) {
 	if ((flags & 0x20) != 0 || (contents & 0x2) != 0) return false   // SURF_NOPORTAL, CONTENTS_WINDOW
-	return frac >= 0.999 || (hit - aimAt).Length() <= 24
+	return frac < 0.999 && SoloShotLands(hit, hitN, target, normal)
 }
 ::SoloShotTraceDone <- function(ok, frac, x, y, z, nx, ny, nz, contents, flags, surface) {
 	local r = ::SoloShotReq
 	if (r == null) return
 	::SoloShotReq = null
 	if ("kind" in r && r.kind == "spot") {   // a candidate spot to shoot from (SoloFireSpotEngine)
-		r.cb(ok && SoloShotEngineClear(frac, Vector(x, y, z), r.aimAt, contents, flags) && SoloFizzOnShot(r.eye, r.aimAt, null) == null)
+		r.cb(ok && SoloShotEngineClear(frac, Vector(x, y, z), Vector(nx, ny, nz), r.target, r.normal, contents, flags) && SoloFizzOnShot(r.eye, r.aimAt, null) == null)
 		return
 	}
 	if ("kind" in r && r.kind == "laser") {   // a laser beam's part out of a portal (use.nut SoloLaserExtend)
@@ -196,7 +189,7 @@
 	}
 	if (::SoloShotEngine != true) SoloLog("shot line: using the engine's portal-shot trace")
 	::SoloShotEngine = true
-	local hit = Vector(x, y, z), clear = SoloShotEngineClear(frac, hit, r.aimAt, contents, flags)
+	local hit = Vector(x, y, z), clear = SoloShotEngineClear(frac, hit, Vector(nx, ny, nz), r.target, r.ping.normal, contents, flags)
 	// a fizzler on the way (a trigger: the trace goes through it) - the shot would fizzle there; no opening helps
 	local fz = clear ? SoloFizzOnShot(r.eye, r.aimAt, null) : null
 	if (fz != null) {
@@ -207,11 +200,14 @@
 		return
 	}
 	// no-portal surface: SURF_NOPORTAL (0x20); glass: CONTENTS_WINDOW (0x2)
-	SoloLog(format("shot line: %s - hit %s (%.0fu short) surface %s flags 0x%X contents 0x%X%s%s", clear ? "clear" : "BLOCKED",
-		SoloVecStr(hit), (hit - r.aimAt).Length(), surface, flags, contents, (flags & 0x20) ? " no-portal" : "", (contents & 0x2) ? " glass" : ""))
+	// (stopped short of the target: something on the way; else it went past or onto another face there)
+	local short = frac >= 0.999 ? false : (hit - r.eye).Length() < (r.target - r.eye).Length() - 24
+	SoloLog(format("shot line: %s - hit %s (%.0fu off the target%s) normal %s surface %s flags 0x%X contents 0x%X%s%s", clear ? "lands" : "MISSES",
+		SoloVecStr(hit), (hit - r.target).Length(), short ? ", short of it" : "", SoloVecStr(Vector(nx, ny, nz)), surface, flags, contents,
+		(flags & 0x20) ? " no-portal" : "", (contents & 0x2) ? " glass" : ""))
 	// blocked on the way: if the human's own line passes an opening in what blocked us, ask the plugin to find
 	// that opening with MASK_SHOT_PORTAL (VScript TraceLine hits MONSTERCLIP across glass walls, hiding the hole)
-	if (!clear && !("through" in r.ping)) {
+	if (!clear && short && !("through" in r.ping)) {
 		if (SoloThroughStart(r.idx, r.ping, hit, Vector(nx, ny, nz))) return
 	}
 	r.ping.engineChecked <- true
@@ -298,11 +294,8 @@
 }
 ::SoloFireWalkPing <- null   // the ping whose walk to a spot to shoot from is under way
 ::SoloFireWalkGuard <- null  // { ping, dest }: that walk must not cross a fizzler (SoloFireGoVia)
-// floor spots around the target (rings out to 700u, own level +-200), nearest to the bot first - not checked for sight.
-// With `normal` (the target surface's), spots that see it too flat are left out before the nearest 24 are kept: the
-// nearest ones were all far and edge-on, and those right under the target never made the list
-// (mp_coop_infinifling_train: the ceiling over the floor portal, the bot 700u off on a higher walkway).
-::SoloFireSpots <- function(aimAt, awayFrom, normal) {
+// floor spots around the target (rings out to 700u, own level +-200), nearest to the bot first - not checked for sight
+::SoloFireSpots <- function(aimAt, awayFrom) {
 	local from = SoloBotFloor(), out = [], cs = []
 	foreach (r in [64.0, 128.0, 192.0, 256.0, 352.0, 448.0, 576.0, 700.0])
 		for (local i = 0; i < 16; i++) { local a = i * PI / 8.0; cs.append(aimAt + Vector(cos(a) * r, sin(a) * r, 0)) }
@@ -312,13 +305,12 @@
 		for (local i = 0; i < 16; i++) { local a = i * PI / 8.0; cs.append(from + Vector(cos(a) * r, sin(a) * r, 0)) }
 	local d = SoloFlat(aimAt - from), dl = d.Length()
 	if (dl > 1) { d = d * (1.0 / dl); for (local s = 32.0; s < dl && s <= 700; s += 32.0) cs.append(from + d * s) }
-	local hp = Solo.human.GetOrigin(), eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
+	local hp = Solo.human.GetOrigin()
 	foreach (c in cs) {
 		local F = SoloFindFloor(c.x, c.y, from.z + 200, from.z - 200)
 		// (the probe's top inside the solid over a low ceiling: from just over the bot's head instead, as the plugin does)
 		if (F == null) F = SoloFindFloor(c.x, c.y, from.z + 64, from.z - 200)
 		if (F == null || SoloInHazard(F)) continue
-		if (normal != null && SoloFireGraze(F + Vector(0, 0, eyeH), aimAt, normal) < SOLO_FIRE_MIN_GRAZE) continue
 		if (awayFrom != null && SoloFlat(F - awayFrom).Length() < 64) continue
 		if (SoloFlat(F - hp).Length() < 36 && fabs(F.z - hp.z) < 64) continue   // (the human stands there)
 		if (SoloCubeBlocks(F)) continue   // (a cube lies there: the bot climbed it and twitched on top, mp_coop_fan)
@@ -326,7 +318,6 @@
 	}
 	foreach (L in SoloFireLedgeSpots(aimAt, from)) {
 		if (awayFrom != null && SoloFlat(L.pos - awayFrom).Length() < 64) continue
-		if (normal != null && SoloFireGraze(L.pos + Vector(0, 0, eyeH), aimAt, normal) < SOLO_FIRE_MIN_GRAZE) continue
 		if (SoloCubeBlocks(L.pos)) continue
 		out.append(L)
 	}
@@ -375,12 +366,10 @@
 }
 // Walk through pre-verified clear spots returned by the plugin (solo_firespots), filtering only live hazards/cubes.
 ::SoloFireTrySpots <- function(idx, ping, spots, i, aimAt) {
-	local fz = SoloFizzActive(), eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z, flat = 0
+	local fz = SoloFizzActive(), eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
 	while (i < spots.len()) {
 		local s = spots[i]
 		if (SoloInHazard(s.pos) || SoloCubeBlocks(s.pos) || ("walk" in s && SoloInHazard(s.walk))) { i++; continue }
-		// (the plugin only asks for a clear line, not how squarely it meets the surface)
-		if (SoloFireGraze(s.pos + Vector(0, 0, eyeH), aimAt, ping.normal) < SOLO_FIRE_MIN_GRAZE) { flat++; i++; continue }
 		// (an older plugin does not know the fizzlers: a shot from there would fizzle on the way)
 		if (fz.len() > 0 && SoloFizzOnShot(s.pos + Vector(0, 0, eyeH), aimAt, fz) != null) { i++; continue }
 		local unreach = function() : (idx, ping, spots, i, aimAt) {
@@ -392,13 +381,6 @@
 		}
 		if ("walk" in s) SoloFireGoVia(idx, ping, s.walk, [{ pos = s.pos, type = "walk", portal = null, arrive = 3.0 }], unreach)
 		else SoloFireGo(idx, ping, s.pos, unreach)
-		return
-	}
-	// every spot the plugin sent sees the surface too flat: the script's own wider search (it checks the angle too)
-	if (flat > 0 && !("fireFlatFb" in ping)) {
-		ping.fireFlatFb <- true
-		SoloLog("fire: " + flat + " spot(s) see the target surface too flat - searching wider")
-		SoloFireSpotScriptFallback(idx, ping, aimAt, Solo.bot.GetOrigin())
 		return
 	}
 	SoloLog("fire: no clear spot found")
@@ -413,7 +395,7 @@
 		local tl = SoloFireSpotsThrough(ping, awayFrom)
 		if (tl.len() > 0) { SoloFireSpotEngine(idx, ping, aimAt, tl, 0); return }
 	}
-	SoloFireSpotEngine(idx, ping, aimAt, SoloFireSpots(aimAt, awayFrom, ping.normal), 0)
+	SoloFireSpotEngine(idx, ping, aimAt, SoloFireSpots(aimAt, awayFrom), 0)
 }
 ::SoloFireSpotNative <- function(idx, ping, aimAt, awayFrom) {
 	local id = ++::SoloFireSpotId
@@ -431,7 +413,7 @@
 			he.x, he.y, he.z, p.x, p.y, p.z, pn.x, pn.y, pn.z, hl.x, hl.y, hl.z, tn.x, tn.y, tn.z,
 			SOLO_THROUGH_SLACK, hasAway, aw.x, aw.y, aw.z))
 	} else {
-		// (the surface normal last: the plugin skips spots that see it too flat before keeping the nearest)
+		// (the surface normal last: the plugin checks that a shot from the spot lands on that surface)
 		local pn = ping.normal
 		SoloServerCmd(format("cmd1 solo_firespots %d 0 %d %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %d %.1f %.1f %.1f %.3f %.3f %.3f",
 			id, Solo.bot.entindex(), from.x, from.y, from.z, eyeH, hp.x, hp.y, hp.z,
@@ -471,13 +453,8 @@
 	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 수 있는 자리를 못 찾음"), 1.5); SoloFireResume(ping); return }
 	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
 	local aim = "aim" in list[i] ? list[i].aim : aimAt   // (spots from SoloFireSpotsThrough carry their own aim)
-	if (SoloFireGraze(e, aim, ping.normal) < SOLO_FIRE_MIN_GRAZE) {   // too flat onto the surface: skip on (a loop, not recursion)
-		local j = i + 1, eyeH = e.z - list[i].pos.z
-		while (j < list.len() && SoloFireGraze(list[j].pos + Vector(0, 0, eyeH), "aim" in list[j] ? list[j].aim : aimAt, ping.normal) < SOLO_FIRE_MIN_GRAZE) j++
-		SoloFireSpotEngine(idx, ping, aimAt, list, j)
-		return
-	}
-	::SoloShotReq = { kind = "spot", aimAt = aim, eye = e, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
+	local target = aim - ping.normal * 1.5, past = SoloShotPast(e, target)
+	::SoloShotReq = { kind = "spot", aimAt = aim, target = target, normal = ping.normal, eye = e, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
 		local next = function() : (idx, ping, aimAt, list, i) { SoloFireSpotEngine(idx, ping, aimAt, list, i + 1) }
 		if (!clear) { next(); return }
 		// a spot that sees the target but has no way to it: try the next, up to SOLO_FIRE_UNREACH_MAX of them
@@ -494,7 +471,7 @@
 		if ("walk" in list[i]) SoloFireGoVia(idx, ping, list[i].walk, [{ pos = list[i].pos, type = "walk", portal = null, arrive = 3.0 }], unreach)
 		else SoloFireGo(idx, ping, list[i].pos, unreach)
 	} }
-	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", Solo.bot.entindex(), e.x, e.y, e.z, aim.x, aim.y, aim.z))
+	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", Solo.bot.entindex(), e.x, e.y, e.z, past.x, past.y, past.z))
 }
 
 // ---- shooting through a small opening -------------------------------------------------------------------
