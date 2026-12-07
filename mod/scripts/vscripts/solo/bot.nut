@@ -56,7 +56,10 @@
 // (1 head-on, 0 along it, below 0 from behind it). mp_coop_laser_2: the spot finder picked a spot 2u behind the plane of
 // a wall's face, almost in line with it - the line to the point 1.5u off the face was clear, but the shot slid past
 // the face onto the wall behind it (and from the same spot onto the wall's end) - flatter than this is not a spot to shoot from.
-::SOLO_FIRE_MIN_GRAZE <- 0.2
+// That spot was in the plane itself (~0.02 at 200u). 0.2 (11.5 degrees) also refused shots a player makes without a
+// thought: mp_coop_infinifling_train, the ceiling 700u off seen at 0.07 with the engine's shot trace landing right on it
+// - the bot aims with setang to 0.01 degree, so such a shot lands within a few units of the point.
+::SOLO_FIRE_MIN_GRAZE <- 0.04
 ::SoloFireGraze <- function(eye, pos, normal) {
 	local d = pos - eye, l = d.Length()
 	if (l < 1.0) return 1.0
