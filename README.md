@@ -86,5 +86,4 @@ Finishing a map with the badge intact earns that level's badge for good; the lev
 
 ## License
 The mod's code and its own resources are under the [MIT License](LICENSE).
-The Pretendard font, used by a build tool to draw HUD icons and not shipped with the mod, is under the SIL Open Font License (`tools/assets/fonts/Pretendard-LICENSE.txt`).
 Portal 2 and its assets are owned by Valve Corporation and are not covered by this license. A legitimate copy of Portal 2 is required.
