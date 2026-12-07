@@ -57,6 +57,24 @@
 	SoloBotCmd(format("setang %.2f %.2f 0", a[0], a[1]))
 }
 
+// How squarely a shot from `eye` meets the target surface: the sine of the angle between the line and the surface
+// (1 head-on, 0 along it, below 0 from behind it). mp_coop_laser_2: the spot finder picked a spot 2u behind the plane of
+// a wall's face, almost in line with it - the line to the point 1.5u off the face was clear, but the shot slid past
+// the face onto the wall behind it (and from the same spot onto the wall's end) - flatter than this is not a spot to shoot from.
+::SOLO_FIRE_MIN_GRAZE <- 0.2
+::SoloFireGraze <- function(eye, pos, normal) {
+	local d = pos - eye, l = d.Length()
+	if (l < 1.0) return 1.0
+	return -(d.x * normal.x + d.y * normal.y + d.z * normal.z) / l
+}
+// where a shot along `dir` from `eye` meets the target's surface plane: its distance from the target (999 = never meets it)
+::SoloFireAimOff <- function(eye, dir, pos, normal) {
+	local den = dir.x * normal.x + dir.y * normal.y + dir.z * normal.z
+	if (den > -0.02) return 999.0
+	local d = pos - eye, s = (d.x * normal.x + d.y * normal.y + d.z * normal.z) / den
+	return (eye + dir * s - pos).Length()
+}
+
 // True while any bot movement (or movement wait/search) is in progress.
 ::SoloBotMoving <- function() {
 	if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null || SoloBot.doorWait != null) return true
@@ -133,6 +151,13 @@
 		else {
 			local fz = SoloFizzOnShot(eye, aimAt, null)
 			if (fz != null) { hidden = true; SoloLog("fire: the shot would fizzle in fizzler " + fz.GetModelName() + " on the way") }
+		}
+	}
+	if (!hidden) {
+		local g = SoloFireGraze(eye, tpos, ping.normal)
+		if (g < SOLO_FIRE_MIN_GRAZE) {
+			hidden = true
+			SoloLog(format("fire: the line meets the target surface too flat from here (%.2f) - a shot would slide past it", g))
 		}
 	}
 	if (hidden) {
@@ -363,10 +388,12 @@
 }
 // Walk through pre-verified clear spots returned by the plugin (solo_firespots), filtering only live hazards/cubes.
 ::SoloFireTrySpots <- function(idx, ping, spots, i, aimAt) {
-	local fz = SoloFizzActive(), eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z
+	local fz = SoloFizzActive(), eyeH = Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z, flat = 0
 	while (i < spots.len()) {
 		local s = spots[i]
 		if (SoloInHazard(s.pos) || SoloCubeBlocks(s.pos) || ("walk" in s && SoloInHazard(s.walk))) { i++; continue }
+		// (the plugin only asks for a clear line, not how squarely it meets the surface)
+		if (SoloFireGraze(s.pos + Vector(0, 0, eyeH), aimAt, ping.normal) < SOLO_FIRE_MIN_GRAZE) { flat++; i++; continue }
 		// (an older plugin does not know the fizzlers: a shot from there would fizzle on the way)
 		if (fz.len() > 0 && SoloFizzOnShot(s.pos + Vector(0, 0, eyeH), aimAt, fz) != null) { i++; continue }
 		local unreach = function() : (idx, ping, spots, i, aimAt) {
@@ -378,6 +405,13 @@
 		}
 		if ("walk" in s) SoloFireGoVia(idx, ping, s.walk, [{ pos = s.pos, type = "walk", portal = null, arrive = 3.0 }], unreach)
 		else SoloFireGo(idx, ping, s.pos, unreach)
+		return
+	}
+	// every spot the plugin sent sees the surface too flat: the script's own wider search (it checks the angle too)
+	if (flat > 0 && !("fireFlatFb" in ping)) {
+		ping.fireFlatFb <- true
+		SoloLog("fire: " + flat + " spot(s) see the target surface too flat - searching wider")
+		SoloFireSpotScriptFallback(idx, ping, aimAt, Solo.bot.GetOrigin())
 		return
 	}
 	SoloLog("fire: no clear spot found")
@@ -448,6 +482,12 @@
 	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 수 있는 자리를 못 찾음"), 1.5); SoloFireResume(ping); return }
 	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
 	local aim = "aim" in list[i] ? list[i].aim : aimAt   // (spots from SoloFireSpotsThrough carry their own aim)
+	if (SoloFireGraze(e, aim, ping.normal) < SOLO_FIRE_MIN_GRAZE) {   // too flat onto the surface: skip on (a loop, not recursion)
+		local j = i + 1, eyeH = e.z - list[i].pos.z
+		while (j < list.len() && SoloFireGraze(list[j].pos + Vector(0, 0, eyeH), "aim" in list[j] ? list[j].aim : aimAt, ping.normal) < SOLO_FIRE_MIN_GRAZE) j++
+		SoloFireSpotEngine(idx, ping, aimAt, list, j)
+		return
+	}
 	::SoloShotReq = { kind = "spot", aimAt = aim, eye = e, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
 		local next = function() : (idx, ping, aimAt, list, i) { SoloFireSpotEngine(idx, ping, aimAt, list, i + 1) }
 		if (!clear) { next(); return }
@@ -1940,6 +1980,21 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (t < a.t) return
 	if (a.phase == "aim") {
 		local gun = SoloGunOf(Solo.bot)
+		// aimed a moment ago from where the eye was then: a bot on the move has walked on since (mp_coop_laser_2: a shot
+		// fired walking landed 28u off the ping, 4.4 degrees off). Check where the shot would meet the surface now and
+		// aim again - from where the eye will be when the new angle takes - until it lands on the spot (a few ticks at most)
+		if (a.back == null) {
+			local eye = Solo.bot.EyePosition(), off = SoloFireAimOff(eye, SoloEyeDir("bot"), a.pos, a.normal)
+			local reaims = "reaims" in a ? a.reaims : 0
+			if (off > 6.0 && reaims < 5) {
+				a.reaims <- reaims + 1
+				local v = Solo.bot.GetVelocity(), ang = SoloVecAng(a.pos - (eye + v * 0.05))
+				SoloBotCmd(format("setang %.3f %.3f 0", ang[0], ang[1]))
+				SoloLog(format("bot fire #%d: aim %.0fu off the target - aiming again (speed %.0f)", a.idx, off, SoloFlat(v).Length()))
+				a.t = t + 0.03
+				return
+			}
+		}
 		SoloLog(format("bot fire #%d: eye=%s ang=%s target=%s", a.idx, SoloVecStr(Solo.bot.EyePosition()), SoloVecStr(SoloEyeAngles("bot")), SoloVecStr(a.pos)))
 		SoloPortalExpect(Solo.bot, a.idx)
 		a.eye <- Solo.bot.EyePosition()
@@ -1987,9 +2042,12 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		// the line looked clear, but the shot did not open the portal at the target: the game's own shot says it is
 		// hidden from here after all - walk to a spot elsewhere that sees it and shoot once more
 		local near = ok && p != null && (p.GetOrigin() - a.pos).Length() < 64
-		if (!near && "ping" in a && a.back == null && !("fireFromTries" in a.ping)) {
+		// (once per order - also after a walk to a spot to shoot from: a miss from there went unnoticed and the next
+		// order shot again from the same spot)
+		if (!near && "ping" in a && a.back == null && !("missRetry" in a.ping)) {
 			local idx = a.idx, ping = a.ping, aimAt = a.pos + a.normal * 1.5
-			ping.fireFromTries <- 1
+			ping.missRetry <- true
+			ping.fireFromTries <- ("fireFromTries" in ping ? ping.fireFromTries : 0) + 1
 			SoloLog("fire: the shot missed the target - looking for another spot to shoot from")
 			SoloHud("봇: 다른 자리에서 다시 쏘기", 1.2)
 			SoloFireKeepMove(ping)
