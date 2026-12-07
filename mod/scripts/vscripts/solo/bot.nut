@@ -1,7 +1,7 @@
 // Bot = slot-2 player entity, driven server-side:
 //  - movement: native input every tick toward a target (drive.nut: the plugin writes the bot's usercmd)
 //  - aim:      "cmd2 setang"
-//  - portals:  weapon_portalgun FirePortal1/2 (legit: real surface checks), or portal_place in assist mode
+//  - portals:  weapon_portalgun FirePortal1/2 (real surface checks)
 // Two independent channels: `move` (walking) and `act` (aim + fire), so the bot can shoot while walking.
 
 ::SoloBot <- {
@@ -22,11 +22,6 @@
 ::SoloBotCmd <- function(c) { SoloServerCmd("cmd2 " + c) }
 
 ::SoloBotStop <- function() {
-	local a = SoloBot.act
-	if (a != null && a.back != null && (a.phase == "aim" || a.phase == "return")) {   // mid-assist: put the bot back
-		Solo.bot.SetOrigin(a.back.org)
-		SoloBotCmd(format("setang %.3f %.3f 0", a.back.ang.x, a.back.ang.y))
-	}
 	SoloPathCancel()
 	SoloFireClearResume()
 	try { SoloUseCancel() } catch (e) {}
@@ -89,7 +84,6 @@
 ::SoloBotFire <- function(idx, ping) {
 	local bot = Solo.bot, gun = SoloGunOf(bot)
 	if (gun == null) { SoloHud(SoloBriefMsg("no_gun", "봇이 포탈건을 가지고 있지 않음"), 1.5); return }
-	if (Solo.assist && !SoloSettled()) { SoloHud("보조 발사는 봇이 착지한 뒤에 가능", 1.2); return }
 	// a newer shot order drops the walk an older one is still on (mp_coop_paint_crazy_box: the second ping landed from
 	// where the bot stood, then the first one's walk went on, wandered off over the gel and gave up "hidden")
 	if (::SoloHoleReq != null && ::SoloHoleReq.ping != ping) ::SoloHoleReq = null
@@ -100,23 +94,6 @@
 		SoloPathCancel()
 		SoloBot.move = null
 		SoloBot.pending = null
-	}
-	if (Solo.assist) {
-		// Assist: the bot's real gun fires from the human's eye along the human's view, so the game's
-		// placement correction (helpers, bumping, surface checks) applies exactly as for a real shot.
-		// The bot is moved into the human's eye position for ~3 ticks and then put back.
-		local h = Solo.human, he0 = h.EyePosition()
-		// start the shot a little in front of the human so the trace does not hit the human itself
-		local fwd = SoloNorm(ping.pos - he0), room = SoloTrace(he0, he0 + fwd * 28, h)
-		local he = he0 + fwd * (room.hit ? (((room.pos - he0).Length() - 8) > 0 ? (room.pos - he0).Length() - 8 : 0.0) : 20.0)
-		local eyeOff = bot.EyePosition() - bot.GetOrigin()
-		local back = { org = bot.GetOrigin(), vel = bot.GetVelocity(), ang = SoloEyeAngles("bot") }
-		local a = SoloVecAng(ping.pos - he)
-		bot.SetOrigin(he - eyeOff)
-		bot.SetVelocity(Vector(0, 0, 0))
-		SoloBotCmd(format("setang %.3f %.3f 0", a[0], a[1]))
-		SoloBot.act = { kind = "fire", idx = idx, pos = ping.pos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = back, firedAt = 0.0 }
-		return
 	}
 	// line of sight from the bot's eye to the target point: the engine's own portal-shot trace when the plugin has it
 	// (asked once per spot; the answer comes back a frame later in SoloShotTraceDone), else the script's estimate
@@ -177,7 +154,7 @@
 	}
 	if (tpos != ping.pos) SoloLog("fire: aiming through the opening at " + SoloVecStr(tpos) + " (" + format("%.0f", (tpos - ping.pos).Length()) + "u off the ping)")
 	SoloBotFace(tpos)
-	SoloBot.act = { kind = "fire", idx = idx, pos = tpos, normal = ping.normal, phase = "aim", t = Time() + 0.12, back = null, firedAt = 0.0, ping = ping }
+	SoloBot.act = { kind = "fire", idx = idx, pos = tpos, normal = ping.normal, phase = "aim", t = Time() + 0.12, firedAt = 0.0, ping = ping }
 }
 
 // the plugin's answer to solo_shottrace: where a portal shot from the bot's eye would stop, and that surface
@@ -1622,8 +1599,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 
 	// teleported (went through a portal) - also when it happened before we reached the portal waypoint (walking
 	// onto a floor portal on the way): skip to after the next portal waypoint, or stop where we came out
-	local assistJump = SoloBot.act != null && ("back" in SoloBot.act) && SoloBot.act.back != null   // assist shot moves the bot
-	if ((o - m.lastOrg).Length() > 72 && !assistJump) {   // (two portals side by side on one wall are ~95u apart)
+	if ((o - m.lastOrg).Length() > 72) {   // (two portals side by side on one wall are ~95u apart)
 		local j = m.k
 		while (j < m.path.len() && m.path[j].type != "portal" && m.path[j].type != "portal_flight") j++
 		local inVel = ("portalInVel" in m) ? " v in " + SoloVecStr(m.portalInVel) : ""
@@ -2046,30 +2022,22 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		// aimed a moment ago from where the eye was then: a bot on the move has walked on since (mp_coop_laser_2: a shot
 		// fired walking landed 28u off the ping, 4.4 degrees off). Check where the shot would meet the surface now and
 		// aim again - from where the eye will be when the new angle takes - until it lands on the spot (a few ticks at most)
-		if (a.back == null) {
-			local eye = Solo.bot.EyePosition(), off = SoloFireAimOff(eye, SoloEyeDir("bot"), a.pos, a.normal)
-			local reaims = "reaims" in a ? a.reaims : 0
-			if (off > 6.0 && reaims < 5) {
-				a.reaims <- reaims + 1
-				local v = Solo.bot.GetVelocity(), ang = SoloVecAng(a.pos - (eye + v * 0.05))
-				SoloBotCmd(format("setang %.3f %.3f 0", ang[0], ang[1]))
-				SoloLog(format("bot fire #%d: aim %.0fu off the target - aiming again (speed %.0f)", a.idx, off, SoloFlat(v).Length()))
-				a.t = t + 0.03
-				return
-			}
+		local eye = Solo.bot.EyePosition(), off = SoloFireAimOff(eye, SoloEyeDir("bot"), a.pos, a.normal)
+		local reaims = "reaims" in a ? a.reaims : 0
+		if (off > 6.0 && reaims < 5) {
+			a.reaims <- reaims + 1
+			local v = Solo.bot.GetVelocity(), ang = SoloVecAng(a.pos - (eye + v * 0.05))
+			SoloBotCmd(format("setang %.3f %.3f 0", ang[0], ang[1]))
+			SoloLog(format("bot fire #%d: aim %.0fu off the target - aiming again (speed %.0f)", a.idx, off, SoloFlat(v).Length()))
+			a.t = t + 0.03
+			return
 		}
 		SoloLog(format("bot fire #%d: eye=%s ang=%s target=%s", a.idx, SoloVecStr(Solo.bot.EyePosition()), SoloVecStr(SoloEyeAngles("bot")), SoloVecStr(a.pos)))
 		SoloPortalExpect(Solo.bot, a.idx)
 		a.eye <- Solo.bot.EyePosition()
 		EntFireByHandle(gun, a.idx == 0 ? "FirePortal1" : "FirePortal2", "", 0, null, null)
 		a.firedAt = t
-		if (a.back != null) { a.phase = "return"; a.t = t + 0.1 }
-		else { a.phase = "verify"; a.t = t + 0.5 }
-	} else if (a.phase == "return") {
-		local bot = Solo.bot
-		bot.SetOrigin(a.back.org); bot.SetVelocity(a.back.vel)
-		SoloBotCmd(format("setang %.3f %.3f 0", a.back.ang.x, a.back.ang.y))
-		a.phase = "verify"; a.t = t + 0.45
+		a.phase = "verify"; a.t = t + 0.5
 	} else if (a.phase == "verify") {
 		// success = this gun's portal #idx was (re)placed after the shot. Position may differ from the
 		// crosshair because of the game's placement correction; only sanity-check the distance.
@@ -2107,7 +2075,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		local near = ok && p != null && (p.GetOrigin() - a.pos).Length() < 64
 		// (once per order - also after a walk to a spot to shoot from: a miss from there went unnoticed and the next
 		// order shot again from the same spot)
-		if (!near && "ping" in a && a.back == null && !("missRetry" in a.ping)) {
+		if (!near && "ping" in a && !("missRetry" in a.ping)) {
 			local idx = a.idx, ping = a.ping, aimAt = a.pos + a.normal * 1.5
 			ping.missRetry <- true
 			ping.fireFromTries <- ("fireFromTries" in ping ? ping.fireFromTries : 0) + 1

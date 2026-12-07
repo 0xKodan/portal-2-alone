@@ -1,4 +1,4 @@
-// M1 integration test on mp_coop_doors: move ping, portal ping (legit + assist), human shot tracking,
+// M1 integration test on mp_coop_doors: move ping, portal ping, human shot tracking,
 // swap and swap back. Simulates the human's aim with cmd1 setang, then sends the bot the same move / portal orders a ping
 // gives.
 // The two portalable panels here (info_placement_helper 0/1) are only ~64u apart, so one gun can hold
@@ -57,13 +57,7 @@
 	case 5: TFire(0); TW(t, 1.0); break
 	case 6: SoloTest(TNear(T.gunBot, 0, T.helpers[0]), "m1_portal_legit", TPortalStr(T.gunBot, 0)); TW(t, 0.2); break
 
-	// assist portal #0 -> helper 1 (moves it; shot from the human's view)
-	case 7: SoloCmd_Assist(); TAimHuman(T.helpers[1]); TW(t, 0.3); break
-	case 8: TFire(0); TW(t, 1.2); break
-	case 9:
-		SoloTest(TNear(T.gunBot, 0, T.helpers[1]), "m1_portal_assist", TPortalStr(T.gunBot, 0))
-		SoloTest((Solo.bot.GetOrigin() - Vector(-10183, -653, 0)).Length() < 24, "m1_assist_bot_returned", SoloVecStr(Solo.bot.GetOrigin()))
-		SoloCmd_Assist(); TW(t, 0.2); break
+	case 7: case 8: case 9: TW(t, 0.0); break
 
 	// legit portal #0 back to helper 0, then the HUMAN fires a real shot (+attack) at helper 1
 	case 10: TAimHuman(T.helpers[0]); TW(t, 0.3); break

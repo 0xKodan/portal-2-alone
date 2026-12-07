@@ -539,7 +539,7 @@ Solo.tickFns.append(SoloUseChaseTick)
 }
 // A countdown ping on anything else (a portalable wall/floor): the bot fires a portal there at zero - e.g. the human
 // keeps falling through a portal loop on one side while the bot must put the exit on the other side at the right
-// moment. Fired from the bot's own spot when it sees the point (assist fire would wait for the falling human to land).
+// moment.
 ::SoloBotCountdownFire <- function(sig, secs) {
 	sig = SoloSigOnPortal(sig)
 	local ping = SoloSigPing(sig), go = Time() + secs
@@ -547,15 +547,7 @@ Solo.tickFns.append(SoloUseChaseTick)
 	SoloBotFace(ping.pos)
 	SoloLog("countdown -> portal " + slot + " at " + SoloVecStr(ping.pos) + " in " + secs + " s")
 	SoloHud("봇: 0에 포탈 " + (slot + 1) + " 발사", 1.5)
-	SoloLater(secs - 0.15, function() : (slot, ping) {
-		local eye = Solo.bot.EyePosition(), aimAt = ping.pos + ping.normal * 1.5
-		local tr = SoloTrace(eye, aimAt, Solo.bot)
-		local sees = tr.frac >= 0.99 || (tr.pos - aimAt).Length() <= 8
-		local was = Solo.assist
-		if (sees) Solo.assist = false
-		SoloBotFire(slot, ping)
-		Solo.assist = was
-	})
+	SoloLater(secs - 0.15, function() : (slot, ping) { SoloBotFire(slot, ping) })
 }
 
 ::SoloBotCountdown <- function(sig, secs) {

@@ -9,7 +9,7 @@
 // and a player's portals are "group = SoloLinkageOf(player)".
 //
 // Attribution:
-//  - our own shots (bot FirePortal input, assist): SoloPortalExpect(player, idx) BEFORE firing -> pending.
+//  - our own shots (bot FirePortal input): SoloPortalExpect(player, idx) BEFORE firing -> pending.
 //  - human shots: weapon_portalgun OnFiredPortal1/2 (real input only) arrive AFTER the portal moved; they
 //    are matched to moves that already happened. A shot with no preceding move hit an invalid surface.
 //    [AddOutput params must not contain commas - hence SoloOnGunFired0/1(self)]

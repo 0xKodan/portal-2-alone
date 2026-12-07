@@ -9,7 +9,6 @@
 	ready = false        // both players spawned and out of their drop-in tubes
 	human = null         // slot-1 player entity
 	bot = null           // slot-2 player entity
-	assist = false       // portal assist mode (place anywhere, no line of sight)
 	freeSince = 0.0
 	settledOnce = false
 	firstSeen = 0.0
