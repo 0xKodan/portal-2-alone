@@ -923,8 +923,8 @@
 ::SoloBotWaitAtDoor <- function(door, partial, last, dest, retry) {
 	SoloLog("partial path ends at closed door " + door + " - wait there, re-plan when it opens")
 	::SoloDoorWaitSeen = true   // (the closed-door hint, mapfix/mp_coop_fling_crushers.nut)
-	SoloHud(SoloBriefMsg("wait_door", "봇: 문 앞에서 대기 - 열리면 이동"), 1.5)
-	SoloBot.doorWait = { door = door, dest = dest, retry = retry }
+	// (the "keep going once it opens" line is said by SoloBotDoorWaitTick once the bot stands at the door)
+	SoloBot.doorWait = { door = door, dest = dest, retry = retry, said = false }
 	// on OUR side of the door: along the door's own front/back axis, on the side where the search stopped
 	local c = door.GetOrigin(), ax = SoloNorm(SoloFlat(door.GetForwardVector()))
 	if (ax.Length() < 0.5) ax = SoloNorm(SoloFlat(c - last))
@@ -1016,7 +1016,15 @@
 	if (w == null) return
 	// no time limit: the wait lasts until the door opens or the user gives another order / stops the bot
 	if (!w.door.IsValid()) { SoloBot.doorWait = null; return }
-	if (!SoloDoorPassable(w.door) || SoloBot.move != null || SoloPath.search != null) return
+	if (SoloBot.move != null || SoloPath.search != null) return
+	if (!SoloDoorPassable(w.door)) {
+		// arrived in front of the still-closed door: say so now, not when the walk there started
+		if ("said" in w && !w.said && SoloBot.pending == null) {
+			w.said = true
+			SoloHud(SoloBriefMsg("wait_door", "봇: 문 앞에서 대기 - 열리면 이동"), 1.5)
+		}
+		return
+	}
 	SoloBot.doorWait = null
 	SoloLog("door fully open -> re-plan to " + SoloVecStr(w.dest))
 	if ("retry" in w && w.retry != null) w.retry(); else SoloBotGoToThen(w.dest, null, null)
