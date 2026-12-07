@@ -918,13 +918,21 @@
 
 // Walk up to a closed door (the first floor outside its frame-sized box, on our side), wait there, and run
 // `retry` once it opens. (the search stopped wherever was closest, e.g. below the door's stairs)
-::SoloDoorFrontDone <- function(ok) {}
+// The walk to the door's front could not get there either (mp_coop_doors: the ping behind a frosted window, the
+// door's front behind it too): the door is not what is in the way - no wait, the order's own no-way handling.
+::SoloDoorFrontDone <- function(ok) {
+	local w = SoloBot.doorWait
+	if (ok || w == null || !("fail" in w) || w.fail == null) return
+	SoloLog("no way to the front of " + w.door + " either - not waiting for it")
+	SoloBot.doorWait = null
+	w.fail()
+}
 ::SoloDoorWaitSeen <- false
-::SoloBotWaitAtDoor <- function(door, partial, last, dest, retry) {
+::SoloBotWaitAtDoor <- function(door, partial, last, dest, retry, fail) {
 	SoloLog("partial path ends at closed door " + door + " - wait there, re-plan when it opens")
 	::SoloDoorWaitSeen = true   // (the closed-door hint, mapfix/mp_coop_fling_crushers.nut)
 	// (the "keep going once it opens" line is said by SoloBotDoorWaitTick once the bot stands at the door)
-	SoloBot.doorWait = { door = door, dest = dest, retry = retry, said = false }
+	SoloBot.doorWait = { door = door, dest = dest, retry = retry, fail = fail, said = false }
 	// on OUR side of the door: along the door's own front/back axis, on the side where the search stopped
 	local c = door.GetOrigin(), ax = SoloNorm(SoloFlat(door.GetForwardVector()))
 	if (ax.Length() < 0.5) ax = SoloNorm(SoloFlat(c - last))
@@ -948,7 +956,7 @@
 ::SoloBotPartialDoor <- function(from, dest, partial, retry, fail) {
 	local last = partial[partial.len() - 1].pos
 	local door = SoloClosedDoorBetween(last, dest)
-	if (door != null) { SoloBotWaitAtDoor(door, partial, last, dest, retry); return }
+	if (door != null) { SoloBotWaitAtDoor(door, partial, last, dest, retry, fail); return }
 	local any = false
 	foreach (d, open in SoloDoors)
 		if (!open && d.IsValid() && !(d.GetName() in SoloProximityDoors)) { any = true; break }
@@ -961,7 +969,7 @@
 		if (hit == null) { SoloLog("doors-open search: " + (path == null ? "no way either" : "no closed door on the way")); fail(); return }
 		local before = path.slice(0, hit.i + 1)
 		SoloLog("doors-open search: the way goes through closed door " + hit.door)
-		SoloBotWaitAtDoor(hit.door, before, before[before.len() - 1].pos, dest, retry)
+		SoloBotWaitAtDoor(hit.door, before, before[before.len() - 1].pos, dest, retry, fail)
 	})
 	::SoloPathDoorsOpenNext = false   // (SoloPathStart took it; never left on for a later search)
 }
