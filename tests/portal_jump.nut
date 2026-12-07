@@ -12,7 +12,6 @@
 	if (E.stage < 100 && Time() > 120) { SoloTest(false, "pjump_watchdog", "stage " + E.stage); SoloServerCmd("quit"); E.stage = 100; return }
 	switch (E.stage) {
 	case 0:
-		Solo.assist = true
 		Solo.human.SetOrigin(Vector(2910, -980, 0)); Solo.human.SetVelocity(Vector(0, 0, 0))
 		Solo.bot.SetOrigin(Vector(2900, -940, 0)); Solo.bot.SetVelocity(Vector(0, 0, 0))
 		EW(t, 0.6); break
@@ -26,7 +25,6 @@
 		if ((!ok || h < 20) && E.tries < EZ.len() - 1) { E.tries++; E.stage = 1; E.until = t + 0.3; break }
 		SoloTest(ok && h >= 20, "pjump_setup_raised", "edge " + h)
 		if (!ok) { E.stage = 30; break }
-		Solo.assist = false
 		Solo.bot.SetOrigin(Vector(2900, -940, 0)); Solo.bot.SetVelocity(Vector(0, 0, 0))
 		EW(t, 0.6); break
 	case 4:

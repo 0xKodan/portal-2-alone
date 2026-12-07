@@ -38,10 +38,6 @@
 	SoloSwapCounted()
 }
 
-::SoloCmd_Assist <- function() {
-	Solo.assist = !Solo.assist
-	SoloHud(Solo.assist ? "보조 모드 ON (포탈 어디든 배치)" : "보조 모드 OFF (정석)", 1.5)
-}
 
 
 // F8: dump the state, then have the plugin write the bug report file - portal2/solo_report.txt, only the mod's own log
@@ -68,7 +64,7 @@
 }
 
 ::SoloReportState <- function() {
-	printl("[SOLO-REPORT] map=" + GetMapName() + " t=" + Time() + " ready=" + Solo.ready + " swapped=" + SoloSwapped + " assist=" + Solo.assist)
+	printl("[SOLO-REPORT] map=" + GetMapName() + " t=" + Time() + " ready=" + Solo.ready + " swapped=" + SoloSwapped)
 	if (!Solo.ready) return
 	foreach (role in ["human", "bot"]) {
 		local p = Solo[role]

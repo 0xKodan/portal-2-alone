@@ -41,18 +41,8 @@
 	case 3:
 		SoloTest(RNear(R.tgt) != null, "room3_legit_bot_portal_on_blue_wall", "" + RNear(R.tgt))
 		SoloServerCmd("screenshot")
-		Solo.assist = true
-		local hd = SoloNorm(R.tgt - Solo.human.EyePosition()), ha = SoloVecAng(R.tgt - Solo.human.EyePosition())
-		SoloServerCmd(format("cmd1 setang %.2f %.2f 0", ha[0], ha[1]))
-		RW(t, 0.5); break
-	case 4:
-		SoloBotFire(1, { pos = R.tgt + Vector(0, 80, 0), normal = Vector(-1, 0, 0), dir = SoloNorm(R.tgt - Solo.human.EyePosition()), isFloor = false, isWall = true })
-		RW(t, 2.5); break
-	case 5:
-		SoloTest(RNear(R.tgt + Vector(0, 80, 0)) != null, "room3_assist_bot_portal_on_blue_wall", "" + RNear(R.tgt + Vector(0, 80, 0)))
-		SoloServerCmd("screenshot")
 		RW(t, 1.0); break
-	case 6: SoloServerCmd("quit"); R.stage = 9; break
+	case 4: SoloServerCmd("quit"); R.stage = 9; break
 	}
 }
 Solo.tickFns.append(RStep)

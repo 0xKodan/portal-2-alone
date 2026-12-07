@@ -111,8 +111,7 @@
 // A crossing moves the bot from immediately in front of the entry to the front
 // of the current exit. Checking both portals rules out ordinary high-speed motion.
 ::SoloPortalRunCrossed <- function(m, o, v, t) {
-	local assist = SoloBot.act != null && ("back" in SoloBot.act) && SoloBot.act.back != null
-	if (assist || (o - m.lastOrg).Length() <= 48 + v.Length() * (t - m.lastCheckT)) return false
+	if ((o - m.lastOrg).Length() <= 48 + v.Length() * (t - m.lastCheckT)) return false
 	local r = m.portalRun
 	local height = Vector(0, 0, 36)
 	local before = m.lastOrg + height - r.entry.GetOrigin(), after = o + height - r.exit.GetOrigin()

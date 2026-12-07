@@ -57,7 +57,6 @@ Only keys that were unbound in your config are used. To undo the binds, enter `e
 | N | Action stack: press once to queue the following pings, press again to run them in order |
 | B | Stop the bot (also clears the stack) |
 | TAB | Hold to see the bot's view (split screen) |
-| F6 | Assist mode: the bot fires portals from your point of view |
 | F8 | Bug report: writes `portal2/solo_report.txt` (only the mod's own log lines from the current map, nothing else from your console). Press it right after a bug and attach the file to your report |
 
 ## No-swap badge
