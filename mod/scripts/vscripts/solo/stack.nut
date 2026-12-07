@@ -13,8 +13,7 @@
 // was the stacked "die"). Outside stack mode a countdown ping does nothing
 // (radial.nut): it is only a wait on the stack.
 
-::SoloStack <- { on = false, items = [], run = null }   // run: { i, items, waitUntil, deadline, started, cdUntil }
-::SOLO_STACK_ITEM_SECS <- 40.0   // one action may take that long before the stack goes on without it
+::SoloStack <- { on = false, items = [], run = null }   // run: { i, items, waitUntil, over, started, cdUntil }
 
 ::SOLO_STACK_NAMES <- {
 	move_here = "이동", funnel_walk = "이동", funnel_ride = "터널 타기", portal_place_floor = "포털 2 쏘기", portal_place_wall = "포털 1 쏘기",
@@ -153,7 +152,7 @@
 	foreach (it in items) if ("pinged" in it) delete it.pinged   // a kept stack run again: each action pinged again
 	local m = SoloBot.move, landing = m != null && ("portalRun" in m) ? m : null
 	SoloStack.on = false
-	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, deadline = 0.0, started = false, cdUntil = 0.0, landing = landing,
+	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, over = false, started = false, cdUntil = 0.0, landing = landing,
 		cdRaw = null, cdShown = 0, cdNext = null, cdMerged = false, flight = -1, flown = false, air = null }
 	SoloLog("stack: run " + items.len() + " action(s)")
 	if (landing == null) SoloStackDo()
@@ -234,7 +233,6 @@
 	local r = SoloStack.run
 	r.started = true
 	r.waitUntil = Time() + minWait
-	r.deadline = Time() + minWait + SOLO_STACK_ITEM_SECS
 }
 
 // nothing of the bot's is in progress (a walk, a path search, a door wait, an armed press, a timed job)
@@ -265,7 +263,7 @@
 		if (!SoloSettled()) return
 		r.died = false
 		SoloLog("stack: bot respawned - going on")
-		r.deadline = t   // the die action is over
+		r.over <- true   // the die action is over
 	}
 	if (r.landing != null) {
 		if (r.landing.portalRun.phase == "landed") {
@@ -279,10 +277,9 @@
 	if (t < r.waitUntil) return
 	local m = SoloBot.move
 	if (m != null && ("portalRun" in m)) return
-	// waiting at a closed door has no time limit (the door opens when the human gets to it): the action is not over
-	if (SoloBot.doorWait != null || SoloUse.wait != null) r.deadline = t + SOLO_STACK_ITEM_SECS
-	if (!SoloStackBotIdle() && t < r.deadline) return
-	if (t >= r.deadline) SoloLog("stack: action " + (r.i + 1) + " took too long - going on")
+	// no time limit: an action lasts until the bot is done (a long one is the human's to stop with B)
+	if (!SoloStackBotIdle() && !(("over" in r) && r.over)) return
+	r.over <- false
 	r.i++
 	if (r.i >= r.items.len()) { SoloLog("stack: done"); SoloStackHalt(""); return }
 	SoloStackDo()
