@@ -145,11 +145,11 @@ def portal_icon(n):
     """"the bot's portal <n>" for the ping menu's two portal wedges (mod/scripts/radialmenu.txt) and the stack box:
     the game's command-icon look with the game's own wall portal and the number. The portal is cut out of
     vgui/hud/commands/portal_place_wall (assets/portal_place_wall.png): everything inside its outer edge, the bright
-    middle and the ring's shine included, so it reads as the same portal the game's icons show"""
-    from PIL import Image, ImageDraw, ImageFont, ImageFilter
+    middle and the ring's shine included, so it reads as the same portal the game's icons show; the number is
+    assets/portal_digit_<n>.png"""
+    from PIL import Image, ImageDraw, ImageFilter
     S = 4
     im = rounded_base(S)
-    d = ImageDraw.Draw(im)
     c = im.size[0] // 2
     ink = (14, 14, 16, 255)
     src = Image.open(os.path.join(ss.ROOT, "tools", "assets", "portal_place_wall.png")).convert("RGBA")
@@ -164,10 +164,9 @@ def portal_icon(n):
     w, h = int(pic.width * 0.9), int(pic.height * 0.9)
     pic = pic.resize((w, h), Image.LANCZOS)
     im.alpha_composite(pic, (int(c - 17 * S - w / 2), int(c - h / 2)))
-    font = ImageFont.truetype(os.path.join(ss.ROOT, "tools", "assets", "fonts", "Pretendard-Bold.otf"), 52 * S)
-    t = str(n)
-    bb = d.textbbox((0, 0), t, font=font)
-    d.text((c + 20 * S - (bb[0] + bb[2]) / 2, c - (bb[1] + bb[3]) / 2), t, font=font, fill=ink)
+    # the number: its ink baked once as a full-size mask (Pretendard Bold, 52 px at 128, centred 20 right of the middle)
+    digit = Image.open(os.path.join(ss.ROOT, "tools", "assets", "portal_digit_%d.png" % n)).convert("L")
+    im.paste(Image.new("RGBA", im.size, ink), (0, 0), digit)
     ss.material("cmd_portal%d" % n, im.resize((128, 128), Image.LANCZOS), True)
 
 
