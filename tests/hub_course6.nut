@@ -1,7 +1,7 @@
 // Hub (mp_coop_lobby_3): the Art Therapy (course 6) level select screen follows the mod's progress like courses 1-5.
 // 1) course 6 with levels 1-2 done and no badges -> solo_sel_b6_d2 (plain overlay), screenshot
-// 2) levels 1-3 done, only level 1 with the no-swap badge: level 4 selected shows the dashed outline, level 1 the
-//    badge (SoloSelBadge), screenshots
+// 2) levels 1-3 done, only level 1 with the no-swap badge: level 4 (unfinished) shows nothing, level 3 the dashed
+//    outline, level 1 the badge (SoloSelBadge), screenshots
 // (the test runner restores the player's progress file afterwards)
 ::H6 <- { stage = 0, until = 0.0, hold = null }
 ::H6W <- function(t, s) { H6.until = t + s; H6.stage++ }
@@ -53,13 +53,19 @@
 		SoloSelState.name.clear()
 		EntFire("track6-transition_script", "RunScriptCode", "SetLocalBranchNumber(6)")
 		H6W(t, 4.0); break
-	case 6:
-		SoloTest(GetCoopBranchLevelIndex(6) == 4 && SoloSelState.badge[6] == "solo_selbadge_no", "hub_course6_nobadge",
+	case 6:   // level 4 (unfinished): neither the badge nor its outline
+		SoloTest(GetCoopBranchLevelIndex(6) == 4 && SoloSelState.badge[6] == "off", "hub_course6_unfinished",
+			"selected " + GetCoopBranchLevelIndex(6) + " badge " + SoloSelState.badge[6])
+		SoloServerCmd("jpeg hub_course6_unfinished 85")
+		EntFire("track6-transition_script", "RunScriptCode", "SubtractLevelSelect(6)", 0.5)
+		H6W(t, 1.5); break
+	case 7:   // level 3 (finished with a swap): the dashed outline
+		SoloTest(GetCoopBranchLevelIndex(6) == 3 && SoloSelState.badge[6] == "solo_selbadge_no", "hub_course6_nobadge",
 			"selected " + GetCoopBranchLevelIndex(6) + " badge " + SoloSelState.badge[6])
 		SoloServerCmd("jpeg hub_course6_nobadge 85")
-		for (local i = 0; i < 3; i++) EntFire("track6-transition_script", "RunScriptCode", "SubtractLevelSelect(6)", 0.5 + i * 0.8)
-		H6W(t, 3.5); break
-	case 7:
+		for (local i = 0; i < 2; i++) EntFire("track6-transition_script", "RunScriptCode", "SubtractLevelSelect(6)", 0.5 + i * 0.8)
+		H6W(t, 2.7); break
+	case 8:
 		SoloTest(GetCoopBranchLevelIndex(6) == 1 && SoloSelState.badge[6] == "solo_selbadge_yes", "hub_course6_badge",
 			"selected " + GetCoopBranchLevelIndex(6) + " badge " + SoloSelState.badge[6])
 		SoloServerCmd("jpeg hub_course6_badge 85"); SoloServerCmdDelayed("quit", 0.6); H6.stage = 100; break
