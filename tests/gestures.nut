@@ -1,5 +1,5 @@
 // Owned gestures follow the mod's progress (solo/gesture.nut): on map load the wheel is locked and the reached
-// gestures handed back silently; finishing calibration resets progress and with it the gestures.
+// gestures handed back silently; entering calibration resets progress and with it the gestures.
 // (the server's "taunt" command does not check ownership - only the wheel does; run with +mm_debugprint 1 and read
 // the console's MP.taunt.own.* title-data lines to see the lock and grants)
 // Run on mp_coop_lobby_3. The test runner restores the real progress file afterwards.
@@ -36,7 +36,7 @@
 		SoloServerCmd("screenshot")
 				GW(t, 8.0); break   // let the dance finish
 	case 4:
-		MarkMapComplete("mp_coop_start")   // as the calibration's exit does
+		SoloProgressNewRun()   // as entering calibration does
 		local zero = true
 		foreach (m in SoloProgress.masks) if (m != 0) zero = false
 		SoloTest(zero, "gest_calib_resets_progress", SoloProgressString())

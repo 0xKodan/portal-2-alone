@@ -29,6 +29,7 @@
 	waiters = []       // functions to run once loaded (or failed)
 	wrapped = false
 	hubSeen = 0        // hub reveals already watched: GLaDOS spoken flags word 2 (bit c-1 = course c), plus SOLO_HUB_SEEN_TUBES
+	ach = 0            // achievement state kept across runs (solo/achievements.nut SOLO_ACH_*)
 }
 
 // Splitscreen does not keep the hub's "already seen" flags between visits, so every hub load replayed the long
@@ -73,13 +74,15 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 	return -1
 }
 
-// file: the six course masks, the six badge words (once the medal words: same bits), then the hub's seen flags
+// file: the six course masks, the six badge words (once the medal words: same bits), the hub's seen flags, then
+// the achievement state (solo/achievements.nut)
 // (older files have only the masks: no badges; or no seen flags: see SoloProgressLoaded)
 ::SoloProgressString <- function() {
 	local s = ""
 	foreach (i, m in SoloProgress.masks) s += (i ? " " : "") + m
 	foreach (m in SoloProgress.badges) s += " " + m
 	s += " " + SoloProgress.hubSeen
+	s += " " + SoloProgress.ach
 	return s
 }
 ::SoloProgressSave <- function() {
@@ -103,14 +106,23 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 ::GetHighestActiveBranch <- function() {
 	return SoloProgressUsable() ? SoloHighestBranch() : SoloNative.GetHighestActiveBranch()
 }
+// Entering calibration starts a fresh run, like a new single-player game: every course (and with it every gesture
+// but the wave, solo/gesture.nut) is locked again. Nothing to clear (a new player, or calibration loaded again
+// after the run was already cleared) = no-op, so the achievement run state set at the first entry stays.
+::SoloProgressNewRun <- function() {
+	local any = SoloProgress.hubSeen != 0
+	for (local i = 0; i < SoloProgress.masks.len(); i++) if (SoloProgress.masks[i] != 0 || SoloProgress.badges[i] != 0) any = true
+	if (!any) { SoloLog("calibration entered: no course progress to reset"); return }
+	try { SoloAchRunReset() } catch (e) { SoloLog("achievement error: " + e) }   // reads the old progress first
+	for (local i = 0; i < SoloProgress.masks.len(); i++) { SoloProgress.masks[i] = 0; SoloProgress.badges[i] = 0 }
+	SoloProgress.hubSeen = 0   // a new run shows each course reveal once again
+	SoloProgressSave()
+	SoloLog("calibration entered: course progress reset")
+}
+
 ::MarkMapComplete <- function(map) {
 	if (SoloProgressUsable() && map == "mp_coop_start") {
-		// finishing calibration starts a fresh run, like a new single-player game: every course (and with it every
-		// gesture but the wave, solo/gesture.nut) is locked again
-		for (local i = 0; i < SoloProgress.masks.len(); i++) { SoloProgress.masks[i] = 0; SoloProgress.badges[i] = 0 }
-		SoloProgress.hubSeen = 0   // a new run shows each course reveal once again
-		SoloProgressSave()
-		SoloLog("calibration finished: course progress reset")
+		try { SoloAchCalibDone() } catch (e) { SoloLog("achievement error: " + e) }
 	} else if (SoloProgressUsable()) {
 		local bl = SoloBranchLevel(map)
 		if (bl != null && !SoloLevelDone(bl[0], bl[1])) {
@@ -161,9 +173,11 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 		SoloLog("progress: no hub seen flags in the file - assuming reveals up to course " + (h < 5 ? h : 5) + " were seen")
 		SoloProgressSave()
 	} else SoloProgress.hubSeen = 0
+	SoloProgress.ach = seenAt + 1 < tok.len() ? tok[seenAt + 1].tointeger() : 0
 	local first = !SoloProgress.loaded
 	SoloProgress.loaded = true
 	SoloLog("progress loaded: [" + SoloProgressString() + "] highest branch " + SoloHighestBranch())
+	if (first && GetMapName() == "mp_coop_start") SoloProgressNewRun()   // before the waiters (gestures) read it
 	if (first) SoloProgressRunWaiters()
 	// no progress file yet = calibration not done (the menu's "혼자 플레이" then starts mp_coop_start). Reaching the hub
 	// means calibration is over: create the file now, so the next menu start goes straight to the hub.

@@ -7,7 +7,7 @@
 // (the plugin: SoloRadialWaitSecs, kept as the item's secs; shown as n..1): portal > countdown > button opens
 // the portal and presses 3 s later. Followed by a button / lever ping the bot walks up during the wait and works it at
 // zero; followed by a portal ping it fires at zero (so the human can act on zero at the same moment).
-// When the run is over the stack stays: back in stack mode with the same actions (the stack key runs them again, pings
+// When the run is over the stack stays (unless Options > Play Solo says to clear it: settings.nut): back in stack mode with the same actions (the stack key runs them again, pings
 // add to them). The stop key (B) while it runs stops the run only (the bot stops, the stack stays, back in stack mode);
 // not running, B empties the stack and leaves stack mode. The bot dying stops the run the same way (unless the action
 // was the stacked "die"). Outside stack mode a countdown ping does nothing
@@ -281,7 +281,13 @@
 	if (!SoloStackBotIdle() && !(("over" in r) && r.over)) return
 	r.over <- false
 	r.i++
-	if (r.i >= r.items.len()) { SoloLog("stack: done"); SoloStackHalt(""); return }
+	if (r.i >= r.items.len()) {
+		SoloLog("stack: done")
+		// Options > Play Solo: a finished run empties the stack (settings.nut); by default the actions stay for another run
+		if (SoloSettings.stackEnd == "clear") SoloStackClear("완료")
+		else SoloStackHalt("")
+		return
+	}
 	SoloStackDo()
 }
 Solo.tickFns.append(SoloStackTick)

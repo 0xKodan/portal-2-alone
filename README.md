@@ -28,7 +28,7 @@ Main menu -> **Co-op** -> **혼자 플레이** (Play Alone). A new player starts
 - You can also open a map from the console, e.g. `exec solo; ss_map mp_coop_lobby_3`.
 - For development, `.\tools\launch.ps1 -Map mp_coop_doors` launches the game straight into a map.
 
-Note: the mod turns on `sv_cheats 1`, which the bot's view and portal handling need.
+Note: with Options > Play Solo > achievements off (the default) the mod turns on `sv_cheats 1`. With it on, `sv_cheats` stays 0 so Steam achievements unlock; the mod runs the few cheat commands it needs through its plugin.
 
 ## Directing the bot
 
