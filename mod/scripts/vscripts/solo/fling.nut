@@ -166,7 +166,7 @@
 		}
 		if (!SoloFlingRoom(f)) continue
 		local v = SoloFlingVelocity(f, P)
-		if (v != null) return { pos = f, v = v }
+		if (v != null && SoloFlingRunupOk(f, v)) return { pos = f, v = v }
 	}
 	local dv = SoloFlingDropVelocity(spot, P)
 	if (dv != null) return { pos = spot, v = dv, drop = true }
@@ -189,7 +189,7 @@
 			local cost = (f - from).Length()
 			if (cost >= bestD) continue
 			local v = SoloFlingVelocity(f, P)
-			if (v == null) continue
+			if (v == null || !SoloFlingRunupOk(f, v)) continue
 			bestD = cost; best = { pos = f, v = v }
 		}
 	}
@@ -207,6 +207,7 @@
 }
 ::SoloFlingLaunchSearch <- function(portal) {
 	local P = portal.GetOrigin(), from = SoloBotFloor()
+	SoloRefreshObstacles()   // once for the run-up checks (SoloFlingRunupOk)
 	// Prefer the bot's own ledge over a similar spot across the pit.
 	local ledge = SoloFlingLedge(from, P)
 	if (ledge != null) {
@@ -540,10 +541,14 @@
 // close to it (the line checks miss the box corners), the bot stopped short and only jumped in place
 // (mp_coop_paint_walljumps).
 ::SoloFlingRunupStart <- function(L) {
+	SoloRefreshObstacles()   // (built by path searches: none had run yet when the test ordered the fling)
+	return SoloFlingRunupFrom(L.pos, L.v)
+}
+::SoloFlingRunupFrom <- function(pos, v) {
+	local L = { pos = pos, v = v }
 	local h = SoloFlat(L.v)
 	if (h.Length() < 1.0) return L.pos
 	local dir = SoloNorm(h), best = L.pos
-	SoloRefreshObstacles()   // (built by path searches: none had run yet when the test ordered the fling)
 	for (local k = 8.0; k <= SOLO_FLING_RUNUP; k += 8.0) {
 		local c = L.pos - dir * k
 		local f = SoloFindFloor(c.x, c.y, L.pos.z + 4, L.pos.z - 4)
@@ -554,6 +559,16 @@
 		best = f
 	}
 	return best
+}
+
+// native: a takeoff with no room to run up behind it is no launch spot - the standing jump leaves with no horizontal
+// speed and comes back down on the ledge. mp_coop_fling_3's high grate: the jump ran diagonally away from the wall the
+// bot stood 20u from, so the run-up's first spot already had the wall inside the hull and the bot jumped in place.
+// The planned speed is reached within a few units (0 -> 175 in ~13u), so a short run-up is enough.
+::SOLO_FLING_MIN_RUNUP <- 16.0
+::SoloFlingRunupOk <- function(f, v) {
+	if (!SOLO_NATIVE_MOVE || SoloFlat(v).Length() < 1.0) return true
+	return SoloFlat(SoloFlingRunupFrom(f, v) - f).Length() >= SOLO_FLING_MIN_RUNUP - 0.5
 }
 
 ::SoloFlingRunOrLaunch <- function(f) {
