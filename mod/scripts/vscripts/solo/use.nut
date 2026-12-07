@@ -2010,6 +2010,9 @@ Solo.tickFns.append(SoloSwapHandTick)
 ::SoloBehindDoor <- function(sig) {
 	local eye = Solo.human.EyePosition(), v = sig.pos - eye, dist = v.Length()
 	if (dist < 1) return null
+	// a ping on the top of an entity floor (a lobby platform is a func_door_rotating: mp_coop_lobby_3) is a floor
+	// ping, never a door's face - the world trace goes on through it all the same
+	if ("normal" in sig && sig.normal != null && sig.normal.z > 0.7) return null
 	local dir = v * (1.0 / dist)
 	local tr = SoloTrace(eye, eye + dir * (dist + 600), Solo.human)
 	local worldDist = (tr.pos - eye).Length()

@@ -470,7 +470,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 			break
 		}
 		if ("bodyFloor" in sig && sig.bodyFloor != null) {
-			SoloBotCommandMovePing({ pos = sig.bodyFloor, normal = Vector(0, 0, 1), dir = ping.dir, isFloor = true, isWall = false }, sig.pos)
+			SoloBotCommandMovePing({ pos = sig.bodyFloor, normal = Vector(0, 0, 1), rawNormal = ping.normal, dir = ping.dir, isFloor = true, isWall = false }, sig.pos)
 			break
 		}
 		if (!("funnelEnt" in sig)) ping = SoloPingThroughHole(ping)
