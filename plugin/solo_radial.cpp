@@ -49,6 +49,8 @@ static int g_cmdClient = -1;
 
 static void Log(const char* s) { if (g_Msg) g_Msg("[SOLO-PLUGIN] %s\n", s); }
 
+#include "solo_sigs.h"
+
 // IVEngineServer::PrecacheModel(const char*, bool preload) - vtable slot 5 (references "CVEngineServer::PrecacheModel:
 // '%s' overflow", tools/pe_vtable.py); returns the model index
 static int PrecacheModel(const char* name) {
@@ -102,34 +104,34 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
 
 // Korean (an "Asian" language to vgui): a scheme font that is not on vguimatsurface's short list of Asian-capable
 // fonts gets only Latin-1 from itself and everything else from the fallback (Tahoma -> Windows' Korean font, wide
-// spaced). The list is { "Marlett", NULL } at RVA 0x1364E4, read by an inlined stricmp loop through four absolute
-// references (RVA 0x13F84 cmp [list],esi / 0x13F8B mov eax,list / 0x13FAB cmp [esi*4+list],0 / 0x13FB3 lea eax,
-// [esi*4+list]). They are pointed at a longer list of our own, so the result screen's Hangul is drawn in Pretendard
-// too. ("Pretendard SemiBold" is a family of its own to Windows; Pretendard Bold is "Pretendard" at weight 700.)
+// spaced). The list is { "Marlett", NULL }, read by an inlined stricmp loop through four absolute references (cmp
+// [list],esi / mov eax,list / cmp [esi*4+list],0 / lea eax,[esi*4+list]: AsianFontRef0..3). They are pointed at a
+// longer list of our own, so the result screen's Hangul is drawn in Pretendard too. ("Pretendard SemiBold" is a
+// family of its own to Windows; Pretendard Bold is "Pretendard" at weight 700.)
 static const char* g_asianFonts[] = { "Marlett", "Pretendard", "Pretendard SemiBold", nullptr };
 static void PatchAsianFontList() {
-    HMODULE ms = GetModuleHandleA("vguimatsurface.dll");
-    if (!ms) { Log("font list: vguimatsurface.dll not loaded"); return; }
-    unsigned char* base = reinterpret_cast<unsigned char*>(ms);
-    const char** list = reinterpret_cast<const char**>(base + 0x1364E4);
-    static const unsigned int refs[4] = { 0x13F84, 0x13F8B, 0x13FAB, 0x13FB3 };
+    if (!GetModuleHandleA("vguimatsurface.dll")) { Log("font list: vguimatsurface.dll not loaded"); return; }
+    char* refs[4] = { Sig(SIG_AsianFontRef0), Sig(SIG_AsianFontRef1), Sig(SIG_AsianFontRef2), Sig(SIG_AsianFontRef3) };
+    for (char* r : refs) if (!r) { Log("font list: code not found - Hangul stays on the fallback font"); return; }
     void* want = g_asianFonts;
+    const char** list = nullptr;
     int ours = 0;
-    for (unsigned int r : refs) {
-        void* v = *reinterpret_cast<void**>(base + r);
-        if (v == want) ours++;
-        else if (v != list) { Log("font list: unexpected bytes - Hangul stays on the fallback font"); return; }
+    for (char* r : refs) {
+        void* v = *reinterpret_cast<void**>(r);
+        if (v == want) { ours++; continue; }
+        if (!list) list = static_cast<const char**>(v);
+        if (v != list) { Log("font list: unexpected bytes - Hangul stays on the fallback font"); return; }
     }
     if (ours == 4) return;
-    if (IsBadReadPtr(list[0], 8) || strcmp(list[0], "Marlett") != 0) { Log("font list: unexpected list - left alone"); return; }
-    for (unsigned int r : refs) {
+    if (!list || IsBadReadPtr(list, 8) || IsBadReadPtr(list[0], 8) || strcmp(list[0], "Marlett") != 0) { Log("font list: unexpected list - left alone"); return; }
+    for (char* r : refs) {
         DWORD old;
-        void** at = reinterpret_cast<void**>(base + r);
+        void** at = reinterpret_cast<void**>(r);
         if (!VirtualProtect(at, sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) { Log("font list: VirtualProtect failed"); return; }
         *at = want;
         VirtualProtect(at, sizeof(void*), old, &old);
+        FlushInstructionCache(GetCurrentProcess(), at, sizeof(void*));
     }
-    FlushInstructionCache(GetCurrentProcess(), base + 0x13F80, 0x40);
     Log("font list: Pretendard and Pretendard SemiBold count as Asian-capable fonts");
 }
 
@@ -380,17 +382,14 @@ static bool HandleIs(void* ent, int idx) {
 static void ProbeLasers(const CCommand& args) {
     const int request = atoi(args.argv[1]);
     char line[256];
-    HMODULE server = GetModuleHandleA("server.dll");
-    if (server && g_edictBase) __try {
-        char* base = reinterpret_cast<char*>(server);
-        auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
-        auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-        if (nt->FileHeader.TimeDateStamp == 0x6AA0746A && nt->OptionalHeader.SizeOfImage == 0x978000) {
+    char* strikeThink = Sig(SIG_LaserStrikeThink);
+    if (g_edictBase) __try {
+        if (strikeThink) {
             for (int i = 2; i < args.argc; i++) {
                 int idx = atoi(args.argv[i]);
                 if (idx <= 0 || idx >= 2048) continue;
                 auto* ent = static_cast<char*>(EdictEnt(g_edictBase + idx * g_edictSize));
-                if (!HandleIs(ent, idx) || *reinterpret_cast<char**>(ent + 0xC) != base + 0x3B5A40) continue;
+                if (!HandleIs(ent, idx) || *reinterpret_cast<char**>(ent + 0xC) != strikeThink) continue;
                 auto* start = reinterpret_cast<const float*>(ent + 0x768);
                 auto* end = reinterpret_cast<const float*>(ent + 0x774);
                 unsigned int reflector = *reinterpret_cast<unsigned int*>(ent + 0x764);
@@ -401,7 +400,7 @@ static void ProbeLasers(const CCommand& args) {
                     request, cube, start[0], start[1], start[2], end[0], end[1], end[2]);
                 ServerCommand(line);
             }
-        } else Log("laser probe: unknown server build");
+        } else Log("laser probe: StrikeThink not found in server.dll");
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("laser probe: fault"); }
     _snprintf_s(line, sizeof(line), _TRUNCATE,
         "script if (\"SoloLaserSampleDone\" in getroottable()) SoloLaserSampleDone(%d)\n", request);
@@ -474,11 +473,11 @@ static void FindFirerOffsets(int* out, int* n, int max) {
 // there). Found by its opening: push ebp; mov ebp,esp; push esi; push edi; mov edi,[ebp+8]; mov esi,ecx; push edi;
 // lea ecx,[esi+<firer offset>].
 // The portal's edge flames (particle "portal_edge") are coloured on the CLIENT once, when the portal activates
-// (client.dll C_Prop_Portal, 0x10288310 -> 0x10288130): the portal's team, overridden by its firer's current team when
+// (client.dll C_Prop_Portal, SIG_ClientEdgeRebuild): the portal's team, overridden by its firer's current team when
 // it has a firer, then never again while it stays open. A calibration pedestal gun's portal opens with the other
 // player as firer (the players' teams are flipped for the shot), so after a swap the flames kept the other character's
 // colour (an extra blue aura on P-body's yellow portal, yellow on Atlas's) though team and firer were mended.
-// After a firer change, once the client has the new firer, the edge is rebuilt: 0x10288130(this, NULL) stops the old
+// After a firer change, once the client has the new firer, the edge is rebuilt: EdgeRebuild(this, NULL) stops the old
 // particle (this+0x3528) and makes a new one in the current colour. Only for an edge that exists (an open portal).
 struct EdgeRefresh { int idx; int firer; int ticks; };   // firer: entity index (client and server handles differ in their serial bits)
 static EdgeRefresh g_edgeRefresh[16];
@@ -500,14 +499,12 @@ static void* ClientEnt(int idx) {
 }
 static void EdgeRefreshFrame() {
     if (!g_edgeRefreshN) return;
-    static int build = -1;   // client.dll bytes of the edge function checked once: 1 known, 0 differs
-    static char* client = nullptr;
+    static int build = -1;   // the client's edge function looked for once: 1 found, 0 not
+    static char* rebuild = nullptr;
     if (build < 0) {
-        client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
-        static const unsigned char want[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x56, 0x8B, 0xF1, 0x8B, 0x86, 0x28, 0x35, 0x00, 0x00, 0x57 };
-        build = 0;
-        if (client) __try { build = memcmp(client + 0x288130, want, sizeof(want)) == 0 ? 1 : 0; } __except (EXCEPTION_EXECUTE_HANDLER) {}
-        if (!build) Log("portal edge: client.dll bytes differ, edge colour not refreshed");
+        rebuild = Sig(SIG_ClientEdgeRebuild);   // (its pattern holds the edge particle's offset, +0x3528)
+        build = rebuild ? 1 : 0;
+        if (!build) Log("portal edge: client.dll edge function not found, edge colour not refreshed");
     }
     for (int i = g_edgeRefreshN - 1; i >= 0; i--) {
         EdgeRefresh& r = g_edgeRefresh[i];
@@ -522,7 +519,7 @@ static void EdgeRefreshFrame() {
             if (!ready && r.ticks > -600) done = false;
             else if (ready) {
                 typedef void(__thiscall * EdgeFn)(void*, void*);
-                reinterpret_cast<EdgeFn>(client + 0x288130)(e, nullptr);
+                reinterpret_cast<EdgeFn>(rebuild)(e, nullptr);
                 char m[64]; _snprintf_s(m, sizeof(m), _TRUNCATE, "portal edge %d: recoloured", r.idx); Log(m);
             } else {
                 char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "portal edge %d: not refreshed (client firer 0x%X, edge %d)", r.idx,
@@ -615,26 +612,26 @@ static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
 // showed the old cube or nothing for a few ticks. This does it the way the game moves a held object through a portal:
 // with m_bSilentDropAndPickup set, ForceDropOfCarriedPhysObjects(NULL) on every old holder, then PickupObject(cube,
 // false) on every new holder - all in one server call, so the clients get one consistent state.
-// Portal 2 server.dll (build checked below): CPortal_Player vtable slot 0x6E8 = PickupObject(CBaseEntity*, bool)
+// Portal 2 server.dll (slots checked below): CPortal_Player vtable slot 0x6E8 = PickupObject(CBaseEntity*, bool)
 // (opens "can't pick up what you stand on", CanPickupObject, PlayerPickupObject, TLK_PLAYER_PICKED_UP_ITEM), slot 0x6EC
 // = ForceDropOfCarriedPhysObjects(CBaseEntity*) (queues a "ForceDropPhysObjects" input inside a physics callback, else
 // drops with m_bForcingDrop, +0x1364, set around it). m_bSilentDropAndPickup is +0x13A8 (datadesc), set by the game's
 // own re-grab through a portal (0x10382FD0); here only around the pickup (see below).
-static bool ServerBuildKnown(char** baseOut) {
-    HMODULE server = GetModuleHandleA("server.dll");
-    if (!server) return false;
+// both players' vtables hold PickupObject / ForceDropOfCarriedPhysObjects in the slots used below
+static bool PlayerSlotsKnown(void* const* players) {
+    char* pickup = Sig(SIG_PortalPlayerPickup);
+    char* drop = Sig(SIG_PortalPlayerForceDrop);
+    if (!pickup || !drop) return false;
     __try {
-        char* base = reinterpret_cast<char*>(server);
-        auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
-        auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-        if (nt->FileHeader.TimeDateStamp != 0x6AA0746A || nt->OptionalHeader.SizeOfImage != 0x978000) return false;
-        if (baseOut) *baseOut = base;
+        for (int i = 0; i < 2; i++) {
+            void** vt = *reinterpret_cast<void** const*>(players[i]);
+            if (vt[0x6E8 / 4] != pickup || vt[0x6EC / 4] != drop) return false;
+        }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 static bool Handover(const CCommand& args) {
     if (!g_edictBase) { Log("handover: edicts unknown"); return false; }
-    if (!ServerBuildKnown(nullptr)) { Log("handover: unknown server build"); return false; }
     const int pairs = (args.argc - 2) / 3;
     if (pairs < 1 || pairs > 2) return false;
     void* cube[2] = {}; void* to[2] = {}; void* from[2] = {};
@@ -654,6 +651,7 @@ static bool Handover(const CCommand& args) {
     // (user 2026-12-01) - the game sets it there only because the same player picks the object right back up.
     void* players[2] = { EdictEnt(g_edictBase + 1 * g_edictSize), EdictEnt(g_edictBase + 2 * g_edictSize) };
     if (!HandleIs(players[0], 1) || !HandleIs(players[1], 2)) { Log("handover: bad players"); return false; }
+    if (!PlayerSlotsKnown(players)) { Log("handover: player pickup / drop functions not where expected"); return false; }
     bool ok = true;
     __try {
         // every old holder lets go first: a player already carrying something does not pick up another
@@ -1319,11 +1317,13 @@ static unsigned int GelOnBridge(const float* pos, const float* axis) {
 
     // CProjectedWallEntity's IPaintableEntity subobject exposes the paint power at a point.
     // Verify the server layout and method before calling it on the ray's hit entity.
-    const auto* server = reinterpret_cast<const char*>(GetModuleHandleA("server.dll"));
-    if (!server || *reinterpret_cast<const char* const*>(wall) != server + 0x68c964) return 0;
+    const char* wallVt = SigAbs(SIG_BridgeWallVt);
+    const char* paintableVt = SigAbs(SIG_BridgePaintableVt);
+    const char* pointPower = Sig(SIG_BridgePaintPower);
+    if (!wallVt || !paintableVt || !pointPower || *reinterpret_cast<const char* const*>(wall) != wallVt) return 0;
     auto* paintable = wall + 0x3bc;
     const auto* vtable = *reinterpret_cast<const char* const* const*>(paintable);
-    if (reinterpret_cast<const char*>(vtable) != server + 0x68c94c || vtable[1] != server + 0x3d8b70 ||
+    if (reinterpret_cast<const char*>(vtable) != paintableVt || vtable[1] != pointPower ||
         memcmp(vtable[1], "\x55\x8b\xec\x8b\x45\x08\xf3\x0f\x10\x00", 10) != 0 ||
         *reinterpret_cast<const int*>(paintable + 0x3c) <= 0 ||
         !*reinterpret_cast<const void* const*>(paintable + 0x48)) return 0;
@@ -1405,9 +1405,9 @@ static unsigned int ProbeGel(const CCommand& args, int count, bool wall) {
 
 // ---- swap counter on the game's own challenge-mode HUD (CHUDChallengeStats: lower right, black 0 0 0 180 box) ----
 // The element only draws on challenge maps and shows the co-op game rules' portal count (+0x70). Two patches in
-// client.dll (this build; the bytes are checked first, nothing is written if they differ):
-//   IsChallengeMap (0x103B19B0)  -> mov al, [g_hudShow]; ret
-//   OnThink count  (0x103B1E8A)  mov eax, [g_pGameRules] -> mov eax, [g_fakeRulesPtr]   (count = g_fakeRules[0x70/4])
+// client.dll (found by signature; nothing is written when one is missing):
+//   IsChallengeMap (SIG_IsChallengeMap)  -> mov al, [g_hudShow]; ret
+//   OnThink count  (SIG_HudCountRules)   mov eax, [g_pGameRules] -> mov eax, [g_fakeRulesPtr]   (count = g_fakeRules[0x70/4])
 // The portals label gets its text here ("스왑:"). The .res (mod/vpk/resource/ui/hud_challenge_stats_panel.res, also
 // read by single-player challenge mode) defaults to the stock box; CounterVisible switches it to the co-op one.
 //   solo_hud <show 0|1> <swaps> <gold> <silver> <bronze>   (gold -1: no targets) -> script SoloHudDone(1|0)
@@ -1429,100 +1429,86 @@ static bool HudWrite(char* at, const unsigned char* with, size_t n) {
     return true;
 }
 
-// The client player reset queues ss_force_primary_fullscreen 0 or 1 (RVA 0x27DC3A).
+// The client player reset queues ss_force_primary_fullscreen 0 or 1 (SIG_ViewResetCall: call [edx+1Ch]).
 // Keep the current view during co-op: solo.cfg selects fullscreen before the map loads,
 // and the TAB binding temporarily selects PIP. Forward the original command in other modes.
 static bool g_coopView = false;
-static char* g_viewClient = nullptr;
+static char* g_viewCall = nullptr;   // the patched call (null: not patched)
 static const unsigned char g_viewCommand[] = { 0x8B, 0x01, 0x8B, 0x50, 0x1C, 0xFF, 0xD2 };
+// the viewport code's two ConVar parent pointers (ss_force_primary_fullscreen, ss_pipsplit), as its instructions read them
+static char** g_viewFullscreenConVar = nullptr;
+static char** g_viewPipConVar = nullptr;
 
-static int ClientConVarInt(size_t parentRva) {
-    const char* parent = *reinterpret_cast<char**>(g_viewClient + parentRva);
+static int ClientConVarInt(char** parentPtr) {
+    const char* parent = *parentPtr;
     return *reinterpret_cast<const int*>(parent + 0x30);
 }
 
 static void __fastcall KeepSoloView(void* engine, void*, const char* command) {
-    if (g_coopView && (ClientConVarInt(0x9F5104) != 0 || ClientConVarInt(0x9F4FA4) == 2)) return;
+    if (g_coopView && (ClientConVarInt(g_viewFullscreenConVar) != 0 || ClientConVarInt(g_viewPipConVar) == 2)) return;
     typedef void(__thiscall* ClientCmd)(void*, const char*);
     (*reinterpret_cast<ClientCmd**>(engine))[7](engine, command);
 }
 
 static void PatchViewReset() {
-    if (g_viewClient) return;
-    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
-    if (!client) return;
-    // Both ConVar parent pointers are read from these instructions by the viewport code.
-    // Validate their operands and the two reset commands before replacing the virtual call.
-    const unsigned fullscreenParent = reinterpret_cast<unsigned>(client + 0x9F5104);
-    const unsigned pipParent = reinterpret_cast<unsigned>(client + 0x9F4FA4);
-    const char resetOff[] = "ss_force_primary_fullscreen 0";
-    const char resetOn[] = "ss_force_primary_fullscreen 1";
-    char* call = client + 0x27DC4C;
-    if (!HudBytes(call, g_viewCommand, sizeof(g_viewCommand))
-        || !HudBytes(client + 0x1CD1A3, reinterpret_cast<const unsigned char*>(&fullscreenParent), sizeof(fullscreenParent))
-        || !HudBytes(client + 0x1CD1F5, reinterpret_cast<const unsigned char*>(&pipParent), sizeof(pipParent))
-        || !HudBytes(client + 0x7BC304, reinterpret_cast<const unsigned char*>(resetOff), sizeof(resetOff))
-        || !HudBytes(client + 0x7BC324, reinterpret_cast<const unsigned char*>(resetOn), sizeof(resetOn))) {
-        Log("view: client.dll bytes differ, using scripted fullscreen recovery");
+    if (g_viewCall) return;
+    if (!GetModuleHandleA("client.dll")) return;
+    char* call = Sig(SIG_ViewResetCall);
+    char** fullscreen = reinterpret_cast<char**>(SigAbs(SIG_ViewFullscreenConVar));
+    char** pip = reinterpret_cast<char**>(SigAbs(SIG_ViewPipConVar));
+    if (!call || !fullscreen || !pip || !HudBytes(call, g_viewCommand, sizeof(g_viewCommand))) {
+        Log("view: client.dll code not found, using scripted fullscreen recovery");
         return;
     }
+    g_viewFullscreenConVar = fullscreen;
+    g_viewPipConVar = pip;
     unsigned char patch[] = { 0xE8, 0, 0, 0, 0, 0x90, 0x90 };
     const unsigned rel = reinterpret_cast<unsigned>(&KeepSoloView) - reinterpret_cast<unsigned>(call + 5);
     memcpy(patch + 1, &rel, sizeof(rel));
-    g_viewClient = client;
-    if (HudWrite(call, patch, sizeof(patch))) Log("view: guarded fullscreen reset");
-    else g_viewClient = nullptr;
+    if (HudWrite(call, patch, sizeof(patch))) { g_viewCall = call; Log("view: guarded fullscreen reset"); }
 }
 
 static void UnpatchViewReset() {
-    if (!g_viewClient) return;
-    HudWrite(g_viewClient + 0x27DC4C, g_viewCommand, sizeof(g_viewCommand));
-    g_viewClient = nullptr;
+    if (!g_viewCall) return;
+    HudWrite(g_viewCall, g_viewCommand, sizeof(g_viewCommand));
+    g_viewCall = nullptr;
 }
 
 // Entrance sign (vgui_screen mp_progress_sign) on the Art Therapy maps: the map's SetMapBranchAndLevel()
 // (debug_scripts/mp_coop_transition_list.nut) sends "lobby_select_day 6" and "coop_lobby_select_level 6 N 1". The game
 // rules take branch 1..6 for the level command, but lobby_select_day only stores days 0..5 (cmp esi, 5; ja) - in
-// server.dll (RVA 0x35122A, CPortalMPGameRules +0x25C, networked) and in client.dll's copy (RVA 0x2A3312,
+// server.dll (SIG_DayLimitServer, CPortalMPGameRules +0x25C, networked) and in client.dll's copy (SIG_DayLimitClient,
 // C_PortalMPGameRules +0x50). So the current branch stays 0, and the sign (CVGUI_MP_ProgressSignScreen) skips its update
 // while it is 0 and keeps the .res defaults "Branch 1", "00", "None". A Valve bug (the DLC course came later): raise
 // both limits to 6. The rest is there for day 6: the level command, its 9 levels, the track name, the save's Track6.
-static void PatchDayLimit(const char* dll, size_t rva, const unsigned char* want, size_t n, size_t at6) {
-    char* base = reinterpret_cast<char*>(GetModuleHandleA(dll));
-    if (!base) { Log("progress sign: module missing"); return; }
-    char* at = base + rva;
-    if (!HudBytes(at, want, n)) { char m[96]; _snprintf(m, sizeof(m), "progress sign: %s bytes differ, day 6 not patched", dll); Log(m); return; }
+// The signature is "mov esi, eax; add esp, 4; cmp esi, 5; ja ..; cmp [..], esi": the limit is the byte at +7.
+static void PatchDayLimit(const char* dll, char* at) {
+    if (!at) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "progress sign: %s code not found, day 6 not patched", dll); Log(m); return; }
     const unsigned char six = 0x06;
-    if (HudWrite(at + at6, &six, 1)) { char m[96]; _snprintf(m, sizeof(m), "progress sign: %s lobby_select_day takes day 6", dll); Log(m); }
+    if (HudWrite(at + 7, &six, 1)) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "progress sign: %s lobby_select_day takes day 6", dll); Log(m); }
 }
 static void PatchProgressSignDay() {
     static bool done = false;
     if (done) return;
     done = true;
-    // mov esi, eax; add esp, 4; cmp esi, 5; ja +13h; cmp [ebx+25Ch], esi
-    static const unsigned char sv[] = { 0x8B, 0xF0, 0x83, 0xC4, 0x04, 0x83, 0xFE, 0x05, 0x77, 0x13, 0x39, 0xB3, 0x5C, 0x02, 0x00, 0x00 };
-    // mov esi, eax; add esp, 4; cmp esi, 5; ja +0Dh; cmp [edi+50h], esi
-    static const unsigned char cl[] = { 0x8B, 0xF0, 0x83, 0xC4, 0x04, 0x83, 0xFE, 0x05, 0x77, 0x0D, 0x39, 0x77, 0x50 };
-    PatchDayLimit("server.dll", 0x351225, sv, sizeof(sv), 7);
-    PatchDayLimit("client.dll", 0x2A330D, cl, sizeof(cl), 7);
+    PatchDayLimit("server.dll", Sig(SIG_DayLimitServer));
+    PatchDayLimit("client.dll", Sig(SIG_DayLimitClient));
 }
 
 // The native ping trace clips against tractor beams, then represents a beam hit as world geometry.
 // Tag that synthetic trace so the menu can offer both riding and walking. A second pass skips
 // only the beam loop and saves the game's ordinary ping target for the walking choice.
-static constexpr size_t kFunnelTraceSite = 0x3C23ED;
-static constexpr size_t kFunnelMenuSite = 0x3C2894;
-static constexpr size_t kFunnelLoopSite = 0x3C224B;
-static constexpr size_t kRadialSetupSite = 0x3C295E;
-static constexpr size_t kRadialSignifySite = 0x3C4B3C;
-static const unsigned char kFunnelTraceOriginal[] = { 0x66, 0x83, 0x4D, 0xE2, 0x20 };
-static const unsigned char kFunnelMenuOriginal[] = { 0x8D, 0x4D, 0xA0, 0x51, 0xE8, 0xD3, 0x18, 0xEE, 0xFF };
-static unsigned char g_funnelLoopOriginal[] = { 0x33, 0xFF, 0x39, 0x3D, 0, 0, 0, 0 };
-static const unsigned char kRadialSetupOriginal[] = { 0xE8, 0x1D, 0xF1, 0xFF, 0xFF };
-static const unsigned char kRadialSignifyOriginal[] = { 0xE8, 0x2F, 0xFC, 0xFF, 0xFF };
+// (the patched sites: SIG_FunnelTraceSite, SIG_FunnelMenuSite, SIG_FunnelLoopSite, SIG_PortalBranchSite and the menu's
+// calls SIG_RadialSetupSite, SIG_RadialSignifySite, SIG_PartnerPingSite, SIG_OwnPingSite - PatchFunnelMenu)
 static const char g_funnelContext[] = "World.SoloFunnel";
 static const char kCatapultContext[] = "Entity.SoloCatapult";
-static char* g_funnelClient = nullptr;
+static char* g_funnelClient = nullptr;   // client.dll once the menu patches are in (null: not installed)
+// the game functions the menu hooks call on (looked up by PatchFunnelMenu, which installs nothing without all of them)
+static char* g_resolveRadialFn = nullptr;   // the menu's ping trace and context (slot, mode)
+static char* g_setupRadialFn = nullptr;     // the menu's setup (context, handle, pos, normal, mode)
+static char* g_signifyFn = nullptr;         // the menu's signify (panel, command)
+static char* g_localPingFn = nullptr;       // shows a ping on this screen
+static void** g_engineClientPtr = nullptr;  // the client's IVEngineClient pointer
 static char* g_funnelTraceContinue = nullptr;
 static char* g_funnelMenuContinue = nullptr;
 static char* g_funnelMenuReady = nullptr;
@@ -1545,21 +1531,19 @@ struct FunnelWalkTarget {
 static FunnelWalkTarget g_funnelWalk[2];
 static FunnelWalkTarget* g_samplingFunnelWalk = nullptr;
 
-// A ping on an open portal: client 0x3C21BF takes the portal's menu (Portal.Orange / Portal.Blue) as soon as the ray
+// A ping on an open portal: client SIG_PortalBranchSite takes the portal's menu (Portal.Orange / Portal.Blue) as soon as the ray
 // meets a portal (UTIL_Portal_FirstAlongRay) and never looks at tractor beams. A second pass skips that branch with the
 // trace cut at the portal (PortalBranch) so the beam loop runs: a beam on the ray before the portal gives the menu
 // "Portal.Orange.SoloFunnel" / "Portal.Blue.SoloFunnel" (radialmenu.txt: the portal's wedges and funnel_ride), its
 // funnel_ride sent at the point on the beam (SignifyFunnelRadial).
-static constexpr size_t kPortalBranchSite = 0x3C21BF;
-static const unsigned char kPortalBranchOriginal[] = { 0x85, 0xFF, 0x74, 0x48, 0x8B, 0xCF };
-static char* g_portalBranchContinue = nullptr;   // 0x3C21C5: the portal's menu
-static char* g_portalBranchNone = nullptr;       // 0x3C220B: no portal on the ray
+static char* g_portalBranchContinue = nullptr;   // the portal's menu (right after the patched 6 bytes)
+static char* g_portalBranchNone = nullptr;       // no portal on the ray (the je's target)
 static FunnelWalkTarget g_portalFunnel[2];
 static FunnelWalkTarget* g_samplingPortalFunnel = nullptr;
 static bool g_menuPortalFunnel = false;   // the menu open now is a portal's with a funnel in front of it
 
 static int RadialSlot() {
-    void* engine = *reinterpret_cast<void**>(g_funnelClient + 0x9AA22C);
+    void* engine = *g_engineClientPtr;
     typedef int(__thiscall* GetActiveSlot)(void*);
     return (*reinterpret_cast<GetActiveSlot**>(engine))[0x1FC / sizeof(void*)](engine);
 }
@@ -1587,18 +1571,22 @@ static bool FloorButtonContext(const char* context) {
 // The ping menu's icon that hangs on what the bot holds, set on the menu's buttons right after the menu takes its
 // section (radialmenu.txt gives the empty-handed one): the look wedge with a reflection cube in hand (the bot bends the
 // laser).
-// The menu as client 0x3C1A80 finds it: CHud for the active slot (0x12CCB0, -1), FindElement("CRadialMenu") (0x12D4C0);
-// its 9 CRadialButton* at +0x1C4, a button's command (vfunc 0x3F8 -> KeyValues, GetString 0x62FAD0), its icon
-// CRadialButton::SetImage 0x3BE0A0 (as the wait wheel, further down).
+// The menu as the game's setup (SIG_SetupRadial) finds it: CHud for the active slot (SIG_GetHud, -1),
+// FindElement("CRadialMenu") (SIG_FindHudElement); its 9 CRadialButton* at +0x1C4, a button's command (vfunc 0x3F8 ->
+// KeyValues, SIG_KeyValuesGetString), its icon CRadialButton::SetImage (SIG_RadialButtonSetImage, as the wait wheel).
 static void RadialHandIcons() {
-    char* client = g_funnelClient;
-    if (!client) return;
+    if (!g_funnelClient) return;
+    char* getHud = Sig(SIG_GetHud);
+    char* findElement = Sig(SIG_FindHudElement);
+    char* getString = Sig(SIG_KeyValuesGetString);
+    char* setImage = Sig(SIG_RadialButtonSetImage);
+    if (!getHud || !findElement || !getString || !setImage) return;
     __try {
         typedef void*(__cdecl * GetHudFn)(int);
         typedef char*(__thiscall * FindFn)(void*, const char*);
-        void* hud = reinterpret_cast<GetHudFn>(client + 0x12CCB0)(-1);
+        void* hud = reinterpret_cast<GetHudFn>(getHud)(-1);
         if (!hud) return;
-        char* menu = reinterpret_cast<FindFn>(client + 0x12D4C0)(hud, "CRadialMenu");
+        char* menu = reinterpret_cast<FindFn>(findElement)(hud, "CRadialMenu");
         if (!menu) return;
         typedef void*(__thiscall * GetCommand)(void*);
         typedef const char*(__thiscall * GetString)(void*, const char*, const char*);
@@ -1608,10 +1596,10 @@ static void RadialHandIcons() {
             if (!button) continue;
             void* kv = (*reinterpret_cast<GetCommand**>(button))[0x3F8 / 4](button);
             if (!kv) continue;
-            const char* c = reinterpret_cast<GetString>(client + 0x62FAD0)(kv, "command", "");
+            const char* c = reinterpret_cast<GetString>(getString)(kv, "command", "");
             const char* icon = nullptr;
             if (c && strcmp(c, "look") == 0) icon = g_botHands == 2 ? "solo/cmd_laser_cube" : "hud/commands/generic_look";
-            if (icon) reinterpret_cast<SetImage>(client + 0x3BE0A0)(button, icon);
+            if (icon) reinterpret_cast<SetImage>(setImage)(button, icon);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: hand icons fault"); }
 }
@@ -1662,7 +1650,7 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
             const bool portal = strncmp(context, "Portal.", 7) == 0;
             if (extra && portal) {
                 typedef bool(__cdecl* ResolveRadial)(int, int);
-                const auto resolve = reinterpret_cast<ResolveRadial>(g_funnelClient + 0x3C1E10);
+                const auto resolve = reinterpret_cast<ResolveRadial>(g_resolveRadialFn);
                 g_samplingPortalFunnel = &g_portalFunnel[slot];
                 resolve(slot, mode);
                 g_samplingPortalFunnel = nullptr;
@@ -1693,7 +1681,7 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
             g_funnelWalk[slot].available = false;
             if (strcmp(context, g_funnelContext) == 0) {
                 typedef bool(__cdecl* ResolveRadial)(int, int);
-                const auto resolve = reinterpret_cast<ResolveRadial>(g_funnelClient + 0x3C1E10);
+                const auto resolve = reinterpret_cast<ResolveRadial>(g_resolveRadialFn);
                 g_samplingFunnelWalk = &g_funnelWalk[slot];
                 resolve(slot, mode);
                 g_samplingFunnelWalk = nullptr;
@@ -1701,7 +1689,7 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
         }
     }
     typedef void(__cdecl* SetupRadial)(const char*, unsigned, const float*, const float*, int);
-    const auto setup = reinterpret_cast<SetupRadial>(g_funnelClient + 0x3C1A80);
+    const auto setup = reinterpret_cast<SetupRadial>(g_setupRadialFn);
     setup(context, handle, pos, normal, mode);
     if (g_coopView && mode == 0) {
         g_menuOnFloorButton = FloorButtonContext(context);
@@ -1711,7 +1699,7 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
 
 static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* command) {
     typedef void(__thiscall* Signify)(void*, const char*);
-    const auto signify = reinterpret_cast<Signify>(g_funnelClient + 0x3C4770);
+    const auto signify = reinterpret_cast<Signify>(g_signifyFn);
     if (command && strcmp(command, "countdown") == 0) g_signifyWait = g_stackStacking ? g_waitSecs : 0;
     if (command && strcmp(command, "countdown") == 0 && g_stackStacking) g_stackWaitPicked = g_waitSecs;
     if (g_coopView && g_menuPortalFunnel && command && strcmp(command, "funnel_ride") == 0) {
@@ -1745,35 +1733,34 @@ static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* comma
     memcpy(fields, &original, sizeof(original));
 }
 
-// client 0x3C3840 shows a ping on this screen: (target entity, pos, normal, pinger entindex, command, time) - the command's
+// client SIG_LocalPing shows a ping on this screen: (target entity, pos, normal, pinger entindex, command, time) - the command's
 // icon over the spot (icon_<command>), the HUD click; a countdown with a time still to come lines up countdown_3 .. go
 // one second apart. The ping menu calls it for the human's own pings; the server's AddLocator message for the others.
-static constexpr size_t kRadialLocalPingFn = 0x3C3840;
 typedef void(__cdecl* LocalPingFn)(void* target, const float* pos, const float* normal, int pinger, const char* command, float t);
 
-// The partner's pings (the server's AddLocator message, client 0x3C45DA -> 0x3C3840) - for the human, the bot's pings: a
+// The partner's pings (the server's AddLocator message, client SIG_PartnerPingSite -> SIG_LocalPing) - for the human, the bot's pings: a
 // stacked action as the bot does it (solo_pingshow). A stacked wait counts down with them, one ping a second
 // (countdown_N .. countdown_1, countdown_go: icon_countdown_N, the low click). The game knows countdown_1..3; 4..9 are
 // shown as its countdown_3 with the icon's name switched to icon_countdown_N for the call (scripts/signifier_textures.txt
 // maps those to materials/vgui/solo/countdown_N).
 // A countdown ping comes back this way to the human too (the menu sends it with a time, 0.3 s): while stacking it is a
 // wait put on the stack, not a countdown now - only its seconds show (countdown_N, N the wheel's: g_stackWaitPicked).
-static constexpr size_t kPartnerPingSite = 0x3C45DA;
-static const unsigned char kPartnerPingOriginal[] = { 0xE8, 0x61, 0xF2, 0xFF, 0xFF };
-static constexpr size_t kCountdown3Icon = 0x81BD50;   // "icon_countdown_3"
+// (the game's "icon_countdown_3": SIG_Countdown3Icon)
 
-// Our own ping commands are not among the game's: 0x3C3840 picks the icon by comparing the command with its own list
-// (look, move_here, .. confused) and draws nothing for any other (it falls through to its end, 0x3C42DB). They are
-// shown as a look ping with the icon's name switched for the call: the "icon_look" the look branch pushes (0x3C3CC8
-// push imm32) points at icon_<command> instead (scripts/signifier_textures.txt maps those to materials/vgui/solo/*):
+// Our own ping commands are not among the game's: SIG_LocalPing picks the icon by comparing the command with its own
+// list (look, move_here, .. confused) and draws nothing for any other (it falls through to its end). They are
+// shown as a look ping with the icon's name switched for the call: the "icon_look" the look branch pushes
+// (SIG_LookIconPush: push imm32) points at icon_<command> instead (scripts/signifier_textures.txt maps those to materials/vgui/solo/*):
 //   lever_pull     the lever's ping menu (radialmenu.txt "Entity.SoloLever")        -> cmd_lever
 //   catapult_ride  the faith plate's (radialmenu.txt "Entity.SoloCatapult")         -> cmd_catapult
 //   funnel_ride    the funnel's (radialmenu.txt "World.SoloFunnel")                 -> cmd_funnel_ride
 //   bot_die        goo or a deadly pit's (radialmenu.txt "World.SoloHazard")        -> cmd_bot_die
-static constexpr size_t kLookIconPush = 0x3C3CC8;   // push "icon_look"
-static constexpr size_t kLookIconName = 0x81BDA4;   // "icon_look"
-static constexpr size_t kPingMarkFlag = 0x3C4122;   // mov bl, 1: the ping gets its floor mark (0x3C4140 test bl)
+// SIG_PingMarkFlag: mov bl, 1 - the ping gets its floor mark (tested a little further on: test bl, bl)
 static const unsigned char kPingMarkOn[] = { 0xB3, 0x01 };
+static char* g_lookIconPush = nullptr;    // push "icon_look" (null: our own icons are drawn as plain look pings)
+static char* g_lookIconName = nullptr;    // the game's "icon_look" it pushes
+static char* g_pingMarkFlag = nullptr;    // mov bl, 1
+static char* g_countdown3Icon = nullptr;  // the game's "icon_countdown_3"
 static const struct { const char* command; const char* icon; } kOwnPingIcons[] = {
     { "lever_pull", "icon_lever_pull" },
     { "catapult_ride", "icon_catapult_ride" },
@@ -1782,7 +1769,7 @@ static const struct { const char* command; const char* icon; } kOwnPingIcons[] =
 };
 
 static void ShowPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
-    const auto ping = reinterpret_cast<LocalPingFn>(g_funnelClient + kRadialLocalPingFn);
+    const auto ping = reinterpret_cast<LocalPingFn>(g_localPingFn);
     {
         char line[160];
         _snprintf_s(line, sizeof(line), _TRUNCATE, "ping shown: %s by %d at %.1f %.1f %.1f (t %.2f)", command ? command : "?", pinger,
@@ -1800,55 +1787,55 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
     if (command && strcmp(command, "button_press") == 0) icon = "icon_floor_put";
     if (command && strcmp(command, "move_here") == 0 && g_pingOwn && g_menuOnFloorButton) icon = "icon_floor_stand";
     if (command && strcmp(command, "look") == 0 && g_botHands == 2) icon = "icon_laser_cube";
-    // bot_die: the icon alone, no floor mark under it (the "command_target_ping" particle, 0x3C0590, drawn only while
-    // the icon branch's `mov bl, 1` at 0x3C4122 holds; made `mov bl, 0` for this call)
+    // bot_die: the icon alone, no floor mark under it (the "command_target_ping" particle, drawn only while the icon
+    // branch's `mov bl, 1` (SIG_PingMarkFlag) holds; made `mov bl, 0` for this call)
     bool noMark = false;
     if (command && strcmp(command, "bot_die") == 0) {
         static const unsigned char markOff[] = { 0xB3, 0x00 };
-        char* site = g_funnelClient + kPingMarkFlag;
-        if (HudBytes(site, kPingMarkOn, sizeof(kPingMarkOn)) && HudWrite(site, markOff, sizeof(markOff))) noMark = true;
+        char* site = g_pingMarkFlag;
+        if (site && HudBytes(site, kPingMarkOn, sizeof(kPingMarkOn)) && HudWrite(site, markOff, sizeof(markOff))) noMark = true;
         else Log("radial: ping floor mark flag not found - bot_die keeps its mark");
     }
     // (no restoring object: __try below rules out unwinding - each way out puts the byte back)
-    if (icon) {
-        char* imm = g_funnelClient + kLookIconPush + 1;
-        const unsigned look = reinterpret_cast<unsigned>(g_funnelClient + kLookIconName);
+    if (icon && g_lookIconPush) {
+        char* imm = g_lookIconPush + 1;
+        const unsigned look = reinterpret_cast<unsigned>(g_lookIconName);
         const unsigned name = reinterpret_cast<unsigned>(icon);
         unsigned char want[5] = { 0x68 };
         memcpy(want + 1, &look, sizeof(look));
         if (HudBytes(imm - 1, want, sizeof(want)) && HudWrite(imm, reinterpret_cast<const unsigned char*>(&name), sizeof(name))) {
             __try { ping(target, pos, normal, pinger, "look", t); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: own ping icon fault"); }
             HudWrite(imm, reinterpret_cast<const unsigned char*>(&look), sizeof(look));
-            if (noMark) HudWrite(g_funnelClient + kPingMarkFlag, kPingMarkOn, sizeof(kPingMarkOn));
+            if (noMark) HudWrite(g_pingMarkFlag, kPingMarkOn, sizeof(kPingMarkOn));
             return;
         }
         command = "look";
     }
+    if (icon) command = "look";
     ping(target, pos, normal, pinger, command, t);
-    if (noMark) HudWrite(g_funnelClient + kPingMarkFlag, kPingMarkOn, sizeof(kPingMarkOn));
+    if (noMark) HudWrite(g_pingMarkFlag, kPingMarkOn, sizeof(kPingMarkOn));
 }
 
-// The human's own ping (the ping menu's signify, client 0x3C48CD -> 0x3C3840)
-static constexpr size_t kOwnPingSite = 0x3C48CD;
-static const unsigned char kOwnPingOriginal[] = { 0xE8, 0x6E, 0xEF, 0xFF, 0xFF };
+// The human's own ping (the ping menu's signify, client SIG_OwnPingSite -> SIG_LocalPing)
 // A move ping is put on the nearest catwalk / light bridge on the ray before the menu's own call draws it: the ping
 // ray passes gratings, solid catwalk models and bridges, a body stops on them (the script sends the bot there with the
 // same trace: radial.nut SoloPingBodyFloor). Done inside the menu's call, so the icon, the click and the floor mark come
 // once, on the human's screen, as the game draws them (a second draw added a second ping; drawn later, from the server's
 // frame, it went to another split screen slot).
-// The ray starts where the menu's own ping trace starts (0x3C1E10): the local player's EyePosition (C_BasePlayer vtable
-// 0x27C, a Vector returned through a hidden pointer). Local player: client 0x8DF20 (C_BasePlayer::GetLocalPlayer(-1)).
-static constexpr size_t kGetLocalPlayer = 0x8DF20;
+// The ray starts where the menu's own ping trace starts (SIG_ResolveRadial): the local player's EyePosition
+// (C_BasePlayer vtable 0x27C, a Vector returned through a hidden pointer). Local player: client SIG_GetLocalPlayer
+// (C_BasePlayer::GetLocalPlayer(-1)).
+static char* g_getLocalPlayerFn = nullptr;
+static char* g_eyeVectorsFn = nullptr;
 static constexpr unsigned SOLO_PING_BODY_MASK = 0x1 | 0x2 | 0x8 | 0x4000;   // solid, window, grate, moveable (= radial.nut)
 // A move ping on a portal carries the portal and no point (FLT_MAX): the menu's ping ray went through it. Its ray is the
-// eye along the view (0x3C2013: C_BasePlayer::EyeVectors, client 0x4E550, thiscall (Vector* fwd, Vector* right, Vector* up)).
+// eye along the view (C_BasePlayer::EyeVectors, client SIG_EyeVectors, thiscall (Vector* fwd, Vector* right, Vector* up)).
 // Our trace does not see portals: it meets the surface the portal is on, which is no floor before the portal. Only what
 // a portal cannot be on counts there - an entity (a light bridge), a grating, a model (a catwalk: "**studio**").
-static constexpr size_t kEyeVectors = 0x4E550;
 static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
-    if (!g_enginetrace || !g_funnelClient) return false;
+    if (!g_enginetrace || !g_funnelClient || !g_getLocalPlayerFn || !g_eyeVectorsFn) return false;
     typedef void*(__cdecl * LocalFn)(int);
-    void* player = reinterpret_cast<LocalFn>(g_funnelClient + kGetLocalPlayer)(-1);
+    void* player = reinterpret_cast<LocalFn>(g_getLocalPlayerFn)(-1);
     if (!player) return false;
     typedef float*(__thiscall * EyeFn)(void*, float*);
     float eyeBuf[3];
@@ -1858,7 +1845,7 @@ static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
     if (viaPortal) {
         float fwd[3] = {};
         typedef void(__thiscall * EyeVecFn)(void*, float*, float*, float*);
-        reinterpret_cast<EyeVecFn>(g_funnelClient + kEyeVectors)(player, fwd, nullptr, nullptr);
+        reinterpret_cast<EyeVecFn>(g_eyeVectorsFn)(player, fwd, nullptr, nullptr);
         if (fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2] < 0.5f) return false;
         for (int i = 0; i < 3; i++) far_[i] = eye[i] + fwd[i] * 8192.0f;
         pos = far_;
@@ -1903,16 +1890,16 @@ static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
     return false;
 }
 // The human inside a tractor beam, looking along it: the ray from the eye stays in the beam for SOLO_RIDE_LOOK units.
-// The beams as the menu's trace loops over them (client 0x3C224B): count [0xA21F30], list [0xA21F24] (each -0xA8C to the
-// entity), the beam's ends at +0xAA4 / +0xAB0, its radius +0xAC0. The point handed on is on the beam's surface ahead (as
+// The beams as the menu's trace loops over them (client SIG_FunnelLoopSite): count g_clientFunnelCount, list
+// g_clientFunnelList (SIG_FunnelList; each -0xA8C to the entity), the beam's ends at +0xAA4 / +0xAB0, its radius +0xAC0. The point handed on is on the beam's surface ahead (as
 // a native beam hit: the script's SoloDirectFunnelPing matches it to the segment), the normal out of the beam.
 static constexpr float SOLO_RIDE_LOOK = 128.0f;
+static char*** g_clientFunnelList = nullptr;
 static bool RidingFunnelTarget(float* outPos, float* outNormal) {
-    char* client = g_funnelClient;
-    if (!client) return false;
+    if (!g_funnelClient || !g_getLocalPlayerFn || !g_eyeVectorsFn || !g_clientFunnelCount || !g_clientFunnelList) return false;
     __try {
         typedef void*(__cdecl * LocalFn)(int);
-        void* player = reinterpret_cast<LocalFn>(client + kGetLocalPlayer)(-1);
+        void* player = reinterpret_cast<LocalFn>(g_getLocalPlayerFn)(-1);
         if (!player) return false;
         typedef float*(__thiscall * EyeFn)(void*, float*);
         float eyeBuf[3];
@@ -1920,10 +1907,10 @@ static bool RidingFunnelTarget(float* outPos, float* outNormal) {
         const float eye[3] = { eyeP[0], eyeP[1], eyeP[2] };
         float fwd[3] = {};
         typedef void(__thiscall * EyeVecFn)(void*, float*, float*, float*);
-        reinterpret_cast<EyeVecFn>(client + kEyeVectors)(player, fwd, nullptr, nullptr);
+        reinterpret_cast<EyeVecFn>(g_eyeVectorsFn)(player, fwd, nullptr, nullptr);
         if (fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2] < 0.5f) return false;
-        const int count = *reinterpret_cast<int*>(client + 0xA21F30);
-        char** list = *reinterpret_cast<char***>(client + 0xA21F24);
+        const int count = *g_clientFunnelCount;
+        char** list = *g_clientFunnelList;
         if (!list || count <= 0 || count > 64) return false;
         for (int i = 0; i < count; i++) {
             if (!list[i]) continue;
@@ -2047,7 +2034,7 @@ static void FixSignify(CCommand& a) {
 }
 
 static void __cdecl PartnerPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
-    const auto ping = reinterpret_cast<LocalPingFn>(g_funnelClient + kRadialLocalPingFn);
+    const auto ping = reinterpret_cast<LocalPingFn>(g_localPingFn);
     char one[16];
     if (g_stackStacking && command && strcmp(command, "countdown") == 0) {
         const int n = g_stackWaitPicked >= 1 && g_stackWaitPicked <= 9 ? g_stackWaitPicked : 3;
@@ -2056,9 +2043,9 @@ static void __cdecl PartnerPing(void* target, const float* pos, const float* nor
         t = 0.0f;   // now, not lined up
     }
     if (command && strncmp(command, "countdown_", 10) == 0 && command[10] >= '4' && command[10] <= '9' && !command[11]) {
-        char* digit = g_funnelClient + kCountdown3Icon + 15;
+        char* digit = g_countdown3Icon ? g_countdown3Icon + 15 : nullptr;
         const unsigned char n = static_cast<unsigned char>(command[10]), three = '3';
-        if (*digit == '3' && HudWrite(digit, &n, 1)) {
+        if (digit && *digit == '3' && HudWrite(digit, &n, 1)) {
             __try { ping(target, pos, normal, pinger, "countdown_3", t); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: countdown ping fault"); }
             HudWrite(digit, &three, 1);
             return;
@@ -2150,53 +2137,83 @@ static void __declspec(naked) SelectFunnelContext() {
 }
 
 struct FunnelPatch {
-    size_t rva;
-    const unsigned char* original;
+    SoloSigId sig;
     size_t length;
     unsigned char opcode;
     unsigned target;
 };
 
 static const FunnelPatch kFunnelPatches[] = {
-    { kFunnelTraceSite, kFunnelTraceOriginal, sizeof(kFunnelTraceOriginal), 0xE9, reinterpret_cast<unsigned>(&TagFunnelTrace) },
-    { kFunnelMenuSite, kFunnelMenuOriginal, sizeof(kFunnelMenuOriginal), 0xE9, reinterpret_cast<unsigned>(&SelectFunnelContext) },
-    { kFunnelLoopSite, g_funnelLoopOriginal, sizeof(g_funnelLoopOriginal), 0xE9, reinterpret_cast<unsigned>(&SkipBeamLoopWhileSampling) },
-    { kPortalBranchSite, kPortalBranchOriginal, sizeof(kPortalBranchOriginal), 0xE9, reinterpret_cast<unsigned>(&PortalBranch) },
-    { kRadialSetupSite, kRadialSetupOriginal, sizeof(kRadialSetupOriginal), 0xE8, reinterpret_cast<unsigned>(&SetupFunnelRadial) },
-    { kRadialSignifySite, kRadialSignifyOriginal, sizeof(kRadialSignifyOriginal), 0xE8, reinterpret_cast<unsigned>(&SignifyFunnelRadial) },
-    { kPartnerPingSite, kPartnerPingOriginal, sizeof(kPartnerPingOriginal), 0xE8, reinterpret_cast<unsigned>(&PartnerPing) },
-    { kOwnPingSite, kOwnPingOriginal, sizeof(kOwnPingOriginal), 0xE8, reinterpret_cast<unsigned>(&OwnPing) },
+    { SIG_FunnelTraceSite, 5, 0xE9, reinterpret_cast<unsigned>(&TagFunnelTrace) },         // or word [ebp-1Eh], 20h
+    { SIG_FunnelMenuSite, 9, 0xE9, reinterpret_cast<unsigned>(&SelectFunnelContext) },     // lea ecx,[ebp-60h]; push ecx; call
+    { SIG_FunnelLoopSite, 8, 0xE9, reinterpret_cast<unsigned>(&SkipBeamLoopWhileSampling) }, // xor edi,edi; cmp [count],edi
+    { SIG_PortalBranchSite, 6, 0xE9, reinterpret_cast<unsigned>(&PortalBranch) },          // test edi,edi; je; mov ecx,edi
+    { SIG_RadialSetupSite, 5, 0xE8, reinterpret_cast<unsigned>(&SetupFunnelRadial) },
+    { SIG_RadialSignifySite, 5, 0xE8, reinterpret_cast<unsigned>(&SignifyFunnelRadial) },
+    { SIG_PartnerPingSite, 5, 0xE8, reinterpret_cast<unsigned>(&PartnerPing) },
+    { SIG_OwnPingSite, 5, 0xE8, reinterpret_cast<unsigned>(&OwnPing) },
 };
+static const int kFunnelPatchCount = sizeof(kFunnelPatches) / sizeof(kFunnelPatches[0]);
+static char* g_funnelSites[kFunnelPatchCount];
+static unsigned char g_funnelOriginals[kFunnelPatchCount][9];   // the bytes each patch replaced (put back on unload)
 
 static void PatchFunnelMenu() {
     if (g_funnelClient) return;
     char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
     if (!client) return;
-    g_clientFunnelCount = reinterpret_cast<int*>(client + 0xA21F30);
-    memcpy(g_funnelLoopOriginal + 4, &g_clientFunnelCount, sizeof(g_clientFunnelCount));
-    for (const auto& patch : kFunnelPatches) {
-        if (!HudBytes(client + patch.rva, patch.original, patch.length)) {
-            Log("radial: client.dll bytes differ, using native funnel context");
-            return;
-        }
+    for (int i = 0; i < kFunnelPatchCount; i++) g_funnelSites[i] = Sig(kFunnelPatches[i].sig);
+    char* resolve = Sig(SIG_ResolveRadial);
+    char* setup = Sig(SIG_SetupRadial);
+    char* signify = Sig(SIG_RadialSignify);
+    char* localPing = Sig(SIG_LocalPing);
+    char* menuReady = Sig(SIG_FunnelMenuReady);
+    char* afterLoop = Sig(SIG_AfterFunnelLoop);
+    char* engineLoad = Sig(SIG_QuickInfoEngineLoad);   // mov ecx, [engine client]
+    void** engineClient = engineLoad ? *reinterpret_cast<void***>(engineLoad + 2) : nullptr;
+    bool ok = resolve && setup && signify && localPing && menuReady && afterLoop && engineClient;
+    for (int i = 0; i < kFunnelPatchCount && ok; i++) ok = g_funnelSites[i] != nullptr;
+    // the hooked calls go where the hooks forward them
+    ok = ok && RelTarget(g_funnelSites[4] + 1) == setup && RelTarget(g_funnelSites[5] + 1) == signify &&
+         RelTarget(g_funnelSites[6] + 1) == localPing && RelTarget(g_funnelSites[7] + 1) == localPing;
+    if (!ok) {
+        Log("radial: client.dll code not found, using native funnel context");
+        return;
     }
-    g_funnelTraceContinue = client + kFunnelTraceSite + sizeof(kFunnelTraceOriginal);
-    g_funnelMenuContinue = client + kFunnelMenuSite + sizeof(kFunnelMenuOriginal);
-    g_funnelMenuReady = client + 0x3C291D; // native context is ready, continue with world-hit metadata
-    g_isNoPortalSurface = client + 0x2A4170;
-    g_funnelLoopContinue = client + kFunnelLoopSite + sizeof(g_funnelLoopOriginal);
-    g_afterFunnelLoop = client + 0x3C24DC; // keep the native trace against hard-light bridges
-    g_portalBranchContinue = client + kPortalBranchSite + sizeof(kPortalBranchOriginal);
-    g_portalBranchNone = client + 0x3C220B;
-    for (const auto& patch : kFunnelPatches) {
-        char* site = client + patch.rva;
+    char* traceSite = g_funnelSites[0];
+    char* menuSite = g_funnelSites[1];
+    char* loopSite = g_funnelSites[2];
+    char* branchSite = g_funnelSites[3];
+    g_resolveRadialFn = resolve;
+    g_setupRadialFn = setup;
+    g_signifyFn = signify;
+    g_localPingFn = localPing;
+    g_engineClientPtr = engineClient;
+    g_clientFunnelCount = *reinterpret_cast<int**>(loopSite + 4);
+    g_clientFunnelList = reinterpret_cast<char***>(SigAbs(SIG_FunnelList));
+    g_getLocalPlayerFn = Sig(SIG_GetLocalPlayer);
+    g_eyeVectorsFn = Sig(SIG_EyeVectors);
+    g_pingMarkFlag = Sig(SIG_PingMarkFlag);
+    g_countdown3Icon = Sig(SIG_Countdown3Icon);
+    g_lookIconPush = Sig(SIG_LookIconPush);
+    g_lookIconName = g_lookIconPush ? *reinterpret_cast<char**>(g_lookIconPush + 1) : nullptr;
+    if (!g_lookIconName || IsBadReadPtr(g_lookIconName, 10) || strcmp(g_lookIconName, "icon_look") != 0) g_lookIconPush = nullptr;
+    g_funnelTraceContinue = traceSite + 5;
+    g_funnelMenuContinue = menuSite + 9;
+    g_funnelMenuReady = menuReady;              // native context is ready, continue with world-hit metadata
+    g_isNoPortalSurface = RelTarget(menuSite + 5);
+    g_funnelLoopContinue = loopSite + 8;
+    g_afterFunnelLoop = afterLoop;              // keep the native trace against hard-light bridges
+    g_portalBranchContinue = branchSite + 6;
+    g_portalBranchNone = branchSite + 4 + static_cast<signed char>(branchSite[3]);
+    for (int i = 0; i < kFunnelPatchCount; i++) memcpy(g_funnelOriginals[i], g_funnelSites[i], kFunnelPatches[i].length);
+    for (int i = 0; i < kFunnelPatchCount; i++) {
+        const FunnelPatch& patch = kFunnelPatches[i];
+        char* site = g_funnelSites[i];
         unsigned char code[] = { patch.opcode, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90 };
         const unsigned rel = patch.target - reinterpret_cast<unsigned>(site + 5);
         memcpy(code + 1, &rel, sizeof(rel));
         if (!HudWrite(site, code, patch.length)) {
-            for (const auto* written = kFunnelPatches; written != &patch; ++written) {
-                HudWrite(client + written->rva, written->original, written->length);
-            }
+            for (int j = 0; j < i; j++) HudWrite(g_funnelSites[j], g_funnelOriginals[j], kFunnelPatches[j].length);
             Log("radial: could not install funnel context");
             return;
         }
@@ -2207,7 +2224,7 @@ static void PatchFunnelMenu() {
 
 static void UnpatchFunnelMenu() {
     if (!g_funnelClient) return;
-    for (const auto& patch : kFunnelPatches) HudWrite(g_funnelClient + patch.rva, patch.original, patch.length);
+    for (int i = 0; i < kFunnelPatchCount; i++) HudWrite(g_funnelSites[i], g_funnelOriginals[i], kFunnelPatches[i].length);
     g_funnelClient = nullptr;
 }
 
@@ -2237,15 +2254,15 @@ static std::vector<CatapultTarget> g_catapultTargets;
 // 0x3C2D90, the glow manager) - the plate's model only, though the box also takes the floor panel around it
 static void* g_catapultPickEnt = nullptr;
 
-// client entity by index: the entity list's pointer array (as client 0x272B90 reads a handle: [0x92A948] + idx * 16 + 4),
+// client entity by index: the entity list's pointer array (as the client reads a handle: [SIG_EntityList] + idx * 16 + 4),
 // checked against the entity's own EHANDLE (IHandleEntity::GetRefEHandle, vtable +8)
 static void* ClientEntByIndex(int idx) {
     if (idx <= 0 || idx >= 0x4000) return nullptr;
-    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
-    if (!client) return nullptr;
+    char** listPtr = reinterpret_cast<char**>(SigAbs(SIG_EntityList));
+    if (!listPtr) return nullptr;
     void* ent = nullptr;
     __try {
-        char* list = *reinterpret_cast<char**>(client + 0x92A948);
+        char* list = *listPtr;
         if (!list) return nullptr;
         ent = *reinterpret_cast<void**>(list + idx * 16 + 4);
         if (!ent) return nullptr;
@@ -2301,13 +2318,13 @@ static bool HazardHit(const float* ray, float* entry) {
 }
 
 // The menu's ping trace (a trace_t at ebp-0x60, so `ray` is its startpos and endpos) hit an entity other than the world:
-// CGameTrace::DidHitNonWorldEntity (client 0x127120). Its m_pEnt (+0x4C) alone is the world entity on a world hit.
+// CGameTrace::DidHitNonWorldEntity (client SIG_DidHitNonWorld). Its m_pEnt (+0x4C) alone is the world entity on a world hit.
 static bool TraceHitNonWorld(const float* trace) {
     typedef bool(__thiscall * DidHitNonWorldFn)(const void*);
-    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
-    if (!client) return false;
+    char* fn = Sig(SIG_DidHitNonWorld);
+    if (!fn) return false;
     bool hit = false;
-    __try { hit = reinterpret_cast<DidHitNonWorldFn>(client + 0x127120)(trace); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    __try { hit = reinterpret_cast<DidHitNonWorldFn>(fn)(trace); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     return hit;
 }
 
@@ -2349,10 +2366,8 @@ static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float*
     return true;
 }
 
-static constexpr size_t kCatapultMenuSite = 0x3C26E2;
-static const unsigned char kCatapultMenuOriginal[] = {
-    0x83, 0x7D, 0xEC, 0x00, 0x0F, 0x84, 0x21, 0x01, 0x00, 0x00
-};
+// SIG_CatapultMenuSite: cmp dword ptr [ebp-14h], 0; je <world hit> (10 bytes)
+static unsigned char g_catapultMenuOriginal[10];
 static char* g_catapultMenuSite = nullptr;
 static char* g_catapultEntityContinue = nullptr;
 static char* g_catapultWorldContinue = nullptr;
@@ -2393,16 +2408,17 @@ static void __declspec(naked) SelectCatapultContext() {
 
 static void PatchCatapultMenu() {
     if (g_catapultMenuSite) return;
-    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
-    if (!client) return;
-    char* site = client + kCatapultMenuSite;
-    if (!HudBytes(site, kCatapultMenuOriginal, sizeof(kCatapultMenuOriginal))) {
-        Log("radial: client.dll bytes differ, catapult menu unavailable");
+    if (!GetModuleHandleA("client.dll")) return;
+    char* site = Sig(SIG_CatapultMenuSite);
+    char* ready = Sig(SIG_CatapultMenuReady);
+    if (!site || !ready) {
+        Log("radial: client.dll code not found, catapult menu unavailable");
         return;
     }
-    g_catapultEntityContinue = site + sizeof(kCatapultMenuOriginal);
-    g_catapultWorldContinue = client + 0x3C280D;
-    g_catapultMenuReady = client + 0x3C2920;
+    memcpy(g_catapultMenuOriginal, site, sizeof(g_catapultMenuOriginal));
+    g_catapultEntityContinue = site + sizeof(g_catapultMenuOriginal);
+    g_catapultWorldContinue = RelTarget(site + 6);   // the je's target
+    g_catapultMenuReady = ready;
     unsigned char patch[] = { 0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90, 0x90 };
     const unsigned rel = reinterpret_cast<unsigned>(&SelectCatapultContext) - reinterpret_cast<unsigned>(site + 5);
     memcpy(patch + 1, &rel, sizeof(rel));
@@ -2414,12 +2430,12 @@ static void PatchCatapultMenu() {
 
 static void UnpatchCatapultMenu() {
     if (!g_catapultMenuSite) return;
-    HudWrite(g_catapultMenuSite, kCatapultMenuOriginal, sizeof(kCatapultMenuOriginal));
+    HudWrite(g_catapultMenuSite, g_catapultMenuOriginal, sizeof(g_catapultMenuOriginal));
     g_catapultMenuSite = nullptr;
     g_catapultTargets.clear();
 }
 
-// The chat's "<old> changed name to <new>" line (CBaseHudChat, "#game_player_changed_name", RVA 0xE8CFD): the mod
+// The chat's "<old> changed name to <new>" line (CBaseHudChat, "#game_player_changed_name", SIG_ChatNameLine): the mod
 // renames the second player every map (chat.nut: split -> the bot's chat name), so the line is never printed - the
 // ChatPrintf call (cdecl, the caller pops its arguments) becomes two NOPs. (cl_chatfilters' name-change bit did not
 // hide it.)
@@ -2429,65 +2445,73 @@ static void NameMsgPatch() {
     g_nameMsgTried = true;
     char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
     if (!client) return;
-    char* at = client + 0xE8CFA;
+    char* at = Sig(SIG_ChatNameLine);
     const unsigned char want[] = { 0x6A, 0x02, 0x57, 0xFF, 0xD0, 0x83, 0xC4, 0x10 };   // push 2; push edi; call eax; add esp, 10h
     const unsigned char nops[] = { 0x90, 0x90 };
-    if (!HudBytes(at, want, sizeof(want))) { Log("name change line: client.dll bytes differ, not hidden"); return; }
+    if (!at || !HudBytes(at, want, sizeof(want))) { Log("name change line: client.dll code not found, not hidden"); return; }
     if (HudWrite(at + 3, nops, sizeof(nops))) Log("name change line: hidden");
     else Log("name change line: patch write failed");
 }
 
 static void QuickInfoPatch();
+// the patched sites (set once patched) and the bytes they had
+static char* g_hudChallengeSite = nullptr;
+static char* g_hudCountSite = nullptr;
+static char* g_hudLeaderSite = nullptr;
+static unsigned char g_hudChallengeOrig[6], g_hudCountOrig[5], g_hudLeaderOrig[6];
 static bool HudPatch() {
     if (g_hudState) return g_hudState > 0;
     g_hudState = -1;
     g_client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
     if (!g_client) { Log("hud: client.dll missing"); return false; }
-    unsigned delta = (unsigned)(size_t)g_client - 0x10000000u;
-    char* a = g_client + 0x3B19B0;
-    char* b = g_client + 0x3B1E8A;
-    const unsigned char a0[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x53, 0x57, 0x8B, 0xF9 };
-    unsigned char b0[12] = { 0xA1, 0, 0, 0, 0, 0x85, 0xC0, 0x74, 0x05, 0x8B, 0x40, 0x70 };
-    *reinterpret_cast<unsigned*>(b0 + 1) = 0x10A0AF88u + delta;
-    if (!HudBytes(a, a0, sizeof(a0)) || !HudBytes(b, b0, sizeof(b0))) { Log("hud: client.dll bytes differ, challenge HUD not used"); return false; }
-    unsigned char a1[6] = { 0xA0, 0, 0, 0, 0, 0xC3 };
+    char* a = Sig(SIG_IsChallengeMap);       // push ebp; mov ebp, esp; sub esp, 8 ...
+    char* b = Sig(SIG_HudCountRules);        // mov eax, [g_pGameRules]; test eax, eax; je; mov eax, [eax+70h]
+    char* c = Sig(SIG_HudLeaderboardJump);   // OnThink: je over the challenge level start/end block (it opened the leaderboard)
+    if (!a || !b || !c) { Log("hud: client.dll code not found, challenge HUD not used"); return false; }
+    memcpy(g_hudChallengeOrig, a, sizeof(g_hudChallengeOrig));
+    memcpy(g_hudCountOrig, b, sizeof(g_hudCountOrig));
+    memcpy(g_hudLeaderOrig, c, sizeof(g_hudLeaderOrig));
+    unsigned char a1[6] = { 0xA0, 0, 0, 0, 0, 0xC3 };   // mov al, [g_hudShow]; ret
     *reinterpret_cast<unsigned*>(a1 + 1) = (unsigned)(size_t)&g_hudShow;
-    unsigned char b1[5] = { 0xA1, 0, 0, 0, 0 };
+    unsigned char b1[5] = { 0xA1, 0, 0, 0, 0 };         // mov eax, [g_fakeRulesPtr]
     *reinterpret_cast<unsigned*>(b1 + 1) = (unsigned)(size_t)&g_fakeRulesPtr;
-    // OnThink 0x103B1ED6: je over the challenge level start/end block -> jmp always (it opened the leaderboard)
-    char* c = g_client + 0x3B1ED6;
-    const unsigned char c0[] = { 0x0F, 0x84, 0x0E, 0x01, 0x00, 0x00 };
-    const unsigned char c1[] = { 0xE9, 0x0F, 0x01, 0x00, 0x00, 0x90 };
-    if (!HudBytes(c, c0, sizeof(c0))) { Log("hud: client.dll bytes differ (leaderboard skip)"); return false; }
+    unsigned char c1[6] = { 0xE9, 0, 0, 0, 0, 0x90 };   // je -> jmp (same target: the jmp is one byte shorter)
+    *reinterpret_cast<int*>(c1 + 1) = *reinterpret_cast<int*>(c + 2) + 1;
     if (!HudWrite(c, c1, sizeof(c1)) || !HudWrite(b, b1, sizeof(b1)) || !HudWrite(a, a1, sizeof(a1))) { Log("hud: patch write failed"); return false; }
+    g_hudChallengeSite = a;
+    g_hudCountSite = b;
+    g_hudLeaderSite = c;
     g_hudState = 1;
     Log("hud: challenge HUD patched");
     QuickInfoPatch();
-    // swap result screen (CPortalStatsDisplayScreen::ApplySchemeSettings 0x102D2A8D): the numbers' resting colour is
-    // 0 0 0 0 (Portal 1 blinked them) - make it the screen's dark ink 20 22 26 255 so the count stays readable
-    char* d = g_client + 0x2D2A8D;
+    // swap result screen (CPortalStatsDisplayScreen::ApplySchemeSettings, SIG_StatsNumberColour): the numbers' resting
+    // colour is 0 0 0 0 (Portal 1 blinked them) - make it the screen's dark ink 20 22 26 255 so the count stays readable
+    char* d = Sig(SIG_StatsNumberColour);
     const unsigned char d0[] = { 0xC7, 0x45, 0x08, 0x00, 0x00, 0x00, 0x00 };
     const unsigned char d1[] = { 0xC7, 0x45, 0x08, 0x14, 0x16, 0x1A, 0xFF };
-    if (HudBytes(d, d0, sizeof(d0)) && HudWrite(d, d1, sizeof(d1))) Log("hud: stats screen number colour patched");
-    else Log("hud: stats screen number colour NOT patched (bytes differ)");
+    if (d && HudBytes(d, d0, sizeof(d0)) && HudWrite(d, d1, sizeof(d1))) Log("hud: stats screen number colour patched");
+    else Log("hud: stats screen number colour NOT patched (code not found)");
     return true;
 }
-// The partner picture (PIP) draws the bot's portal reticle: CHUDQuickInfo::Paint (portal/hud_quickinfo.cpp, 0x1028C200)
-// gets the slot's player at 0x1028C291 (test edi, edi / je exit). That spot jumps to a stub that also leaves when the
-// active splitscreen slot (engine client vtable +0x1FC, as the function itself asks it) is 1 - the bot's view.
+// The partner picture (PIP) draws the bot's portal reticle: CHUDQuickInfo::Paint (portal/hud_quickinfo.cpp) gets the
+// slot's player at SIG_QuickInfoPlayerTest (test edi, edi / je exit). That spot jumps to a stub that also leaves when the
+// active splitscreen slot (engine client vtable +0x1FC, as the function itself asks it: SIG_QuickInfoEngineLoad) is 1 -
+// the bot's view.
 static unsigned char* g_qiStub = nullptr;
 static bool g_qiPatched = false;
+static char* g_qiSite = nullptr;
+static unsigned char g_qiOrig[8];
 static void QuickInfoPatch() {
     if (g_qiPatched || !g_client) return;
-    unsigned delta = (unsigned)(size_t)g_client - 0x10000000u;
-    char* at = g_client + 0x28C291;
-    const unsigned char want[8] = { 0x85, 0xFF, 0x0F, 0x84, 0x56, 0x0A, 0x00, 0x00 };
-    unsigned char eng[6] = { 0x8B, 0x0D, 0, 0, 0, 0 };
-    *reinterpret_cast<unsigned*>(eng + 2) = 0x109AA22Cu + delta;
-    if (!HudBytes(at, want, sizeof(want)) || !HudBytes(g_client + 0x28C276, eng, sizeof(eng))) { Log("hud: quickinfo bytes differ - bot reticle stays"); return; }
+    char* at = Sig(SIG_QuickInfoPlayerTest);
+    char* engLoad = Sig(SIG_QuickInfoEngineLoad);
+    if (!at || !engLoad) { Log("hud: quickinfo code not found - bot reticle stays"); return; }
+    unsigned char eng[6];   // mov ecx, [engine client]
+    memcpy(eng, engLoad, sizeof(eng));
     if (!g_qiStub) g_qiStub = reinterpret_cast<unsigned char*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
     if (!g_qiStub) return;
-    unsigned exitVa = (unsigned)(size_t)(g_client + 0x28CCEF), backVa = (unsigned)(size_t)(g_client + 0x28C299);
+    memcpy(g_qiOrig, at, sizeof(g_qiOrig));
+    unsigned exitVa = (unsigned)(size_t)RelTarget(at + 4), backVa = (unsigned)(size_t)(at + 8);
     unsigned char* q = g_qiStub;
     auto rel = [](unsigned char* from, unsigned to, int len) { return (int)(to - ((unsigned)(size_t)from + len)); };
     q[0] = 0x85; q[1] = 0xFF;                                             // test edi, edi
@@ -2501,38 +2525,33 @@ static void QuickInfoPatch() {
     FlushInstructionCache(GetCurrentProcess(), g_qiStub, 64);
     unsigned char jmp[8] = { 0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90 };
     *reinterpret_cast<int*>(jmp + 1) = (int)((unsigned)(size_t)g_qiStub - ((unsigned)(size_t)at + 5));
-    if (HudWrite(at, jmp, sizeof(jmp))) { g_qiPatched = true; Log("hud: bot view's portal reticle hidden"); }
+    if (HudWrite(at, jmp, sizeof(jmp))) { g_qiPatched = true; g_qiSite = at; Log("hud: bot view's portal reticle hidden"); }
 }
 static void QuickInfoUnpatch() {
-    if (!g_qiPatched || !g_client) return;
-    const unsigned char orig[8] = { 0x85, 0xFF, 0x0F, 0x84, 0x56, 0x0A, 0x00, 0x00 };
-    if (HudWrite(g_client + 0x28C291, orig, sizeof(orig))) g_qiPatched = false;
+    if (!g_qiPatched || !g_qiSite) return;
+    if (HudWrite(g_qiSite, g_qiOrig, sizeof(g_qiOrig))) g_qiPatched = false;
 }
 // Off again outside co-op (the patches stay in client.dll for the whole session: single-player challenge mode after a
 // co-op session showed nothing - IsChallengeMap answered our flag, 0 there - and never opened its leaderboard)
 static void HudUnpatch() {
     if (g_hudState != 1 || !g_client) { if (g_hudState < 0) g_hudState = 0; return; }
-    unsigned delta = (unsigned)(size_t)g_client - 0x10000000u;
-    const unsigned char a0[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
-    unsigned char b0[5] = { 0xA1, 0, 0, 0, 0 };
-    *reinterpret_cast<unsigned*>(b0 + 1) = 0x10A0AF88u + delta;
-    const unsigned char c0[6] = { 0x0F, 0x84, 0x0E, 0x01, 0x00, 0x00 };
-    bool ok = HudWrite(g_client + 0x3B19B0, a0, sizeof(a0)) && HudWrite(g_client + 0x3B1E8A, b0, sizeof(b0)) &&
-              HudWrite(g_client + 0x3B1ED6, c0, sizeof(c0));
+    bool ok = HudWrite(g_hudChallengeSite, g_hudChallengeOrig, sizeof(g_hudChallengeOrig)) &&
+              HudWrite(g_hudCountSite, g_hudCountOrig, sizeof(g_hudCountOrig)) &&
+              HudWrite(g_hudLeaderSite, g_hudLeaderOrig, sizeof(g_hudLeaderOrig));
     QuickInfoUnpatch();
     g_hudState = 0;   // (patched again by the next solo_hud, on a co-op map)
     Log(ok ? "hud: challenge HUD patches undone (not a co-op map)" : "hud: undoing the patches FAILED");
 }
-// CHud for the local slot (0x1012CCB0, cdecl) -> FindElement (0x1012D4C0, thiscall) -> CHUDChallengeStats
+// CHud for the local slot (SIG_GetHud, cdecl) -> FindElement (SIG_FindHudElement, thiscall) -> CHUDChallengeStats
 static char* HudElem() {
     typedef char*(__cdecl * GetHudFn)(int);
     typedef char*(__thiscall * FindFn)(void*, const char*);
-    const unsigned char g0[] = { 0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x83, 0xF8, 0xFF };
-    const unsigned char f0[] = { 0x55, 0x8B, 0xEC, 0x53, 0x8B, 0x5D, 0x08, 0x56, 0x57, 0x8B, 0xF1 };
-    if (!g_client || !HudBytes(g_client + 0x12CCB0, g0, sizeof(g0)) || !HudBytes(g_client + 0x12D4C0, f0, sizeof(f0))) return nullptr;
+    char* getHud = Sig(SIG_GetHud);
+    char* findElement = Sig(SIG_FindHudElement);
+    if (!g_client || !getHud || !findElement) return nullptr;
     __try {
-        char* hud = reinterpret_cast<GetHudFn>(g_client + 0x12CCB0)(-1);
-        return hud ? reinterpret_cast<FindFn>(g_client + 0x12D4C0)(hud, "CHUDChallengeStats") : nullptr;
+        char* hud = reinterpret_cast<GetHudFn>(getHud)(-1);
+        return hud ? reinterpret_cast<FindFn>(findElement)(hud, "CHUDChallengeStats") : nullptr;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
 }
 // vgui::Label::SetText(const char*) = vtable +0x2E0 (UTF-8 text)
@@ -2675,22 +2694,26 @@ static bool StackHud(const CCommand& args) {
 }
 
 // ---- the ping menu's wait while stacking: the mouse wheel sets its seconds (1..9) ----
-// client.dll, this build (portal2\radialmenu.cpp / radialbutton.cpp, read in the disassembly):
+// client.dll (portal2\radialmenu.cpp / radialbutton.cpp, read in the disassembly):
 //   CRadialMenu (the HUD element; its EditablePanel part at +0x38): the 9 CRadialButton* at +0x1C4, the armed one's
-//   index at +0x1E8 (9: none). SetArmedButton(int) 0x3BFA20 (thiscall, ret 4) runs whenever the cursor moves onto
-//   another wedge. A button's command: vfunc 0x3F8 -> KeyValues "Command", KeyValues::GetString 0x62FAD0 ("command");
-//   its icon: CRadialButton::SetImage(const char*) 0x3BE0A0 (the ImagePanel at +0x2AC, like the menu's "icon" key).
+//   index at +0x1E8 (9: none). SetArmedButton(int) (SIG_RadialArm, thiscall, ret 4) runs whenever the cursor moves onto
+//   another wedge. A button's command: vfunc 0x3F8 -> KeyValues "Command", KeyValues::GetString (SIG_KeyValuesGetString,
+//   "command"); its icon: CRadialButton::SetImage(const char*) (SIG_RadialButtonSetImage; the ImagePanel at +0x2AC, like
+//   the menu's "icon" key).
 //   The wheel: while the menu is up the wheel does not reach its vgui panels (OnMouseWheeled never ran) - it goes on
 //   as a key to the bindings (MWHEELUP/MWHEELDOWN, often +jump). So it is taken where the engine hands keys to the
-//   client: CHLClient::IN_KeyEvent(int down, ButtonCode_t, const char* binding), slot 20 of its vtable 0x768D74
-//   (0x0D1820, a jump to CInput::KeyEvent; 0 = swallowed). MOUSE_WHEEL_UP 112 / DOWN 113 (MOUSE_LEFT is 107, as the
+//   client: CHLClient::IN_KeyEvent(int down, ButtonCode_t, const char* binding), slot 20 of the vtable of its interface
+//   "VClient016" (a jump to CInput::KeyEvent; 0 = swallowed). MOUSE_WHEEL_UP 112 / DOWN 113 (MOUSE_LEFT is 107, as the
 //   menu's own OnMouseReleased compares). Taken only while stacking, the menu is up and its armed wedge is the wait;
 //   anything else goes on as before.
-static constexpr size_t kRadialArm = 0x3BFA20;
 static const unsigned char kRadialArmOriginal[] = { 0x55, 0x8B, 0xEC, 0x53, 0x56 };   // push ebp; mov ebp,esp; push ebx; push esi
-static constexpr size_t kClientVt = 0x768D74, kInKeyEventBase = 0x0D1820;
 static constexpr int kInKeyEventSlot = 20, kWheelUp = 112, kWheelDown = 113;
-static char* g_waitClient = nullptr;
+static char* g_waitClient = nullptr;   // client.dll once the wheel is in (null: not installed)
+static char* g_radialArm = nullptr;    // SetArmedButton
+static void** g_keyEventSlot = nullptr;   // the client interface's IN_KeyEvent slot
+static void* g_keyEventOrig = nullptr;    // and what it held
+static char* g_kvGetString = nullptr;     // KeyValues::GetString
+static char* g_setImageFn = nullptr;      // CRadialButton::SetImage
 static unsigned char* g_armTramp = nullptr;
 static char* g_radialMenu = nullptr;   // the CRadialMenu last armed
 static bool g_wheelHint = false;
@@ -2704,7 +2727,7 @@ static const char* RadialArmedCommand(char* menu) {
     void* kv = (*reinterpret_cast<GetCommand**>(button))[0x3F8 / 4](button);
     if (!kv) return nullptr;
     typedef const char*(__thiscall * GetString)(void*, const char*, const char*);
-    return reinterpret_cast<GetString>(g_waitClient + 0x62FAD0)(kv, "command", "");
+    return reinterpret_cast<GetString>(g_kvGetString)(kv, "command", "");
 }
 static bool RadialOnWait(char* menu) {
     if (!menu || !g_stackStacking) return false;
@@ -2718,7 +2741,7 @@ static const char* RadialButtonCommand(char* button) {
     void* kv = (*reinterpret_cast<GetCommand**>(button))[0x3F8 / 4](button);
     if (!kv) return "";
     typedef const char*(__thiscall * GetString)(void*, const char*, const char*);
-    const char* c = reinterpret_cast<GetString>(g_waitClient + 0x62FAD0)(kv, "command", "");
+    const char* c = reinterpret_cast<GetString>(g_kvGetString)(kv, "command", "");
     return c ? c : "";
 }
 // while stacking the wait wedge shows its seconds (the game's countdown_1..3, ours 4..9: tools/stackhud.py) - armed
@@ -2731,7 +2754,7 @@ static void RadialShowWait(char* menu) {
     for (int i = 0; i < 9; i++) {
         char* button = *reinterpret_cast<char**>(menu + 0x1C4 + 4 * i);
         if (button && strcmp(RadialButtonCommand(button), "countdown") == 0)
-            reinterpret_cast<SetImage>(g_waitClient + 0x3BE0A0)(button, icon);
+            reinterpret_cast<SetImage>(g_setImageFn)(button, icon);
     }
 }
 static void WheelHint(bool on) {
@@ -2814,19 +2837,19 @@ static int __fastcall WheelKeyEvent(void* self, void*, int down, int code, const
         if (down && WheelStep(code == kWheelUp)) { taken = true; return 0; }
     }
     typedef int(__thiscall * KeyEvent)(void*, int, int, const char*);
-    return reinterpret_cast<KeyEvent>(g_waitClient + kInKeyEventBase)(self, down, code, binding);
+    return reinterpret_cast<KeyEvent>(g_keyEventOrig)(self, down, code, binding);
 }
 // (2) vgui's turn, before the client's: IInputInternal::InternalMouseWheeled(int delta) (vgui2.dll CInputSystem, slot
-// 73 of its vtable, 0x41A0: posts "MouseWheeled" to the panel under the mouse and returns true - the engine then stops)
+// 73 of its vtable, SIG_VguiMouseWheeled: posts "MouseWheeled" to the panel under the mouse and returns true - the engine
+// then stops)
 static constexpr int kVguiWheelSlot = 73;
-static constexpr size_t kVguiWheelBase = 0x41A0;
 static void* g_vguiInput = nullptr;
-static char* g_vgui2 = nullptr;
+static char* g_vguiWheelOrig = nullptr;
 static bool __fastcall WheelVgui(void* self, void*, int delta) {
     WheelLog("vgui", delta, 0);
     if (delta != 0 && WheelStep(delta > 0)) return true;
     typedef bool(__thiscall * Wheeled)(void*, int);
-    return reinterpret_cast<Wheeled>(g_vgui2 + kVguiWheelBase)(self, delta);
+    return reinterpret_cast<Wheeled>(g_vguiWheelOrig)(self, delta);
 }
 static void PatchVguiWheel() {
     if (g_vguiInput) return;
@@ -2834,11 +2857,10 @@ static void PatchVguiWheel() {
     CreateInterfaceFn ci = vg ? (CreateInterfaceFn)GetProcAddress(vg, "CreateInterface") : nullptr;
     void* in = ci ? ci("VGUI_InputInternal001", nullptr) : nullptr;
     if (!in) { Log("wait wheel: no VGUI_InputInternal001"); return; }
-    char* base = reinterpret_cast<char*>(vg);
     char* slot = reinterpret_cast<char*>(*reinterpret_cast<void***>(in) + kVguiWheelSlot);
-    void* orig = base + kVguiWheelBase;
-    if (!HudBytes(slot, reinterpret_cast<unsigned char*>(&orig), 4)) { Log("wait wheel: vgui2.dll differs, no vgui wheel"); return; }
-    g_vgui2 = base;
+    char* orig = Sig(SIG_VguiMouseWheeled);
+    if (!orig || !HudBytes(slot, reinterpret_cast<unsigned char*>(&orig), 4)) { Log("wait wheel: vgui2.dll differs, no vgui wheel"); return; }
+    g_vguiWheelOrig = orig;
     void* h = reinterpret_cast<void*>(&WheelVgui);
     if (!HudWrite(slot, reinterpret_cast<unsigned char*>(&h), 4)) return;
     g_vguiInput = in;
@@ -2846,18 +2868,22 @@ static void PatchVguiWheel() {
 }
 static void UnpatchVguiWheel() {
     if (!g_vguiInput) return;
-    void* orig = g_vgui2 + kVguiWheelBase;
+    void* orig = g_vguiWheelOrig;
     HudWrite(reinterpret_cast<char*>(*reinterpret_cast<void***>(g_vguiInput) + kVguiWheelSlot), reinterpret_cast<unsigned char*>(&orig), 4);
     g_vguiInput = nullptr;
 }
 static void PatchWaitWheel() {
     if (g_waitClient) return;
-    char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
-    if (!client) return;
-    char* slot = reinterpret_cast<char*>(reinterpret_cast<void**>(client + kClientVt) + kInKeyEventSlot);
-    void* base = client + kInKeyEventBase;
-    if (!HudBytes(client + kRadialArm, kRadialArmOriginal, sizeof(kRadialArmOriginal)) ||
-        !HudBytes(slot, reinterpret_cast<unsigned char*>(&base), 4)) {
+    HMODULE cl = GetModuleHandleA("client.dll");
+    if (!cl) return;
+    char* client = reinterpret_cast<char*>(cl);
+    CreateInterfaceFn ci = (CreateInterfaceFn)GetProcAddress(cl, "CreateInterface");
+    void* hl = ci ? ci("VClient016", nullptr) : nullptr;
+    char* arm = Sig(SIG_RadialArm);
+    char* getString = Sig(SIG_KeyValuesGetString);
+    char* setImage = Sig(SIG_RadialButtonSetImage);
+    void** slot = hl ? *reinterpret_cast<void***>(hl) + kInKeyEventSlot : nullptr;
+    if (!arm || !getString || !setImage || !slot || !HudBytes(arm, kRadialArmOriginal, sizeof(kRadialArmOriginal))) {
         Log("wait wheel: client.dll differs, no wheel");
         return;
     }
@@ -2865,27 +2891,30 @@ static void PatchWaitWheel() {
         g_armTramp = static_cast<unsigned char*>(VirtualAlloc(nullptr, 16, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
         if (!g_armTramp) return;
     }
+    g_radialArm = arm;
+    g_kvGetString = getString;
+    g_setImageFn = setImage;
+    g_keyEventSlot = slot;
+    g_keyEventOrig = *slot;
     g_waitClient = client;
     memcpy(g_armTramp, kRadialArmOriginal, 5);
     g_armTramp[5] = 0xE9;
-    unsigned rel = reinterpret_cast<unsigned>(client + kRadialArm + 5) - reinterpret_cast<unsigned>(g_armTramp + 10);
+    unsigned rel = reinterpret_cast<unsigned>(arm + 5) - reinterpret_cast<unsigned>(g_armTramp + 10);
     memcpy(g_armTramp + 6, &rel, 4);
     unsigned char jmp[5] = { 0xE9 };
-    rel = reinterpret_cast<unsigned>(&RadialArmHook) - reinterpret_cast<unsigned>(client + kRadialArm + 5);
+    rel = reinterpret_cast<unsigned>(&RadialArmHook) - reinterpret_cast<unsigned>(arm + 5);
     memcpy(jmp + 1, &rel, 4);
     void* kh = reinterpret_cast<void*>(&WheelKeyEvent);
-    HudWrite(slot, reinterpret_cast<unsigned char*>(&kh), 4);
-    HudWrite(client + kRadialArm, jmp, 5);
+    HudWrite(reinterpret_cast<char*>(slot), reinterpret_cast<unsigned char*>(&kh), 4);
+    HudWrite(arm, jmp, 5);
     Log("wait wheel: installed");
     PatchVguiWheel();
 }
 static void UnpatchWaitWheel() {
     if (!g_waitClient) return;
     UnpatchVguiWheel();
-    char* client = g_waitClient;
-    void* base = client + kInKeyEventBase;
-    HudWrite(client + kRadialArm, kRadialArmOriginal, sizeof(kRadialArmOriginal));
-    HudWrite(reinterpret_cast<char*>(reinterpret_cast<void**>(client + kClientVt) + kInKeyEventSlot), reinterpret_cast<unsigned char*>(&base), 4);
+    HudWrite(g_radialArm, kRadialArmOriginal, sizeof(kRadialArmOriginal));
+    HudWrite(reinterpret_cast<char*>(g_keyEventSlot), reinterpret_cast<unsigned char*>(&g_keyEventOrig), 4);
     g_waitClient = nullptr;
     g_radialMenu = nullptr;
 }
@@ -3030,11 +3059,11 @@ static bool FillRes(const CCommand& args, int* slotOut) {
 // the move a held key would produce, right before CPlayerMove::SetupMove copies it into the movement data - from there
 // on the engine's own movement code (speed paint, ramps, air control, portal funnelling) runs exactly as for a player.
 //   solo_botinput <player ent> <forward> <side> <seconds>   (forward/side as cl_forwardspeed: 175 = key held; 0 0 = off)
-// Checked in this server.dll: CPlayerMove::SetupMove(player, ucmd, helper, move) at RVA 0x1FA960 (ret 10h) copies
+// Checked in server.dll: CPlayerMove::SetupMove(player, ucmd, helper, move) (SIG_SetupMove, ret 10h) copies
 // ucmd+0x18/+0x1C/+0x20 (forward/side/up move) to move+0x2C/+0x30/+0x34 and ucmd+0x24 (buttons) to move+0x24. The live
-// player-move object is Portal's subclass, whose SetupMove calls the base one directly (call at RVA 0x2DCF7A) and then
-// reads the same ucmd again - so that call is redirected here and the ucmd is changed before both read it.
-static const unsigned kSetupMove = 0x1FA960, kSetupMoveCall = 0x2DCF7A;
+// player-move object is Portal's subclass, whose SetupMove calls the base one directly and then
+// reads the same ucmd again (the call: SIG_SetupMoveCall) - so that call is redirected here and the ucmd is changed
+// before both read it.
 static char* g_setupMoveCall = nullptr;   // the patched call instruction (E8 rel32)
 static void* g_setupMoveOrig = nullptr;
 static int g_botInputEnt = 0;
@@ -3118,17 +3147,16 @@ static void __fastcall HookSetupMove(void* self, void* /*edx*/, void* player, ch
 
 static bool HookBotInput() {
     if (g_setupMoveCall) return true;
-    char* server = reinterpret_cast<char*>(GetModuleHandleA("server.dll"));
-    if (!server) { Log("bot input: server.dll missing"); return false; }
-    char* call = server + kSetupMoveCall;
+    if (!GetModuleHandleA("server.dll")) { Log("bot input: server.dll missing"); return false; }
+    char* call = Sig(SIG_SetupMoveCall);
+    char* setupMove = Sig(SIG_SetupMove);
     __try {
-        if (memcmp(call - 2, "\x8b\xcf\xe8", 3) != 0 || call + 5 + *reinterpret_cast<int*>(call + 1) != server + kSetupMove ||
-            memcmp(server + kSetupMove, "\x55\x8b\xec\x83\xec\x60\x53\x56\x8b\x75\x14", 11) != 0) {
+        if (!call || !setupMove || memcmp(call - 2, "\x8b\xcf\xe8", 3) != 0 || RelTarget(call + 1) != setupMove) {
             Log("bot input: SetupMove call not where expected - native bot input off");
             return false;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("bot input: code unreadable"); return false; }
-    g_setupMoveOrig = server + kSetupMove;
+    g_setupMoveOrig = setupMove;
     int rel = static_cast<int>(reinterpret_cast<char*>(&HookSetupMove) - (call + 5));
     if (!HudWrite(call + 1, reinterpret_cast<const unsigned char*>(&rel), 4)) { Log("bot input: patch failed"); return false; }
     g_setupMoveCall = call;
@@ -3169,7 +3197,7 @@ public:
     virtual void LevelInit(const char* map) {                                      // 5
         g_hudShow = 0; g_stackOn = false; g_counterOn = true;
         g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
-        if (g_coopView) { PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); }
+        if (g_coopView) { SigResolveAll(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); }
         else HudUnpatch();
         // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
         // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
@@ -3275,14 +3303,15 @@ public:
         }
         if (_stricmp(args.argv[0], "solo_portaledge") == 0 && args.argc >= 3) {   // debug: 0 stop / 1 rebuild a portal's edge
             int idx = atoi(args.argv[1]), mode = atoi(args.argv[2]);
-            char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
+            char* stop = Sig(SIG_ClientEdgeStop);
+            char* rebuild = Sig(SIG_ClientEdgeRebuild);
             char m[96] = "portaledge: fault";
             __try {
                 char* e = static_cast<char*>(ClientEnt(idx));
                 typedef void(__thiscall * Fn0)(void*);
                 typedef void(__thiscall * Fn1)(void*, void*);
-                if (e && mode == 0) reinterpret_cast<Fn0>(client + 0x287E30)(e);
-                if (e && mode == 1) reinterpret_cast<Fn1>(client + 0x288130)(e, nullptr);
+                if (e && mode == 0 && stop) reinterpret_cast<Fn0>(stop)(e);
+                if (e && mode == 1 && rebuild) reinterpret_cast<Fn1>(rebuild)(e, nullptr);
                 _snprintf_s(m, sizeof(m), _TRUNCATE, "portaledge %d mode %d: edge now %d", idx, mode, e && *reinterpret_cast<void**>(e + 0x3528) ? 1 : 0);
             } __except (EXCEPTION_EXECUTE_HANDLER) {}
             Log(m);
