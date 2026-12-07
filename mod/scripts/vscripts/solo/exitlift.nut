@@ -232,6 +232,38 @@
 }
 Solo.tickFns.append(SoloExitLiftTick)
 
+// Stepping into its tube makes the map shut the tube: trigger_exit_lift sets "[prefix]color-branch_door"
+// (logic_coop_manager) state A, which plays the station's door-close animation and enables the solid
+// "brush_clip_doors" across the opening - nothing walks out of it again (only leaving the trigger opens it).
+// A move to anywhere outside the tube first clears that state the way leaving does: the doors open, the clip goes
+// away and the "ready to leave" mark for the level end is taken back. The move starts once the doors are open.
+::SOLO_EXIT_DOOR_OPEN_T <- 0.8
+::SoloExitLeave <- null       // { dest, tail, onDone } the move waiting for the doors
+::SoloExitDoorOpened <- null  // { name, t } the last tube opened this way
+::SoloExitLiftLeave <- function(dest, tail, onDone) {
+	if (!Solo.ready || Solo.bot.GetMoveParent() != null) return false
+	local want = SoloPlayerColor(Solo.bot), lift = null
+	foreach (l in SoloExitLifts()) if (l.color == want && l.ent.IsValid() && SoloInLift(l, Solo.bot)) lift = l
+	if (lift == null || SoloInLiftColumn(lift, dest)) return false
+	local name = lift.prefix + lift.color + "-branch_door"
+	local branch = Entities.FindByName(null, name)
+	if (branch == null) return false
+	local o = ::SoloExitDoorOpened
+	if (o != null && o.name == name && Time() - o.t < SOLO_EXIT_DOOR_OPEN_T + 2.0) return false   // already opening / open
+	EntFireByHandle(branch, "SetStateAFalse", "", 0, null, null)
+	::SoloExitDoorOpened = { name = name, t = Time() }
+	local tok = { dest = dest, tail = tail, onDone = onDone }
+	::SoloExitLeave = tok
+	SoloLog("bot leaves exit tube " + lift.ent.GetName() + ": open its doors (" + name + "), then go to " + SoloVecStr(dest))
+	SoloHud("봇: 리프트 문 여는 중", 1.0)
+	SoloLater(SOLO_EXIT_DOOR_OPEN_T, function() : (tok) {
+		if (::SoloExitLeave != tok) return   // another order came in meanwhile
+		::SoloExitLeave = null
+		SoloBotGoToThen(tok.dest, tok.tail, tok.onDone)
+	})
+	return true
+}
+
 ::SoloMapPingFloor <- null
 ::SoloBotCommandMovePing <- function(ping, raw) {
 	SoloFireClearResume()   // (a move order: no shot's walk/resume to keep)

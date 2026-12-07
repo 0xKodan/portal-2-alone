@@ -763,6 +763,9 @@
 		return
 	}
 	SoloBot.pending = null
+	::SoloExitLeave = null   // a newer move replaces one waiting for the exit tube's doors
+	// standing in its own exit tube: the map has shut the glass behind it - open it first, then this move (exitlift.nut)
+	if (SoloExitLiftLeave(dest, tail, onDone)) return
 	if (SoloMapTransit != null) {
 		local tr = SoloMapTransit(Solo.bot.GetOrigin(), dest)
 		// a transit under way: its own walk to the hand-over spot (also started again after a throw) goes on, any
