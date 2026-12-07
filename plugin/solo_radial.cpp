@@ -3184,6 +3184,31 @@ static void __cdecl HookSoundUpdate(unsigned char* state) {
     reinterpret_cast<void(__cdecl*)(unsigned char*)>(g_sndUpdateOrig)(state);
 }
 
+// 3. Whose sound is "my own". CEngineSoundServices (the sound system's view of the client) slot 9 IsPlayer(source)
+//    says whether a sound source is a local player - true for any valid split-screen slot's player - and slot 5
+//    GetViewEntity(slot) gives a slot's view entity. A sound from the listener's own player or view entity is not
+//    spatialized (it plays at the listener, full volume), so the bot's footsteps (source 2) sounded the same at any
+//    distance. Both are detoured (jmp at the entry, SIG_SoundIsPlayer / SIG_SoundViewEntity): only entity 1 is "the
+//    player", and slot 2's view entity is slot 1's.
+static char* g_sndDetour[2] = {};
+static unsigned char g_sndDetourOrig[2][5];
+typedef char*(__cdecl* SndLocalClientFn)(int);
+static SndLocalClientFn g_sndLocalClient = nullptr;
+static bool __fastcall SndIsPlayerHook(void*, void*, int source) { return source == 1; }
+static int __fastcall SndViewEntityHook(void*, void*, int /*slot*/) {
+    __try { return *reinterpret_cast<int*>(g_sndLocalClient(0) + 0xD4); } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; }
+}
+static bool SndDetour(int i, char* at, void* to) {
+    if (!at || g_sndDetour[i]) return g_sndDetour[i] != nullptr;
+    memcpy(g_sndDetourOrig[i], at, 5);
+    unsigned char jmp[5] = { 0xE9 };
+    const int rel = static_cast<int>(reinterpret_cast<char*>(to) - (at + 5));
+    memcpy(jmp + 1, &rel, 4);
+    if (!HudWrite(at, jmp, 5)) return false;
+    g_sndDetour[i] = at;
+    return true;
+}
+
 static void HookSound() {
     HMODULE en = GetModuleHandleA("engine.dll");
     CreateInterfaceFn ci = en ? (CreateInterfaceFn)GetProcAddress(en, "CreateInterface") : nullptr;
@@ -3209,9 +3234,25 @@ static void HookSound() {
         }
         if (!g_sndUpdateCall) Log("sound: S_Update call not found - the bot's ears stay on");
     }
-    if (g_sndVt[0] && g_sndVt[1] && g_sndUpdateCall) Log("sound: only the human's ears hear the world");
+    {
+        bool ok = SndDetour(0, Sig(SIG_SoundIsPlayer), reinterpret_cast<void*>(&SndIsPlayerHook));
+        char* ve = Sig(SIG_SoundViewEntity);
+        if (ve && !g_sndDetour[1]) {
+            // GetLocalClient(slot) is its first call; the second must be the 6-byte view entity getter (mov eax, [ecx+0D4h])
+            char* getter = RelTarget(ve + 18);
+            static const unsigned char kGetter[7] = { 0x8B, 0x81, 0xD4, 0x00, 0x00, 0x00, 0xC3 };
+            if (memcmp(getter, kGetter, sizeof(kGetter)) == 0) {
+                g_sndLocalClient = reinterpret_cast<SndLocalClientFn>(RelTarget(ve + 8));
+                ok = SndDetour(1, ve, reinterpret_cast<void*>(&SndViewEntityHook)) && ok;
+            } else ok = false;
+        } else if (!ve) ok = false;
+        if (!ok) Log("sound: sound services not patched - the bot's own sounds stay at full volume");
+    }
+    if (g_sndVt[0] && g_sndVt[1] && g_sndUpdateCall && g_sndDetour[0] && g_sndDetour[1]) Log("sound: only the human's ears hear the world");
 }
 static void UnhookSound() {
+    for (int i = 0; i < 2; i++)
+        if (g_sndDetour[i]) { HudWrite(g_sndDetour[i], g_sndDetourOrig[i], 5); g_sndDetour[i] = nullptr; }
     for (int i = 0; i < 2; i++) {
         if (!g_sndVt[i]) continue;
         SndSetSlot(g_sndVt[i], 5, g_sndOrig[i][0]);
