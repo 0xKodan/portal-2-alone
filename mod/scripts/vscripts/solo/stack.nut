@@ -239,7 +239,8 @@
 
 // nothing of the bot's is in progress (a walk, a path search, a door wait, an armed press, a timed job)
 ::SoloStackBotIdle <- function() {
-	return SoloBot.move == null && SoloPath.search == null && SoloUse.wait == null && SoloUse.reach == null && SoloUse.chase == null &&
+	return SoloBot.move == null && SoloPath.search == null && SoloBot.doorWait == null &&
+		SoloUse.wait == null && SoloUse.reach == null && SoloUse.chase == null &&
 		SoloUse.later.len() == 0 && (!("panelWait" in SoloBot) || SoloBot.panelWait == null) &&
 		::SoloDieLeap == null   // at the brink after a die ping, about to leap (the walk there is over)
 }
@@ -278,6 +279,8 @@
 	if (t < r.waitUntil) return
 	local m = SoloBot.move
 	if (m != null && ("portalRun" in m)) return
+	// waiting at a closed door has no time limit (the door opens when the human gets to it): the action is not over
+	if (SoloBot.doorWait != null || SoloUse.wait != null) r.deadline = t + SOLO_STACK_ITEM_SECS
 	if (!SoloStackBotIdle() && t < r.deadline) return
 	if (t >= r.deadline) SoloLog("stack: action " + (r.i + 1) + " took too long - going on")
 	r.i++
