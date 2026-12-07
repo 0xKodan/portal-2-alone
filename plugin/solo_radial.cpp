@@ -2566,6 +2566,7 @@ static void HudLabel(char* elem, int off, const char* text) {
 static bool g_stackOn = false;    // the action stack box is up (the element then draws even where the counter is off)
 static bool g_counterOn = true;   // the swap counter should show (solo_hud)
 static void CounterVisible(bool on);
+static void BadgeSet(bool show, int swaps);
 static bool HudSet(int show, int swaps, int g, int s, int b) {
     if (!HudPatch()) return false;
     g_fakeRules[0x70 / 4] = swaps;
@@ -2573,6 +2574,7 @@ static bool HudSet(int show, int swaps, int g, int s, int b) {
     g_hudShow = (show || g_stackOn) ? 1 : 0;
     // (every time: the .res default is single-player's stock two-row box, and the HUD is rebuilt per map load)
     CounterVisible(g_counterOn);
+    BadgeSet(g_counterOn, swaps);
     if (!show) return true;
     char* e = HudElem();
     if (!e) { Log("hud: CHUDChallengeStats not found"); return false; }
@@ -2659,10 +2661,11 @@ static void CounterVisible(bool on) {
     __try {
         VPANEL p = StatsPanel();
         if (!p) return;
-        // single-player's stock box and time row (the .res default) never show in co-op
-        const char* spec[6] = { "StockBg=0", "TimeLabel=0", "TimeCountLabel=0",
-                                on ? "CounterBg=1" : "CounterBg=0", on ? "PortalsLabel=1" : "PortalsLabel=0",
-                                on ? "PortalCountLabel=1" : "PortalCountLabel=0" };
+        // single-player's stock box and time row (the .res default) never show in co-op; neither does the swap
+        // count box any more: the no-swap badge (BadgeSet) took its corner
+        (void)on;
+        const char* spec[6] = { "StockBg=0", "TimeLabel=0", "TimeCountLabel=0", "CounterBg=0", "PortalsLabel=0",
+                                "PortalCountLabel=0" };
         for (const char* sp : spec) SetByName(p, sp);
         // the portals row sits on the stock box's top row (y 105 of the element's 150 units, single-player); co-op's
         // one-row box is lower (5 above the bottom): move the row onto it, y 125 (pixels: the element's height / 150)
@@ -2682,6 +2685,49 @@ static void CounterVisible(bool on) {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: counter fault"); }
 }
+// ---- the no-swap badge (lower right, where the swap count was) ----
+// Frames Nsb00 .. NsbNN on the challenge-stats element (tools/badgefizzle.py, tools/stackhud.py): Nsb00 the badge,
+// the last its dashed outline, the ones between its fizzle at kBadgeFps (badgefizzle.FPS). solo_hud drives it: shown
+// with the counter's flag; no swaps yet -> the badge, swaps -> the outline; the first swap while it shows plays the
+// fizzle (GameFrame: BadgeFrame, wall clock), which ends on the outline.
+static constexpr int kBadgeFps = 25;
+static int g_badgeFrames = 0;        // Nsb panels counted on the element (0: not yet)
+static int g_badgeShown = -1;        // the frame up now (-1 none)
+static int g_badgeSwaps = -1;        // the swap count last seen while the badge showed (-1: none yet / hidden)
+static bool g_badgePlaying = false;
+static ULONGLONG g_badgeT0 = 0;
+static void BadgeShow(int frame) {   // one frame, or none (-1)
+    __try {
+        VPANEL p = StatsPanel();
+        if (!p) return;
+        if (!g_badgeFrames) {
+            int c = PanelChildCount(p);
+            for (int i = 0; i < c; i++) { const char* n = PanelName(PanelChild(p, i)); if (n && strncmp(n, "Nsb", 3) == 0) g_badgeFrames++; }
+        }
+        if (frame >= g_badgeFrames) frame = g_badgeFrames - 1;
+        SetByName(p, "Nsb*=0");
+        if (frame >= 0) { char spec[16]; _snprintf_s(spec, sizeof(spec), _TRUNCATE, "Nsb%02d=1", frame); SetByName(p, spec); }
+        g_badgeShown = frame;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("badge: fault"); }
+}
+static void BadgeSet(bool show, int swaps) {
+    if (!show) { g_badgePlaying = false; g_badgeSwaps = -1; BadgeShow(-1); return; }
+    g_badgeFrames = 0;   // (counted again: the HUD is rebuilt per map load)
+    if (g_badgePlaying) return;   // (BadgeFrame finishes it)
+    if (swaps > 0 && g_badgeSwaps == 0) {
+        g_badgePlaying = true; g_badgeT0 = GetTickCount64();
+        Log("badge: fizzle");
+        BadgeShow(0);
+    } else BadgeShow(swaps > 0 ? 9999 : 0);   // (9999: the last frame, the outline)
+    g_badgeSwaps = swaps;
+}
+static void BadgeFrame() {
+    if (!g_badgePlaying) return;
+    int f = (int)((GetTickCount64() - g_badgeT0) * kBadgeFps / 1000);
+    if (g_badgeFrames && f >= g_badgeFrames - 1) { g_badgePlaying = false; f = 9999; }
+    if (f != g_badgeShown) BadgeShow(f);
+}
+
 // solo_stackhud <on 0|1> <name>=<0|1> ...
 static bool StackHud(const CCommand& args) {
     if (!IPanelOk()) { Log("stack hud: no IPanel / engine vgui"); return false; }
@@ -3212,7 +3258,7 @@ public:
         }
     }
     virtual void ServerActivate(void*, int, int) {}                                // 6
-    virtual void GameFrame(bool simulating) { PerfFrame(); ReportFrame(); EdgeRefreshFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void GameFrame(bool simulating) { PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
     virtual void LevelShutdown() { g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10

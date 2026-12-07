@@ -75,12 +75,20 @@
 ::SoloSwapCounted <- function() {
 	if (SoloStatsState.shown) return   // the result sign is up: the players are in the last room, the count is final
 	::SoloSwapCount++
-	::SoloSwapCounterT = 0.0; ::SoloHudSentT = 0.0   // redraw the corner counter now
+	::SoloSwapCounterT = 0.0; ::SoloHudSentT = 0.0   // redraw the corner badge now
+	// the first one fizzles the no-swap badge: with a portal's fizzle sound (not a prop's - far too loud)
+	if (::SoloSwapCount == 1 && SoloBadgeShows()) SoloServerCmd("cmd1 playvol " + SOLO_BADGE_SOUND + " 0.7")
+}
+::SOLO_BADGE_SOUND <- "weapons/portalgun/portal_fizzle_01.wav"
+// the no-swap badge shows on the course maps (not in calibration: its swaps are forced)
+::SoloBadgeShows <- function() {
+	return ::SoloHudOK != false && SoloBranchLevel(GetMapName()) != null && !::SoloPeeking
 }
 
-// Always-on counter in the lower right corner, in the colour of the medal the run is on: the game's own challenge-mode
-// box (CHUDChallengeStats, black translucent, like Portal 1's challenge mode), driven by the plugin (solo_hud).
-// The state is sent when it changes and every 5 s (a new map, a HUD reload). Without the plugin: a game_text.
+// The no-swap badge in the lower right corner (the swap count box it replaced is gone): pictures on the game's own
+// challenge-mode HUD element (CHUDChallengeStats), driven by the plugin (solo_hud <show> <swaps>: no swaps the badge,
+// swaps its dashed outline, the first swap its fizzle - plugin BadgeSet). The state is sent when it changes and every
+// 5 s (a new map, a HUD reload). Without the plugin nothing shows.
 ::SoloSwapCounterT <- 0.0
 ::SoloHudSent <- ""
 ::SoloHudSentT <- 0.0
@@ -94,8 +102,7 @@
 	if (!Solo.ready || t < ::SoloSwapCounterT) return
 	::SoloSwapCounterT = t + 0.5
 	local map = GetMapName()
-	local show = map == "mp_coop_start" || SoloBranchLevel(map) != null
-	local lim = show ? SoloMedalLimits(map) : null, m = show ? SoloMedalFor(map, ::SoloSwapCount) : null
+	local show = SoloBranchLevel(map) != null
 	if (::SoloHudOK == null && ::SoloHudAskT > 0 && t > ::SoloHudAskT + 3.0) SoloHudDone(0)   // no plugin answer
 	if (::SoloHudOK != false) {
 		if (::SoloHudAskT == 0) ::SoloHudAskT = t
@@ -106,25 +113,6 @@
 		SoloServerCmd("cmd1 solo_hud " + st)
 		return
 	}
-	if (!show || t < ::SoloHudSentT + 1.0) return
-	::SoloHudSentT = t
-	local msg = "스왑  " + ::SoloSwapCount
-	local e = Entities.FindByName(null, "solo_swap_counter")
-	if (e == null) {
-		e = Entities.CreateByClassname("game_text")
-		e.__KeyValueFromString("targetname", "solo_swap_counter")
-		e.__KeyValueFromString("x", "0.86")
-		e.__KeyValueFromString("y", "0.88")
-		e.__KeyValueFromString("channel", "2")
-		e.__KeyValueFromString("effect", "0")
-		e.__KeyValueFromString("fadein", "0")
-		e.__KeyValueFromString("fadeout", "0")
-		e.__KeyValueFromString("spawnflags", "1")
-	}
-	e.__KeyValueFromString("color", m == null ? SOLO_MEDAL_COLORS[0] : SOLO_MEDAL_COLORS[m])
-	e.__KeyValueFromString("message", msg)
-	e.__KeyValueFromString("holdtime", "1.2")
-	EntFireByHandle(e, "Display", "", 0, null, null)
 }
 Solo.tickFns.append(SoloSwapCounterTick)
 
