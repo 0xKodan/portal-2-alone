@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Action stack HUD (lower left) + the no-swap badge (lower right; Nsb00.. frames, tools/badgefizzle.py), both children of the game's challenge-stats HUD
+"""Action stack HUD (lower left) + the no-swap badge (upper left; Nsb00.. frames, tools/badgefizzle.py), both children of the game's challenge-stats HUD
 element. Writes mod/vpk/resource/ui/hud_challenge_stats_panel.res and the key-cap picture.
 
 The element is stretched over the bottom of the screen (no background of its own); every picture the stack box can
@@ -39,12 +39,12 @@ ICONS += CD_ICONS
 ICONS += ["solo/cmd_catapult", "solo/cmd_floor_put", "solo/cmd_floor_stand", "solo/cmd_laser_cube"]
 # 24: the bot dies (bot_die: goo / a deadly pit's menu)
 ICONS += ["solo/cmd_bot_die"]
-# the no-swap badge (lower right, where the swap counter was): one panel per frame (tools/badgefizzle.py), the badge
-# BADGE units wide in a canvas 1.6 times that (room for the drift, the halo and the falling fragments)
+# the no-swap badge (upper left: the portal gun fills the lower right): one panel per frame (tools/badgefizzle.py), the
+# badge BADGE units wide in a canvas 1.6 times that (room for the drift, the halo and the falling fragments)
 BADGE = 30
 BADGE_BOX = 48
-BADGE_RIGHT = 2           # the canvas' right edge this far from the screen's; its bottom as far from the bottom
-PANEL_TALL = 150          # the element: the bottom 150 units of the screen, full width
+BADGE_EDGE = 2            # the canvas this far from the screen's left and top edges
+PANEL_TALL = 480          # the element: the whole screen (480 units tall), no background; the boxes keep to the bottom
 BG = "0 0 0 180"          # the swap counter's own box colour
 FONT = "GamerTag"         # the swap counter's font
 # a running stack: the action being done in the ping colour of P-body (orange), the finished ones in Atlas' (blue);
@@ -233,7 +233,7 @@ def main():
     art_icons()
     nframes = badgefizzle.frames(ss.material)
     out = []
-    # the element itself: the bottom strip of the screen, no background (the boxes paint their own)
+    # the element itself: the whole screen, no background (the boxes paint their own)
     out.append('\t"ChallengeStats"\n\t{\n\t\t"fieldName"\t\t"ChallengeStats"\n\t\t"xpos"\t\t"0"\n\t\t"ypos"\t\t"r%d"\n'
                '\t\t"wide"\t\t"f0"\n\t\t"tall"\t\t"%d"\n\t\t"paintbackground"\t\t"0"\n\t}' % (PANEL_TALL, PANEL_TALL))
     # The element is the game's own: single-player challenge mode uses this file too. Its default state here is the
@@ -250,8 +250,7 @@ def main():
     out.append(label("TimeCountLabel", "r90", sy + 25, 75, 15, "00:00", align="east", visible="1", z=1))
     # the no-swap badge: Nsb00 the badge, the last its dashed outline, the rest its fizzle (the plugin shows one)
     for i in range(nframes):
-        out.append(image("Nsb%02d" % i, "r%d" % (BADGE_BOX + BADGE_RIGHT), PANEL_TALL - BADGE_BOX - BADGE_RIGHT, BADGE_BOX,
-                         BADGE_BOX, img="solo/nsb_%02d" % i, z=3))
+        out.append(image("Nsb%02d" % i, BADGE_EDGE, BADGE_EDGE, BADGE_BOX, BADGE_BOX, img="solo/nsb_%02d" % i, z=3))
     # stack box
     out.append(image("SkBg", BOX_X, BOX_Y, BOX_W, BOX_H, fill=BG, z=0))
     tx = BOX_X + PAD

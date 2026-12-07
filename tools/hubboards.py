@@ -21,7 +21,6 @@ OUT = os.path.join(REPO, "mod", "scripts")
 LEVELS = [6, 8, 8, 9, 8, 9]       # chambers per course 1..6
 HUB_COURSES = range(1, 6)         # hub signs panel_1..5 (Art Therapy has none)
 SEL_COURSES = range(1, 7)         # level select screens track1..6
-MEDAL_SLOTS = 32                  # live medal screens per course and kind
 BLUE, ORANGE, EMPTY = "36 152 214 255", "222 137 40 255", "70 74 78 255"
 
 
@@ -149,10 +148,55 @@ def selicon_res(both):
     return '"solo_selicon"' + chr(10) + '{' + chr(10) + body + '}' + chr(10)
 
 
+def selbadge_res(have):
+    """the selected level's no-swap badge (solo_selbadge_yes) or its dashed outline (solo_selbadge_no) on the select
+    screen's own background cut-out (a vgui_screen paints opaque black)"""
+    w, h = BADGE_RECT[2] - BADGE_RECT[0], BADGE_RECT[3] - BADGE_RECT[1]
+    body = block("Bg", [("ControlName", "ImagePanel"), ("xpos", "0"), ("ypos", "0"), ("wide", str(w)), ("tall", str(h)),
+                        ("visible", "1"), ("scaleImage", "1"), ("image", "solo/selbg_badge")])
+    body += block("Badge", [("ControlName", "ImagePanel"), ("xpos", "0"), ("ypos", "0"), ("wide", str(w)), ("tall", str(h)),
+                           ("visible", "1"), ("scaleImage", "1"), ("image", "solo/selbadge_" + ("yes" if have else "no"))])
+    return '"solo_selbadge"' + chr(10) + '{' + chr(10) + body + '}' + chr(10)
+
+
+def write_badge_pictures():
+    """selbadge_yes: the HUD badge (tools/assets/noswap_badge.png) with its translucent disc made solid for the light
+    screen; selbadge_no: a dashed outline in dark grey where the badge's ring is"""
+    import math
+    from PIL import Image, ImageDraw
+    outdir = os.path.join(REPO, "mod", "materials", "vgui", "solo")
+    src = Image.open(os.path.join(REPO, "tools", "assets", "noswap_badge.png")).convert("RGBA").resize((256, 256), Image.LANCZOS)
+    a = src.getchannel("A").point(lambda v: 255 if v > 120 else int(v * 255 / 120))
+    yes = src.copy()
+    yes.putalpha(a)
+    K = 4
+    S = 256 * K
+    no = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(no)
+    r, lw, col = S * 0.47, S * 0.035, (70, 74, 80, 255)
+    for i in range(20):
+        a0 = i * 18 - 90
+        d.arc([S / 2 - r - lw / 2, S / 2 - r - lw / 2, S / 2 + r + lw / 2, S / 2 + r + lw / 2], a0, a0 + 18 * 0.55, fill=col, width=int(lw))
+        for aa in (a0, a0 + 18 * 0.55):
+            cx, cy = S / 2 + math.cos(math.radians(aa)) * r, S / 2 + math.sin(math.radians(aa)) * r
+            d.ellipse([cx - lw / 2, cy - lw / 2, cx + lw / 2, cy + lw / 2], fill=col)
+    no = no.resize((256, 256), Image.LANCZOS)
+    for name, im in (("selbadge_yes", yes), ("selbadge_no", no)):
+        write_vtf_rgba(im, os.path.join(outdir, name + ".vtf"))
+        vmt = ['UnlitGeneric', '{', '	$basetexture "vgui/solo/%s"' % name, '	$vertexcolor 1', '	$vertexalpha 1',
+               '	$translucent 1', '	$ignorez 1', '}', '']
+        with open(os.path.join(outdir, name + ".vmt"), "w", newline="") as f:
+            f.write(chr(10).join(vmt))
+
+
 # ---- background cut-outs: the select screen's background texture (512x512) is stretched over the 854x534 screen ----
 CUTOUT_GAIN = 0.80
 CELLS_RECT = (0, 373, 854, 469)    # x0 y0 x1 y1 in screen units: the cell rows, between the marker line and block
 ICON_RECT = (12, 206, 168, 362)
+# the selected level's no-swap badge, right of the state icon: 96 wide, 106 tall (the 854x534 screen is stretched
+# over 62x35 world units - a unit is 0.073 wide but 0.066 tall - so this is a square on the screen). It overlaps the
+# icon screen's empty right edge (the chevrons end near x 145) and sits in front of it (progress.nut SoloSelBadge)
+BADGE_RECT = (146, 229, 242, 335)
 
 
 def vtf_image(rel):
@@ -194,7 +238,8 @@ def write_bg_cutouts():
     sx, sy = bg.size[0] / 854.0, bg.size[1] / 534.0
     outdir = os.path.join(REPO, "mod", "materials", "vgui", "solo")
     os.makedirs(outdir, exist_ok=True)
-    for name, r, size in [("selbg_cells", CELLS_RECT, (512, 64)), ("selbg_icon", ICON_RECT, (128, 128))]:
+    for name, r, size in [("selbg_cells", CELLS_RECT, (512, 64)), ("selbg_icon", ICON_RECT, (128, 128)),
+                          ("selbg_badge", BADGE_RECT, (128, 128))]:
         crop = bg.crop((int(r[0] * sx), int(r[1] * sy), int(r[2] * sx + 0.999), int(r[3] * sy + 0.999))).resize(size, Image.LANCZOS)
         # our uncompressed texture comes out brighter on the screen than the game's own: match it (measured)
         crop = crop.point(lambda v: int(v * CUTOUT_GAIN))
@@ -242,35 +287,21 @@ def main():
         with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:
             f.write(res)
         entries.append(entry(nm, "mp_select_screen_branch_%d" % c, 854, 534))
-    # medal versions: templates (not registered; {i} = level i's medal material) the plugin fills in and writes as the
-    # live screens solo_hubm_b<c>_<slot> / solo_selm_b<c>_<slot> (the game keeps a .res it has read: a new slot each time)
+    # (the medal versions - templates the plugin filled in, solo_hub[mt]_* / solo_sel[mt]_* - are gone with the medals:
+    # the no-swap badge of the selected level shows on its own little screen, solo_selbadge_*)
     for f in os.listdir(os.path.join(OUT, "screens")):
         if f.startswith(("solo_hubm_", "solo_selm_", "solo_hubt_", "solo_selt_")):
             os.remove(os.path.join(OUT, "screens", f))
-    for c in SEL_COURSES:
-        n = LEVELS[c - 1]
-        hub = vpk_file("scripts/screens/mp_hub_screen_branch_%d.res" % c).rstrip()[:-1].rstrip() if c in HUB_COURSES else None
-        sel = vpk_file("scripts/screens/mp_select_screen_branch_%d.res" % c).rstrip()[:-1].rstrip()
-        for d in range(1, n + 1):
-            for nm, base, body in (("solo_hubt_b%d_%d" % (c, d), hub, overlays(c, d, True) if hub else ""),
-                                   ("solo_selt_b%d_d%d" % (c, d), sel, sel_overlays(c, d, True))):
-                if base is None:
-                    continue
-                with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:
-                    f.write(base + NL + NL + TB + "// ---- solo co-op mod overlays + medals (tools/hubboards.py) ----" + NL + body + "}" + NL)
-        for k in range(MEDAL_SLOTS):
-            for nm, base, body, typ, w, h in (("solo_hubm_b%d_%d" % (c, k), hub, overlays(c, 0) if hub else "", "mp_hub_screen_branch_%d" % c, 480, 192),
-                                              ("solo_selm_b%d_%d" % (c, k), sel, sel_overlays(c, 0), "mp_select_screen_branch_%d" % c, 854, 534)):
-                if base is None:
-                    continue
-                with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:
-                    f.write(base + NL + NL + TB + "// ---- live slot, written by the plugin (solo_fillres) ----" + NL + body + "}" + NL)
-                entries.append(entry(nm, typ, w, h))
     for both in (True, False):
         nm = "solo_selicon_" + ("both" if both else "none")
         with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:
             f.write(selicon_res(both))
         entries.append(entry(nm, "vgui_screen_panel", 150, 150))
+    for have in (True, False):
+        nm = "solo_selbadge_" + ("yes" if have else "no")
+        with open(os.path.join(OUT, "screens", nm + ".res"), "w", encoding="utf-8", newline=NL) as f:
+            f.write(selbadge_res(have))
+        entries.append(entry(nm, "vgui_screen_panel", BADGE_RECT[2] - BADGE_RECT[0], BADGE_RECT[3] - BADGE_RECT[1]))
     src = None
     for sub in ["portal2_dlc2", "portal2_dlc1", "portal2"]:
         p = os.path.join(GAME, sub, "scripts", "vgui_screens.txt")
@@ -283,6 +314,7 @@ def main():
     with open(os.path.join(OUT, "vgui_screens.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     write_bg_cutouts()
+    write_badge_pictures()
     print("wrote %d boards + vgui_screens.txt (from %s) + background cut-outs" % (len(entries), src))
     # the swap result screens live in the same vgui_screens.txt
     import importlib.util

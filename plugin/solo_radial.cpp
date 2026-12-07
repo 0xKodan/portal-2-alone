@@ -2667,25 +2667,9 @@ static void CounterVisible(bool on) {
         const char* spec[6] = { "StockBg=0", "TimeLabel=0", "TimeCountLabel=0", "CounterBg=0", "PortalsLabel=0",
                                 "PortalCountLabel=0" };
         for (const char* sp : spec) SetByName(p, sp);
-        // the portals row sits on the stock box's top row (y 105 of the element's 150 units, single-player); co-op's
-        // one-row box is lower (5 above the bottom): move the row onto it, y 125 (pixels: the element's height / 150)
-        int w = 0, h = 0;
-        PanelGetSize(p, w, h);
-        if (h > 0) {
-            int want = (h * 125 + 75) / 150;
-            int c = PanelChildCount(p);
-            for (int i = 0; i < c; i++) {
-                VPANEL ch = PanelChild(p, i);
-                const char* n = PanelName(ch);
-                if (!n || (strcmp(n, "PortalsLabel") != 0 && strcmp(n, "PortalCountLabel") != 0)) continue;
-                int x = 0, y = 0;
-                PanelGetPos(ch, x, y);
-                if (y != want) PanelSetPos(ch, x, want);
-            }
-        }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: counter fault"); }
 }
-// ---- the no-swap badge (lower right, where the swap count was) ----
+// ---- the no-swap badge (upper left; the swap count box it replaced was lower right) ----
 // Frames Nsb00 .. NsbNN on the challenge-stats element (tools/badgefizzle.py, tools/stackhud.py): Nsb00 the badge,
 // the last its dashed outline, the ones between its fizzle at kBadgeFps (badgefizzle.FPS). solo_hud drives it: shown
 // with the counter's flag; no swaps yet -> the badge, swaps -> the outline; the first swap while it shows plays the
