@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Action stack HUD (lower left) + the swap counter (lower right), both children of the game's challenge-stats HUD
+"""Action stack HUD (lower left) + the no-swap badge (lower right; Nsb00.. frames, tools/badgefizzle.py), both children of the game's challenge-stats HUD
 element. Writes mod/vpk/resource/ui/hud_challenge_stats_panel.res and the key-cap picture.
 
 The element is stretched over the bottom of the screen (no background of its own); every picture the stack box can
@@ -21,6 +21,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import statsscreens as ss  # noqa: E402  (write_vtf_rgba, paths)
+import badgefizzle  # noqa: E402  (the no-swap badge's frames)
 
 RES = os.path.join(ss.ROOT, "mod", "vpk", "resource", "ui", "hud_challenge_stats_panel.res")
 SLOTS = 16                # 2 rows of PER_ROW
@@ -38,6 +39,11 @@ ICONS += CD_ICONS
 ICONS += ["solo/cmd_catapult", "solo/cmd_floor_put", "solo/cmd_floor_stand", "solo/cmd_laser_cube"]
 # 24: the bot dies (bot_die: goo / a deadly pit's menu)
 ICONS += ["solo/cmd_bot_die"]
+# the no-swap badge (lower right, where the swap counter was): one panel per frame (tools/badgefizzle.py), the badge
+# BADGE units wide in a canvas 1.6 times that (room for the drift, the halo and the falling fragments)
+BADGE = 30
+BADGE_BOX = 48
+BADGE_RIGHT = 2           # the canvas' right edge this far from the screen's; its bottom as far from the bottom
 PANEL_TALL = 150          # the element: the bottom 150 units of the screen, full width
 BG = "0 0 0 180"          # the swap counter's own box colour
 FONT = "GamerTag"         # the swap counter's font
@@ -225,6 +231,7 @@ def main():
     portal_icon(1)
     portal_icon(2)
     art_icons()
+    nframes = badgefizzle.frames(ss.material)
     out = []
     # the element itself: the bottom strip of the screen, no background (the boxes paint their own)
     out.append('\t"ChallengeStats"\n\t{\n\t\t"fieldName"\t\t"ChallengeStats"\n\t\t"xpos"\t\t"0"\n\t\t"ypos"\t\t"r%d"\n'
@@ -241,6 +248,10 @@ def main():
     out.append(label("PortalCountLabel", "r52", sy + 5, 37, 15, "0", align="east", visible="1", z=1))
     out.append(label("TimeLabel", "r140", sy + 25, 55, 15, "#P2ChallengeStats_Time", visible="1", z=1))
     out.append(label("TimeCountLabel", "r90", sy + 25, 75, 15, "00:00", align="east", visible="1", z=1))
+    # the no-swap badge: Nsb00 the badge, the last its dashed outline, the rest its fizzle (the plugin shows one)
+    for i in range(nframes):
+        out.append(image("Nsb%02d" % i, "r%d" % (BADGE_BOX + BADGE_RIGHT), PANEL_TALL - BADGE_BOX - BADGE_RIGHT, BADGE_BOX,
+                         BADGE_BOX, img="solo/nsb_%02d" % i, z=3))
     # stack box
     out.append(image("SkBg", BOX_X, BOX_Y, BOX_W, BOX_H, fill=BG, z=0))
     tx = BOX_X + PAD

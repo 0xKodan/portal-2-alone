@@ -113,6 +113,666 @@
 		"enabled"		"1"
 	}
 
+	"Nsb00"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb00"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_00"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb01"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb01"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_01"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb02"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb02"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_02"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb03"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb03"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_03"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb04"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb04"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_04"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb05"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb05"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_05"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb06"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb06"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_06"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb07"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb07"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_07"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb08"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb08"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_08"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb09"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb09"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_09"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb10"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb10"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_10"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb11"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb11"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_11"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb12"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb12"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_12"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb13"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb13"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_13"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb14"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb14"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_14"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb15"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb15"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_15"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb16"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb16"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_16"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb17"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb17"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_17"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb18"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb18"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_18"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb19"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb19"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_19"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb20"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb20"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_20"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb21"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb21"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_21"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb22"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb22"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_22"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb23"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb23"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_23"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb24"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb24"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_24"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb25"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_25"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb26"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb26"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_26"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb27"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb27"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_27"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb28"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb28"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_28"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb29"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb29"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_29"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb30"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb30"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_30"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb31"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb31"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_31"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb32"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb32"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_32"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb33"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb33"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_33"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb34"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb34"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_34"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb35"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb35"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_35"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb36"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb36"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_36"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb37"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb37"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_37"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb38"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb38"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_38"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb39"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb39"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_39"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb40"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb40"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_40"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb41"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb41"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_41"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb42"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb42"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_42"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
+	"Nsb43"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Nsb43"
+		"xpos"		"r50"
+		"ypos"		"100"
+		"wide"		"48"
+		"tall"		"48"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/nsb_43"
+		"zpos"		"3"
+		"enabled"		"1"
+	}
+
 	"SkBg"
 	{
 		"ControlName"		"ImagePanel"
