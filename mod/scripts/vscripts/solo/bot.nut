@@ -1029,6 +1029,30 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	SoloLog("bot move -> " + SoloVecStr(pos))
 }
 
+// How far in front of a wall exit portal the bot ends an "enter portal" move (body half-width 16 + room)
+::SOLO_PORTAL_WALK_OUT <- 72.0
+
+// Just came out at o: the floor `dist` in front of the wall portal it came out of, or null (no wall exit nearby,
+// no floor there, or something in the way - then it stops where it is, as before)
+::SoloBotPortalWalkOut <- function(o, dist) {
+	local exit = null, e = null, bestD = 100.0
+	while ((e = Entities.FindByClassnameWithin(e, "prop_portal", o, 100)) != null) {
+		local f = e.GetForwardVector()
+		if (fabs(f.z) >= 0.5) continue
+		local d = (e.GetOrigin() - o).Length()
+		if (d < bestD && SoloDot(SoloFlat(o - e.GetOrigin()), f) > -4.0) { bestD = d; exit = e }
+	}
+	if (exit == null) return null
+	local n = SoloNorm(SoloFlat(exit.GetForwardVector())), po = exit.GetOrigin()
+	local c = po + n * dist
+	local fl = SoloFindFloor(c.x, c.y, o.z + SOLO_STEP_UP + 4, o.z - 64)
+	if (fl == null) return null
+	// already past it (came out with speed): nothing to do
+	if (SoloDot(SoloFlat(fl - o), n) < 8.0) return null
+	if (!SoloClearBetween(o, fl, 0)) return null
+	return fl
+}
+
 // Walk into a portal (entity). Path to the floor in front of it, then push through it.
 ::SoloBotEnterPortal <- function(portal, onPassed = null) {
 	SoloFireClearResume()
@@ -1069,6 +1093,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 	local pwp = { pos = o, type = "portal", portal = portal }
 	if (laserPlan != null) pwp.laserPlan <- laserPlan
+	else pwp.walkOut <- SOLO_PORTAL_WALK_OUT
 	SoloBotGoToThen(entry, [pwp], function(ok) : (onPassed) {
 		SoloHud(ok ? "봇: 포탈 통과" : SoloBriefMsg("portal_enter_fail", "봇: 포탈 진입 실패"), 1.2)
 		if (onPassed != null) onPassed(ok)
@@ -1636,6 +1661,16 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t
 		if (j >= m.path.len()) { m.viaPortal <- true; SoloBotMoveDone(m.onDone == null, m.onDone == null ? "봇: 포탈로 다른 곳에 나옴" : ""); return }
 		m.k = j + 1
+		// "enter portal" ping: stopping right as the body came out left it straddling the exit (half of it still in
+		// the portal's mouth). Walk on a few steps out of a wall exit onto the floor in front of it.
+		if (m.k >= m.path.len() && j < m.path.len() && ("walkOut" in m.path[j])) {
+			local out = SoloBotPortalWalkOut(o, m.path[j].walkOut)
+			if (out != null) {
+				SoloLog("portal enter: walk out of exit -> " + SoloVecStr(out))
+				m.path.append({ pos = out, type = "walk", portal = null })
+				return
+			}
+		}
 		if (m.k >= m.path.len()) { m.viaPortal <- true; SoloBotMoveDone(true, ""); return }
 		return
 	}
