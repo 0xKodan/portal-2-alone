@@ -190,7 +190,8 @@ def write_badge_pictures():
 
 
 # ---- background cut-outs: the select screen's background texture (512x512) is stretched over the 854x534 screen ----
-CUTOUT_GAIN = 0.80
+# the screen's panel draws its background darker than the texture (measured): the cut-outs match it
+CUTOUT_GAIN = 200 / 255.0   # (0.80 left the cut-outs ~2% brighter on screen)
 CELLS_RECT = (0, 373, 854, 469)    # x0 y0 x1 y1 in screen units: the cell rows, between the marker line and block
 ICON_RECT = (12, 206, 168, 362)
 # the selected level's no-swap badge, right of the state icon: 96 wide, 106 tall (the 854x534 screen is stretched
@@ -233,21 +234,22 @@ def write_vtf_rgba(img, path):
 
 
 def write_bg_cutouts():
-    from PIL import Image
-    bg = vtf_image("materials/vgui/screens/vgui_coop_level_select_bg.vtf")
-    sx, sy = bg.size[0] / 854.0, bg.size[1] / 534.0
+    """The cut-outs are the game's own background texture (same compression, mips and filtering, so no seam - a copied
+    uncompressed crop showed a faint square), windowed with $basetexturetransform: the panel's 0..1 maps to its rect
+    on the 854x534 screen."""
     outdir = os.path.join(REPO, "mod", "materials", "vgui", "solo")
     os.makedirs(outdir, exist_ok=True)
-    for name, r, size in [("selbg_cells", CELLS_RECT, (512, 64)), ("selbg_icon", ICON_RECT, (128, 128)),
-                          ("selbg_badge", BADGE_RECT, (128, 128))]:
-        crop = bg.crop((int(r[0] * sx), int(r[1] * sy), int(r[2] * sx + 0.999), int(r[3] * sy + 0.999))).resize(size, Image.LANCZOS)
-        # our uncompressed texture comes out brighter on the screen than the game's own: match it (measured)
-        crop = crop.point(lambda v: int(v * CUTOUT_GAIN))
-        write_vtf_rgba(crop, os.path.join(outdir, name + ".vtf"))
-        vmt = ['UnlitGeneric', '{', '	$basetexture "vgui/solo/%s"' % name, '	$vertexcolor 1', '	$vertexalpha 1',
+    for name, r in [("selbg_cells", CELLS_RECT), ("selbg_icon", ICON_RECT), ("selbg_badge", BADGE_RECT)]:
+        tf = "center 0 0 scale %.6f %.6f rotate 0 translate %.6f %.6f" % (
+            (r[2] - r[0]) / 854.0, (r[3] - r[1]) / 534.0, r[0] / 854.0, r[1] / 534.0)
+        vmt = ['UnlitGeneric', '{', '	$basetexture "vgui/screens/vgui_coop_level_select_bg"',
+               '	$basetexturetransform "%s"' % tf, '	$color "[%.3f %.3f %.3f]"' % ((CUTOUT_GAIN,) * 3), '	$translucent 1', '	$vertexcolor 1', '	$vertexalpha 1',
                '	$ignorez 1', '}', '']
         with open(os.path.join(outdir, name + ".vmt"), "w", newline="") as f:
             f.write(chr(10).join(vmt))
+        vtf = os.path.join(outdir, name + ".vtf")   # (the old copied crop)
+        if os.path.exists(vtf):
+            os.remove(vtf)
 
 
 def sel_names():
