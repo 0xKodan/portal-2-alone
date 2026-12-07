@@ -316,12 +316,6 @@ def main():
     write_bg_cutouts()
     write_badge_pictures()
     print("wrote %d boards + vgui_screens.txt (from %s) + background cut-outs" % (len(entries), src))
-    # the swap result screens live in the same vgui_screens.txt
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("statsscreens", os.path.join(os.path.dirname(os.path.abspath(__file__)), "statsscreens.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    mod.main()
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import statsscreens as ss  # noqa: E402  (write_vtf_rgba, paths)
+import vguitex as ss  # noqa: E402  (material, paths)
 import badgefizzle  # noqa: E402  (the no-swap badge's frames)
 
 RES = os.path.join(ss.ROOT, "mod", "vpk", "resource", "ui", "hud_challenge_stats_panel.res")
