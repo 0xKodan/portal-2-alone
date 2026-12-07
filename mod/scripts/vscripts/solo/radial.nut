@@ -367,7 +367,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	}
 	switch (sig.cmd) {
 	case "bot_die":   // goo or a deadly pit's ping menu (radialmenu.txt "World.SoloHazard", the plugin)
-		SoloBotDie()
+		SoloBotDie(sig.pos)
 		break
 	case "catapult_ride":
 		local target = SoloFaithPlateNear(sig.pos)
