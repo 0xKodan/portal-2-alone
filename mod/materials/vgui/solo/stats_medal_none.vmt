@@ -1,8 +1,0 @@
-UnlitGeneric
-{
-	$basetexture "vgui/solo/stats_medal_none"
-	$vertexcolor 1
-	$vertexalpha 1
-	$translucent 1
-	$ignorez 1
-}

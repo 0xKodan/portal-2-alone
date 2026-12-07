@@ -23,7 +23,7 @@
 	loaded = false     // data arrived from the plugin
 	failed = false     // plugin never answered -> fall back to the engine's answers
 	masks = [0, 0, 0, 0, 0, 0]
-	medals = [0, 0, 0, 0, 0, 0]   // best swap medal per level, 2 bits each (solo/medals.nut)
+	badges = [0, 0, 0, 0, 0, 0]   // the no-swap badge per level, 2 bits each, 3 = earned (solo/badge.nut)
 	tries = 0
 	nextTry = 0.0
 	waiters = []       // functions to run once loaded (or failed)
@@ -73,12 +73,12 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 	return -1
 }
 
-// file: the six course masks, the six medal words, then the hub's seen flags
-// (older files have only the masks: no medals; or no seen flags: see SoloProgressLoaded)
+// file: the six course masks, the six badge words (once the medal words: same bits), then the hub's seen flags
+// (older files have only the masks: no badges; or no seen flags: see SoloProgressLoaded)
 ::SoloProgressString <- function() {
 	local s = ""
 	foreach (i, m in SoloProgress.masks) s += (i ? " " : "") + m
-	foreach (m in SoloProgress.medals) s += " " + m
+	foreach (m in SoloProgress.badges) s += " " + m
 	s += " " + SoloProgress.hubSeen
 	return s
 }
@@ -107,7 +107,7 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 	if (SoloProgressUsable() && map == "mp_coop_start") {
 		// finishing calibration starts a fresh run, like a new single-player game: every course (and with it every
 		// gesture but the wave, solo/gesture.nut) is locked again
-		for (local i = 0; i < SoloProgress.masks.len(); i++) { SoloProgress.masks[i] = 0; SoloProgress.medals[i] = 0 }
+		for (local i = 0; i < SoloProgress.masks.len(); i++) { SoloProgress.masks[i] = 0; SoloProgress.badges[i] = 0 }
 		SoloProgress.hubSeen = 0   // a new run shows each course reveal once again
 		SoloProgressSave()
 		SoloLog("calibration finished: course progress reset")
@@ -118,7 +118,7 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 			SoloProgressSave()
 		}
 	}
-	try { SoloMedalOnComplete(map) } catch (e) { SoloLog("medal error: " + e) }
+	try { SoloBadgeOnComplete(map) } catch (e) { SoloLog("badge error: " + e) }
 	return SoloNative.MarkMapComplete(map)
 }
 
@@ -151,8 +151,8 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 	local tok = split(s, " ")
 	for (local i = 0; i < SoloProgress.masks.len(); i++) SoloProgress.masks[i] = i < tok.len() ? tok[i].tointeger() : 0
 	local n = SoloProgress.masks.len()
-	for (local i = 0; i < SoloProgress.medals.len(); i++) SoloProgress.medals[i] = n + i < tok.len() ? tok[n + i].tointeger() : 0
-	local seenAt = n + SoloProgress.medals.len()
+	for (local i = 0; i < SoloProgress.badges.len(); i++) SoloProgress.badges[i] = n + i < tok.len() ? tok[n + i].tointeger() : 0
+	local seenAt = n + SoloProgress.badges.len()
 	if (seenAt < tok.len()) SoloProgress.hubSeen = tok[seenAt].tointeger()
 	else if (strip(s) != "") {
 		// a file from before the seen flags: that run has already been through the reveals up to its newest course
@@ -263,46 +263,6 @@ Solo.tickFns.append(SoloProgressTick)
 
 // Hub course signs (vgui_screen panel_1..5): the game draws their level bars from the save file. Switch each to the
 // mod's own board for its state (mod/scripts/screens/solo_hub_b<course>_<done|L>.res, tools/hubboards.py).
-// (Medals once sat in the boards' level cells, through screens the plugin filled in - SoloMedalFill, solo_fillres.
-// They are gone: the level select screen shows the selected level's no-swap badge instead, SoloSelBadge.)
-::SOLO_MEDAL_MATS <- ["vgui/solo/stats_medal_empty", "vgui/solo/stats_medal_bronze", "vgui/solo/stats_medal_silver", "vgui/solo/stats_medal_gold"]
-::SoloMedalString <- function(c, done) {
-	local s = ""
-	if (!("SoloMedalOfLevel" in getroottable())) return s
-	for (local l = 0; l < done; l++) s += SoloMedalOfLevel(c - 1, l)
-	return s
-}
-::SoloFillWait <- {}
-::SoloMedalFill <- function(panel, tpl, prefix, c, done) {
-	if (done < 1 || !("SoloMedalOfLevel" in getroottable())) return false
-	local any = false, vals = ""
-	for (local l = 0; l < done; l++) {
-		local m = SoloMedalOfLevel(c - 1, l)
-		if (m > 0) any = true
-		vals += " " + SOLO_MEDAL_MATS[m]
-	}
-	if (!any) return false
-	SoloFillWait[prefix] <- panel
-	SoloServerCmd("cmd1 solo_fillres " + tpl + " " + prefix + " 32" + vals)
-	// no answer (an older plugin): the plain screen for this progress
-	local plain = tpl.find("solo_hubt_") == 0 ? "solo_hub_" + tpl.slice(10) : "solo_sel_" + tpl.slice(10)
-	SoloLater(2.0, function() : (prefix, panel, plain) {
-		if (!(prefix in SoloFillWait) || SoloFillWait[prefix] != panel) return
-		delete SoloFillWait[prefix]
-		if (panel.IsValid()) panel.__KeyValueFromString("panelname", plain)
-		SoloLog("medal screen " + prefix + ": no plugin answer, " + plain)
-	})
-	return true
-}
-::SoloFillResDone <- function(prefix, slot, ok) {
-	if (!(prefix in SoloFillWait)) return
-	local panel = SoloFillWait[prefix]
-	delete SoloFillWait[prefix]
-	if (!ok || panel == null || !panel.IsValid()) { SoloLog("medal screen " + prefix + ": fill FAILED"); return }
-	panel.__KeyValueFromString("panelname", prefix + "_" + slot)
-	SoloLog("medal screen -> " + prefix + "_" + slot)
-}
-
 ::SoloHubBoards <- function() {
 	if ("SOLO_HUB_BOARDS_OFF" in getroottable() && ::SOLO_HUB_BOARDS_OFF) { SoloLog("hub boards: game originals (option)"); return }
 	local open = SoloHighestBranch()

@@ -61,7 +61,6 @@ enum SoloSigWhere { SIG_CODE, SIG_DATA };
     X(IsChallengeMap, "client.dll", "55 8B EC 83 EC 08 53 57 8B F9 8B 0D ?? ?? ?? ?? 89 7D FC", 0, SIG_CODE) \
     X(HudCountRules, "client.dll", "A1 ?? ?? ?? ?? 85 C0 74 ?? 8B 40 70 EB ?? 8B 87 CC 23 00 00", 0, SIG_CODE) \
     X(HudLeaderboardJump, "client.dll", "0F 84 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 8B 01 8B 90 E0 01 00 00", 0, SIG_CODE) \
-    X(StatsNumberColour, "client.dll", "C7 45 08 00 00 00 00 8B 4D 08 89 86 A9 01 00 00", 0, SIG_CODE) \
     X(QuickInfoPlayerTest, "client.dll", "85 FF 0F 84 ?? ?? ?? ?? 8B 07 8B 90 C8 03 00 00", 0, SIG_CODE) \
     X(QuickInfoEngineLoad, "client.dll", "8B 0D ?? ?? ?? ?? 8B 01 8B 90 FC 01 00 00 FF D2 50 E8 ?? ?? ?? ?? 8B F8 83 C4 04", 0, SIG_CODE) \
     X(ChatNameLine, "client.dll", "6A 02 57 FF D0 83 C4 10 8D 4D D4 E8 ?? ?? ?? ??", 0, SIG_CODE) \

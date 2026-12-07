@@ -38,9 +38,9 @@
 		VP.until = t + 1.0; VP.stage++; break
 	case 2: SoloServerCmd("jpeg vgui_probe 85"); VP.until = t + 0.5; VP.stage++; break
 	case 3:
-		if ("pl" in VP) { VP.pl.__KeyValueFromString("panelname", "solo_stats_g0"); SoloLog("VP placard -> solo_stats_g0") }
+		if ("pl" in VP) { VP.pl.__KeyValueFromString("panelname", "solo_selbadge_yes"); SoloLog("VP placard -> solo_selbadge_yes") }
 		VP.until = t + 2.0; VP.stage++; break
-	case 4: SoloServerCmd("jpeg vgui_probe_stats 85"); SoloServerCmdDelayed("quit", 0.6); VP.stage = 100; break
+	case 4: SoloServerCmd("jpeg vgui_probe_badge 85"); SoloServerCmdDelayed("quit", 0.6); VP.stage = 100; break
 	}
 }
 Solo.tickFns.append(VPStep)

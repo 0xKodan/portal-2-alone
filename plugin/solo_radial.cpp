@@ -2484,13 +2484,6 @@ static bool HudPatch() {
     g_hudState = 1;
     Log("hud: challenge HUD patched");
     QuickInfoPatch();
-    // swap result screen (CPortalStatsDisplayScreen::ApplySchemeSettings, SIG_StatsNumberColour): the numbers' resting
-    // colour is 0 0 0 0 (Portal 1 blinked them) - make it the screen's dark ink 20 22 26 255 so the count stays readable
-    char* d = Sig(SIG_StatsNumberColour);
-    const unsigned char d0[] = { 0xC7, 0x45, 0x08, 0x00, 0x00, 0x00, 0x00 };
-    const unsigned char d1[] = { 0xC7, 0x45, 0x08, 0x14, 0x16, 0x1A, 0xFF };
-    if (d && HudBytes(d, d0, sizeof(d0)) && HudWrite(d, d1, sizeof(d1))) Log("hud: stats screen number colour patched");
-    else Log("hud: stats screen number colour NOT patched (code not found)");
     return true;
 }
 // The partner picture (PIP) draws the bot's portal reticle: CHUDQuickInfo::Paint (portal/hud_quickinfo.cpp) gets the
@@ -2965,124 +2958,6 @@ static void WaitWheelState() {
     ServerCommand(line);
 }
 
-// ---- swap result screen: feed a prop_portal_stats_display (the game's Portal 1 challenge stats screen) ----
-// The entity's fields (server.dll datadesc of CPropPortalStatsDisplay, this build): m_bEnabled 0x4B0,
-// m_iNumPortalsPlaced 0x4B4, m_iNumStepsTaken 0x4B8, m_fNumSecondsTaken 0x4BC, m_iBronzeObjective 0x4C0,
-// m_iSilverObjective 0x4C4, m_iGoldObjective 0x4C8, m_iDisplayObjective 0x58C. None is a keyvalue, so they are written
-// here. The edict is also made FL_EDICT_ALWAYS (the hidden entity is far from the players) and flagged as changed.
-//   solo_stats <ent> <enabled> <swaps> <bronze> <silver> <gold>  -> script SoloStatsDone(<ent>, 1|0)
-static bool SetStats(int idx, int enabled, int swaps, int bronze, int silver, int gold) {
-    if (!g_edictBase) { Log("stats: edicts unknown"); return false; }
-    char* pe = g_edictBase + idx * g_edictSize;
-    char* ent = reinterpret_cast<char*>(EdictEnt(pe));
-    if (!HandleIs(ent, idx)) { Log("stats: bad entity"); return false; }
-    __try {
-        *reinterpret_cast<unsigned char*>(ent + 0x4B0) = enabled ? 1 : 0;
-        *reinterpret_cast<int*>(ent + 0x4B4) = swaps;
-        *reinterpret_cast<int*>(ent + 0x4B8) = 0;
-        *reinterpret_cast<float*>(ent + 0x4BC) = 0.0f;
-        *reinterpret_cast<int*>(ent + 0x4C0) = bronze;
-        *reinterpret_cast<int*>(ent + 0x4C4) = silver;
-        *reinterpret_cast<int*>(ent + 0x4C8) = gold;
-        *reinterpret_cast<int*>(ent + 0x58C) = 0;   // objective shown: portals (= swaps)
-        *reinterpret_cast<int*>(pe) |= (1 << 0) | (1 << 3) | (1 << 8);   // CHANGED | ALWAYS | FULL_CHANGED
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stats: fault"); return false; }
-}
-
-// ---- swap result screen layout with the numbers in it ----
-// The game's own count label on the stats screen is not reliably drawn, so the layout carries the numbers as text:
-// update\scripts\screens\solo_stats_tpl<medal>.res with {N} {G} {S} {B} -> solo_stats_live_<a|b>.res (the script switches
-// the screen to that panel name right after; two names so a new layout is built each time).
-//   solo_statsres <unused> <medal 0-3> <swaps> <gold> <silver> <bronze>   (template per medal: solo_stats_tpl<medal>.res)
-static bool WriteStatsRes(const char* which, int medal, int n, int g, int s, int b) {
-    if (medal < 0 || medal > 3) return false;
-    if (!which || !which[0]) return false;
-    for (const char* c = which; *c; c++) if (*c < '0' || *c > '9') return false;   // a slot number
-    if (atoi(which) > 255) return false;
-    char dll[MAX_PATH] = {0};
-    HMODULE self = nullptr;
-    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCSTR>(&WriteStatsRes), &self);
-    GetModuleFileNameA(self, dll, MAX_PATH);
-    for (int up = 0; up < 2; up++) { char* p = strrchr(dll, '\\'); if (p) *p = 0; }   // ...\update\addons\x.dll -> ...\update
-    char tpl[MAX_PATH + 64], out[MAX_PATH + 64];
-    _snprintf_s(tpl, sizeof(tpl), _TRUNCATE, "%s\\scripts\\screens\\solo_stats_tpl%d.res", dll, medal);
-    _snprintf_s(out, sizeof(out), _TRUNCATE, "%s\\scripts\\screens\\solo_stats_live_%s.res", dll, which);
-    FILE* f = nullptr;
-    if (fopen_s(&f, tpl, "rb") != 0 || !f) { Log("statsres: template missing"); return false; }
-    static char src[64 * 1024], dst[72 * 1024];
-    size_t len = fread(src, 1, sizeof(src) - 1, f); fclose(f); src[len] = 0;
-    size_t o = 0;
-    for (size_t i = 0; i < len && o < sizeof(dst) - 16; ) {
-        if (src[i] == '{' && i + 2 < len && src[i + 2] == '}' && strchr("NGSB", src[i + 1])) {
-            int v = src[i + 1] == 'N' ? n : src[i + 1] == 'G' ? g : src[i + 1] == 'S' ? s : b;
-            o += _snprintf_s(dst + o, sizeof(dst) - o, _TRUNCATE, "%d", v);
-            i += 3;
-        } else dst[o++] = src[i++];
-    }
-    if (fopen_s(&f, out, "wb") != 0 || !f) { Log("statsres: write failed"); return false; }
-    fwrite(dst, 1, o, f); fclose(f);
-    return true;
-}
-
-// ---- generic screen layout fill (hub boards / level select with medals) ----
-//   solo_fillres <template> <outprefix> <slots> <v0> <v1> ...
-// reads update\scripts\screens\<template>.res, replaces {0} {1} ... with the values, writes <outprefix>_<slot>.res
-// (slot counts per prefix for the whole session: the game keeps a .res it has read) -> script SoloFillResDone("<prefix>", slot, ok)
-static bool SafeName(const char* s, bool slash) {
-    if (!s || !*s || strlen(s) > 96) return false;
-    for (const char* c = s; *c; c++)
-        if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_' || (slash && *c == '/'))) return false;
-    return true;
-}
-static int FillSlot(const char* prefix, int slots) {
-    static char names[32][100]; static int counts[32]; static int used = 0;
-    for (int i = 0; i < used; i++) if (strcmp(names[i], prefix) == 0) { counts[i] = (counts[i] + 1) % slots; return counts[i]; }
-    if (used >= 32) return 0;
-    strncpy_s(names[used], sizeof(names[used]), prefix, _TRUNCATE); counts[used] = 0;
-    return counts[used++];
-}
-static bool FillRes(const CCommand& args, int* slotOut) {
-    *slotOut = -1;
-    const char* tplName = args.argv[1]; const char* prefix = args.argv[2];
-    int slots = atoi(args.argv[3]);
-    if (!SafeName(tplName, false) || !SafeName(prefix, false) || slots < 1 || slots > 256) return false;
-    int nv = args.argc - 4;
-    for (int i = 0; i < nv; i++) if (!SafeName(args.argv[4 + i], true)) return false;
-    char dll[MAX_PATH] = {0};
-    HMODULE self = nullptr;
-    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCSTR>(&FillRes), &self);
-    GetModuleFileNameA(self, dll, MAX_PATH);
-    for (int up = 0; up < 2; up++) { char* p = strrchr(dll, '\\'); if (p) *p = 0; }
-    char tpl[MAX_PATH + 160], out[MAX_PATH + 160];
-    _snprintf_s(tpl, sizeof(tpl), _TRUNCATE, "%s\\scripts\\screens\\%s.res", dll, tplName);
-    FILE* f = nullptr;
-    if (fopen_s(&f, tpl, "rb") != 0 || !f) { Log("fillres: template missing"); return false; }
-    static char src[64 * 1024], dst[96 * 1024];
-    size_t len = fread(src, 1, sizeof(src) - 1, f); fclose(f); src[len] = 0;
-    size_t o = 0;
-    for (size_t i = 0; i < len && o < sizeof(dst) - 128; ) {
-        if (src[i] == '{' && i + 1 < len && src[i + 1] >= '0' && src[i + 1] <= '9') {
-            size_t j = i + 1; int k = 0;
-            while (j < len && src[j] >= '0' && src[j] <= '9') k = k * 10 + (src[j++] - '0');
-            if (j < len && src[j] == '}' && k < nv) {
-                o += _snprintf_s(dst + o, sizeof(dst) - o, _TRUNCATE, "%s", args.argv[4 + k]);
-                i = j + 1;
-                continue;
-            }
-        }
-        dst[o++] = src[i++];
-    }
-    int slot = FillSlot(prefix, slots);
-    _snprintf_s(out, sizeof(out), _TRUNCATE, "%s\\scripts\\screens\\%s_%d.res", dll, prefix, slot);
-    if (fopen_s(&f, out, "wb") != 0 || !f) { Log("fillres: write failed"); return false; }
-    fwrite(dst, 1, o, f); fclose(f);
-    *slotOut = slot;
-    return true;
-}
-
 // ---- native movement input for the bot ----
 // Key commands sent to split-screen slot 2 (cmd2 +forward) set its buttons but the client leaves the movement axes at 0
 // (the keyboard belongs to slot 1), so the bot never walks from them. Instead the server-side usercmd of the bot gets
@@ -3229,17 +3104,6 @@ public:
         g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
         if (g_coopView) { SigResolveAll(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); }
         else HudUnpatch();
-        // calibration has no vgui_screen to borrow: its result sign is a sprite, created by script (CreateProp) once the
-        // players reach the last room. Script can't precache, and setting an unprecached model there is fatal - so
-        // precache them here, while the level loads.
-        if (map && _stricmp(map, "mp_coop_start") == 0) {
-            char name[96];
-            int n = 0;
-            for (int i = 0; i < 22; i++) { _snprintf_s(name, sizeof(name), _TRUNCATE, "vgui/solo/calib_sign_%d.vmt", i); n += PrecacheModel(name) > 0; }
-            char line[96];
-            _snprintf_s(line, sizeof(line), _TRUNCATE, "precached %d calibration sign sprites", n);
-            Log(line);
-        }
     }
     virtual void ServerActivate(void*, int, int) {}                                // 6
     virtual void GameFrame(bool simulating) { PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
@@ -3366,28 +3230,6 @@ public:
             Log(m);
             return PLUGIN_STOP;
         }
-        if (_stricmp(args.argv[0], "solo_fillres") == 0 && args.argc >= 4) {
-            int slot = -1;
-            bool ok = FillRes(args, &slot);
-            char line[200];
-            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloFillResDone\" in getroottable()) SoloFillResDone(\"%s\", %d, %d)\n",
-                SafeName(args.argv[2], false) ? args.argv[2] : "", slot, ok ? 1 : 0);
-            ServerCommand(line);
-            return PLUGIN_STOP;
-        }
-        if (_stricmp(args.argv[0], "solo_statsres") == 0 && args.argc >= 7) {
-            // the slot is counted here: the plugin lives for the whole game session, as does the game's .res cache
-            static int slot = -1;
-            slot = (slot + 1) % 256;
-            char slotText[8]; _snprintf_s(slotText, sizeof(slotText), _TRUNCATE, "%d", slot);
-            bool ok = WriteStatsRes(slotText, atoi(args.argv[2]), atoi(args.argv[3]), atoi(args.argv[4]), atoi(args.argv[5]), atoi(args.argv[6]));
-            char line[128];
-            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloStatsResDone\" in getroottable()) SoloStatsResDone(%d, %d)\n", slot, ok ? 1 : 0);
-            ServerCommand(line);
-            return PLUGIN_STOP;
-        }
-        // solo_always <ent>: send this entity to the client wherever the players are (FL_EDICT_ALWAYS) - the moved
-        // result sign otherwise drops out at some distances (its leaf is not in the viewer's PVS)
         const bool wallGel = _stricmp(args.argv[0], "solo_wall_gel_probe") == 0;
         const int gelStride = wallGel ? 4 : 3;
         if ((wallGel || _stricmp(args.argv[0], "solo_gel_probe") == 0) &&
@@ -3508,24 +3350,6 @@ public:
         }
         if (_stricmp(args.argv[0], "solo_bothands") == 0 && args.argc >= 2) {
             g_botHands = atoi(args.argv[1]);
-            return PLUGIN_STOP;
-        }
-        if (_stricmp(args.argv[0], "solo_always") == 0 && args.argc >= 2) {
-            int e = atoi(args.argv[1]);
-            if (g_edictBase && e > 0 && e < 2048) {
-                char* pe = g_edictBase + e * g_edictSize;
-                if (HandleIs(EdictEnt(pe), e)) {
-                    __try { *reinterpret_cast<int*>(pe) |= (1 << 0) | (1 << 3) | (1 << 8); } __except (EXCEPTION_EXECUTE_HANDLER) {}
-                }
-            }
-            return PLUGIN_STOP;
-        }
-        if (_stricmp(args.argv[0], "solo_stats") == 0 && args.argc >= 7) {
-            int e = atoi(args.argv[1]);
-            bool ok = SetStats(e, atoi(args.argv[2]), atoi(args.argv[3]), atoi(args.argv[4]), atoi(args.argv[5]), atoi(args.argv[6]));
-            char line[128];
-            _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloStatsDone\" in getroottable()) SoloStatsDone(%d, %d)\n", e, ok ? 1 : 0);
-            ServerCommand(line);
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_hud") == 0 && args.argc >= 6) {
