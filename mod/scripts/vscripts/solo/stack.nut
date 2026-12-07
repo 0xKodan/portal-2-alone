@@ -240,7 +240,8 @@
 // nothing of the bot's is in progress (a walk, a path search, a door wait, an armed press, a timed job)
 ::SoloStackBotIdle <- function() {
 	return SoloBot.move == null && SoloPath.search == null && SoloUse.wait == null && SoloUse.reach == null && SoloUse.chase == null &&
-		SoloUse.later.len() == 0 && (!("panelWait" in SoloBot) || SoloBot.panelWait == null)
+		SoloUse.later.len() == 0 && (!("panelWait" in SoloBot) || SoloBot.panelWait == null) &&
+		::SoloDieLeap == null   // at the brink after a die ping, about to leap (the walk there is over)
 }
 
 ::SoloStackTick <- function(t) {
@@ -249,11 +250,21 @@
 	SoloStackShow(false)
 	if (r == null) return
 	// the bot died (and respawns at the checkpoint): what is left of the run was planned from where it was - stop the
-	// run (the stack stays). Not when the action is the stacked "die" itself: then the run goes on after the respawn.
+	// run (the stack stays). Not when the action is the stacked "die" itself: then the run waits for the respawn (the
+	// bot dropped out of its tube and standing) and goes on.
 	local bot = Solo.bot
-	if (bot != null && bot.IsValid() && bot.GetHealth() <= 0 && (r.i >= r.items.len() || r.items[r.i].cmd != "bot_die")) {
-		SoloStackHalt("봇 사망 - 중단")
+	local dying = r.i < r.items.len() && r.items[r.i].cmd == "bot_die"
+	if (bot != null && bot.IsValid() && bot.GetHealth() <= 0) {
+		if (!dying) { SoloStackHalt("봇 사망 - 중단"); return }
+		if (!("died" in r) || !r.died) SoloLog("stack: bot died (the stacked die) - waiting for the respawn")
+		r.died <- true
 		return
+	}
+	if (dying && ("died" in r) && r.died) {
+		if (!SoloSettled()) return
+		r.died = false
+		SoloLog("stack: bot respawned - going on")
+		r.deadline = t   // the die action is over
 	}
 	if (r.landing != null) {
 		if (r.landing.portalRun.phase == "landed") {

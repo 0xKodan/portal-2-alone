@@ -336,6 +336,9 @@ Solo.tickFns.append(SoloPanelWaitTick)
 
 ::SoloLookPings <- 0   // look pings the human made (stacked ones included)
 ::SoloRadialDispatch <- function(sig) {
+	// the game's own death marker (death_orange / death_blue, sent for a player who just died): not an order - it went
+	// onto the action stack (shown as a look) each time the bot died
+	if (sig.cmd.find("death_") == 0) { SoloLog("radial: " + sig.cmd + " (death marker) ignored"); return }
 	if (sig.cmd == "look") ::SoloLookPings++   // map hints count them (mapfix/mp_coop_fan.nut)
 	if (::SoloRadialOverride != null && ::SoloRadialOverride(sig)) return
 	if (SoloStackIntercept(sig)) return   // the countdown ping's action stack (stack.nut)
