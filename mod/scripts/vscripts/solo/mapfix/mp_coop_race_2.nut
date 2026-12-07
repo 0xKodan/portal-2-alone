@@ -4,11 +4,11 @@
 // the countdown ping as a wait, use.nut.)
 ::SoloRaceHint <- { buttons = null, shown = "", done = false, next = 0.0, team = 0, wasDead = false, reshowAt = 0.0 }
 ::SOLO_RACE_HINT_DIST <- 520.0
-::SOLO_RACE_HINTS <- {   // [caption, key binding]
-	on = ["행동 쌓기", "solo_stack"],
-	add = ["버튼을 보고 누르기 지시 추가", "+mouse_menu"],
-	more = ["다른 버튼에 누르기 지시 추가", "+mouse_menu"],
-	run = ["행동 실행", "solo_stack"]
+::SOLO_RACE_HINTS <- {   // [caption ([Korean, English]), key binding]
+	on = [["행동 쌓기", "Stack Actions"], "solo_stack"],
+	add = [["버튼을 보고 누르기 지시 추가", "Ping a button to add a press"], "+mouse_menu"],
+	more = [["다른 버튼에 누르기 지시 추가", "Ping another button to add a press"], "+mouse_menu"],
+	run = [["행동 실행", "Run Actions"], "solo_stack"]
 }
 ::SoloRaceHintTick <- function(t) {
 	local h = SoloRaceHint

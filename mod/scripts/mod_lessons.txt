@@ -601,7 +601,7 @@
 		
 		"binding"			"+mouse_menu"
 		"onscreen_icon"		"use_binding"
-		"caption"			"카운트다운으로 동시 작동·포털 발사 지시"
+		"caption"			"#Solo_LessonCountdown"
 		
 		"timeout"			"16.0"
 		

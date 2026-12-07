@@ -239,16 +239,16 @@
 
 // (SoloHint / SoloHintEnd: hud.nut)
 
-// hint name -> [caption, key binding (null: a plain tip)]
+// hint name -> [caption ([Korean, English]), key binding (null: a plain tip)]
 ::SOLO_CALIB_HINTS <- {
-	swap = ["파트너로 전환", "solo_swap"]
-	gun = ["길게 누른 채 파트너 방에 포털 선택", "+mouse_menu"]
-	stand_ping = ["버튼을 보고 서 있기 지시", "+mouse_menu"]
-	press_ping = ["버튼을 보고 누르기 지시", "+mouse_menu"]
-	pickup_ping = ["큐브를 보고 집기 지시", "+mouse_menu"]
-	enter_ping = ["포털을 보고 통과 지시", "+mouse_menu"]
-	walk_ping = ["바닥을 보고 이동 지시", "+mouse_menu"]
-	place_ping = ["버튼을 보고 큐브 놓기 지시", "+mouse_menu"]
+	swap = [["파트너로 전환", "Switch to partner"], "solo_swap"]
+	gun = [["길게 누른 채 파트너 방에 포털 선택", "Hold and select the portal icon in your partner's room"], "+mouse_menu"]
+	stand_ping = [["버튼을 보고 서 있기 지시", "Ping the button to stand on it"], "+mouse_menu"]
+	press_ping = [["버튼을 보고 누르기 지시", "Ping the button to press it"], "+mouse_menu"]
+	pickup_ping = [["큐브를 보고 집기 지시", "Ping the cube to pick it up"], "+mouse_menu"]
+	enter_ping = [["포털을 보고 통과 지시", "Ping the portal to go through"], "+mouse_menu"]
+	walk_ping = [["바닥을 보고 이동 지시", "Ping the floor to move there"], "+mouse_menu"]
+	place_ping = [["버튼을 보고 큐브 놓기 지시", "Ping the button to place the cube"], "+mouse_menu"]
 }
 ::SoloCalib.shown <- ""   // which hint is up ("" none, else a key of SOLO_CALIB_HINTS)
 ::SoloCalib.wasDead <- false
@@ -321,7 +321,7 @@
 		if (::SoloTeamsFlipped) return
 		local botGun = SoloPlayerColor(Solo.human) == "blue" ? "orange" : "blue"
 		local botTaken = botGun in SoloCalib.taken
-		::SoloSwapBlock = botTaken ? "지금은 스왑할 수 없어요 - 핑으로 내 방의 포털건을 쏘세요" : "지금은 스왑할 수 없어요 - 포털 배치 핑으로 봇 방의 포털건을 쏘세요"
+		::SoloSwapBlock = botTaken ? SoloL("지금은 스왑할 수 없어요 - 핑으로 내 방의 포털건을 쏘세요", "Can't swap right now - ping the portal gun in your room to shoot it") : SoloL("지금은 스왑할 수 없어요 - 포털 배치 핑으로 봇 방의 포털건을 쏘세요", "Can't swap right now - use the portal ping to shoot the portal gun in your partner's room")
 		local step = botTaken ? "" : SoloCalibGunStep()
 		SoloCalibShow(SoloCalibWalkPending() ? "walk_ping" : step)
 		return

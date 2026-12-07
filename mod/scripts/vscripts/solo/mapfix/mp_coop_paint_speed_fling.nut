@@ -70,11 +70,11 @@
 }
 
 ::SOLO_SPEED_FLING_HINTS <- {
-	loop = ["포털을 보고 뛰어들기 지시로 계속 달리기", "+mouse_menu"]
-	fling = ["포털을 보고 뛰어들기 지시", "+mouse_menu"]
-	stack = ["행동 쌓기", "solo_stack"]
-	move = ["착지 후 갈 곳에 이동 지시 추가", "+mouse_menu"]
-	run = ["포털을 옮긴 뒤 행동 실행", "solo_stack"]
+	loop = [["포털을 보고 뛰어들기 지시로 계속 달리기", "Ping the portal with the fling icon to keep running"], "+mouse_menu"]
+	fling = [["포털을 보고 뛰어들기 지시", "Ping the portal to fling"], "+mouse_menu"]
+	stack = [["행동 쌓기", "Stack Actions"], "solo_stack"]
+	move = [["착지 후 갈 곳에 이동 지시 추가", "Ping where to move after landing"], "+mouse_menu"]
+	run = [["포털을 옮긴 뒤 행동 실행", "Move the portal, then run actions"], "solo_stack"]
 }
 // done: steps the player already followed. A failed run that starts the loop again
 // must not walk the player through the same steps a second time.

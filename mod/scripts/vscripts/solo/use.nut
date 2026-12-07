@@ -675,11 +675,11 @@ Solo.tickFns.append(SoloUseChaseTick)
 // run; a cleared stack starts it over.
 ::SoloLeverHint <- { levers = null, shown = "", done = false, next = 0.0 }
 ::SOLO_LEVER_HINT_DIST <- 128.0
-::SOLO_LEVER_HINTS <- {   // [caption, key binding]
-	on = ["행동 쌓기", "solo_stack"],
-	cd = ["카운트다운 핑: 기다리기 (휠로 1~9초)", "+mouse_menu"],
-	lever = ["레버를 보고 핑: 레버 당기기", "+mouse_menu"],
-	run = ["행동 실행", "solo_stack"]
+::SOLO_LEVER_HINTS <- {   // [caption ([Korean, English]), key binding]
+	on = [["행동 쌓기", "Stack Actions"], "solo_stack"],
+	cd = [["카운트다운 핑: 기다리기 (휠로 1~9초)", "Hold and select Countdown to add a wait"], "+mouse_menu"],
+	lever = [["레버를 보고 핑: 레버 당기기", "Ping the lever to pull it"], "+mouse_menu"],
+	run = [["행동 실행", "Run Actions"], "solo_stack"]
 }
 ::SoloLeverHintTick <- function(t) {
 	local h = SoloLeverHint

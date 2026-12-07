@@ -5,7 +5,7 @@
 // until the human makes a look ping (SoloLookPings, radial.nut) once after the hint first came up.
 ::SoloFanHint <- { shown = false, done = false, next = 0.0, team = 0, wasDead = false, reshowAt = 0.0,
 	armed = false, pings = 0 }
-::SOLO_FAN_HINT <- "레이저를 보낼 곳을 보고 조준 지시"
+::SOLO_FAN_HINT <- ["레이저를 보낼 곳을 보고 조준 지시", "Ping where to aim the laser"]
 ::SoloFanHintTick <- function(t) {
 	local h = SoloFanHint
 	if (!Solo.ready || t < h.next) return

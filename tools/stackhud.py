@@ -240,7 +240,7 @@ def main():
     # stock box (portal2_dlc1 hud_challenge_stats_panel.res + HudLayout: r145 r50, 135 x 45, "Portals" / "Time" rows);
     # in solo co-op the plugin (solo_hud) hides the time row and the tall box, shows the one-row box (CounterBg)
     # where it always was (5 above the bottom), moves the portals row down onto it (plugin: CounterPlace, the row's y
-    # COOP_ROW_Y) and sets the label to "스왑:".
+    # COOP_ROW_Y) and sets the label to #Solo_Swaps (tools/lang.py).
     sy = PANEL_TALL - 50
     out.append(image("StockBg", "r145", sy, 135, 45, fill=BG, z=0, visible="1"))
     out.append(image("CounterBg", "r145", PANEL_TALL - 30, 135, 25, fill=BG, z=0))
@@ -254,23 +254,23 @@ def main():
     # stack box
     out.append(image("SkBg", BOX_X, BOX_Y, BOX_W, BOX_H, fill=BG, z=0))
     tx = BOX_X + PAD
-    out.append(label("SkTitle", tx, ROW_TITLE, 120, 15, "행동 쌓기", z=2))
-    out.append(label("SkTitleRun", tx, ROW_TITLE, 120, 15, "행동 실행", color="255 220 120 255", z=2))
+    out.append(label("SkTitle", tx, ROW_TITLE, 120, 15, "#Solo_StackTitle", z=2))
+    out.append(label("SkTitleRun", tx, ROW_TITLE, 120, 15, "#Solo_StackTitleRun", color="255 220 120 255", z=2))
     for n in range(1, 10):   # the countdown before zero, right after the title
         out.append(image("SkCd%d" % n, tx + 64, ROW_TITLE - 4, 22, 22, img=CD_ICONS[n - 1], z=2))
     out.append(image("SkUBg", BOX_X, BOX_Y2, BOX_W, BOX_H2, fill=BG, z=0))
-    out.append(label("SkUTitle", tx, ROW_TITLE2, 120, 15, "행동 쌓기", z=2))
-    out.append(label("SkUTitleRun", tx, ROW_TITLE2, 120, 15, "행동 실행", color="255 220 120 255", z=2))
+    out.append(label("SkUTitle", tx, ROW_TITLE2, 120, 15, "#Solo_StackTitle", z=2))
+    out.append(label("SkUTitleRun", tx, ROW_TITLE2, 120, 15, "#Solo_StackTitleRun", color="255 220 120 255", z=2))
     for n in range(1, 10):
         out.append(image("SkUCd%d" % n, tx + 64, ROW_TITLE2 - 4, 22, 22, img=CD_ICONS[n - 1], z=2))
     # over the box while the ping menu points at the wait (the plugin shows it): the wheel sets its seconds
     out.append(image("SkWheelBg", BOX_X, BOX_Y - 24, BOX_W, 20, fill=BG, z=0))
-    out.append(label("SkWheel", tx, BOX_Y - 21, BOX_W - 2 * PAD, 15, "휠을 사용해 대기 시간 조절",
+    out.append(label("SkWheel", tx, BOX_Y - 21, BOX_W - 2 * PAD, 15, "#Solo_StackWheel",
                      color="255 220 120 255", z=2))
     out.append(image("SkUWheelBg", BOX_X, BOX_Y2 - 24, BOX_W, 20, fill=BG, z=0))
-    out.append(label("SkUWheel", tx, BOX_Y2 - 21, BOX_W - 2 * PAD, 15, "휠을 사용해 대기 시간 조절",
+    out.append(label("SkUWheel", tx, BOX_Y2 - 21, BOX_W - 2 * PAD, 15, "#Solo_StackWheel",
                      color="255 220 120 255", z=2))
-    out.append(label("SkEmpty", tx, ROW_ICONS + 4, BOX_W - 2 * PAD, 15, "핑으로 행동을 추가", color="170 176 184 255", z=2))
+    out.append(label("SkEmpty", tx, ROW_ICONS + 4, BOX_W - 2 * PAD, 15, "#Solo_StackEmpty", color="170 176 184 255", z=2))
     for i in range(SLOTS):
         x = tx + (i % PER_ROW) * STEP
         y = ROW_ICONS_UP if i < PER_ROW else ROW_ICONS
@@ -278,19 +278,19 @@ def main():
             out.append(image("Sk%d_%d" % (i, t), x, y, ICON, ICON, img=icon, z=2))
             out.append(image("Sk%d_%dR" % (i, t), x, y, ICON, ICON, img=icon, z=2, tint=TINT_RUN))
             out.append(image("Sk%d_%dD" % (i, t), x, y, ICON, ICON, img=icon, z=2, tint=TINT_DONE))
-    # hint row: [N] 실행   [B] 취소   (running: [B] 정지 only)
+    # hint row: [N] Run   [B] Cancel   (running: [B] Stop only); the texts are #tokens (tools/lang.py)
     hx = tx
     out.append(image("SkHintCd", hx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
     out.append(label("SkHintCdN", hx, ROW_HINT, 15, 13, "N", align="center", color="20 20 22 255", z=3))
-    out.append(label("SkHintRun", hx + 18, ROW_HINT, 40, 13, "실행", color="210 214 220 255", z=2))
+    out.append(label("SkHintRun", hx + 18, ROW_HINT, 44, 13, "#Solo_StackRun", color="210 214 220 255", z=2))
     kx = hx + 64
     out.append(image("SkHintKey", kx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
     out.append(label("SkHintKeyB", kx, ROW_HINT, 15, 13, "B", align="center", color="20 20 22 255", z=3))
-    out.append(label("SkHintCancel", kx + 18, ROW_HINT, 40, 13, "취소", color="210 214 220 255", z=2))
+    out.append(label("SkHintCancel", kx + 18, ROW_HINT, 60, 13, "#Solo_StackCancel", color="210 214 220 255", z=2))
     # while running only the stop key, at the start of the row (stops the run, the stack stays)
     out.append(image("SkRunKey", hx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
     out.append(label("SkRunKeyB", hx, ROW_HINT, 15, 13, "B", align="center", color="20 20 22 255", z=3))
-    out.append(label("SkRunCancel", hx + 18, ROW_HINT, 40, 13, "정지", color="210 214 220 255", z=2))
+    out.append(label("SkRunCancel", hx + 18, ROW_HINT, 60, 13, "#Solo_StackStop", color="210 214 220 255", z=2))
     text = ('"Resource/UI/hud_challenge_stats_panel.res"\n{\n'
             '\t// solo co-op (tools/stackhud.py): the swap counter (lower right) and the action stack box (lower left)\n'
             + "\n\n".join(out) + "\n}\n")
