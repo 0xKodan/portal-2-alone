@@ -1,6 +1,9 @@
 UnlitGeneric
 {
-	$basetexture "vgui/solo/selbg_cells"
+	$basetexture "vgui/screens/vgui_coop_level_select_bg"
+	$basetexturetransform "center 0 0 scale 1.000000 0.179775 rotate 0 translate 0.000000 0.698502"
+	$color "[0.784 0.784 0.784]"
+	$translucent 1
 	$vertexcolor 1
 	$vertexalpha 1
 	$ignorez 1
