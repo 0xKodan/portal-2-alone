@@ -321,7 +321,7 @@
 		if (::SoloTeamsFlipped) return
 		local botGun = SoloPlayerColor(Solo.human) == "blue" ? "orange" : "blue"
 		local botTaken = botGun in SoloCalib.taken
-		::SoloSwapBlock = botTaken ? "지금은 스왑할 수 없어요 - 핑으로 내 방의 포탈건을 쏘세요" : "지금은 스왑할 수 없어요 - 포탈 배치 핑으로 봇 방의 포탈건을 쏘세요"
+		::SoloSwapBlock = botTaken ? "지금은 스왑할 수 없어요 - 핑으로 내 방의 포털건을 쏘세요" : "지금은 스왑할 수 없어요 - 포털 배치 핑으로 봇 방의 포털건을 쏘세요"
 		local step = botTaken ? "" : SoloCalibGunStep()
 		SoloCalibShow(SoloCalibWalkPending() ? "walk_ping" : step)
 		return
