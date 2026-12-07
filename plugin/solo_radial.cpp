@@ -2363,6 +2363,16 @@ static bool TraceHitNonWorld(const float* trace) {
     return hit;
 }
 
+// the goo menu's decision, logged when it changes (the menu asks while it opens)
+static void HazardMenuLog(const char* why, const float* at, const float* entry) {
+    static char last[64] = {};
+    if (strncmp(last, why, sizeof(last) - 1) == 0) return;
+    strncpy_s(last, why, _TRUNCATE);
+    char line[200];
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "goo menu: %s (at %.0f %.0f %.0f, goo top %.0f %.0f %.0f)", why, at[0], at[1], at[2], entry[0], entry[1], entry[2]);
+    Log(line);
+}
+
 static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float* pos, float* normal) {
     const CatapultTarget* best = nullptr;
     float nearest = 1.0f;
@@ -2374,7 +2384,11 @@ static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float*
     g_catapultPickEnt = nullptr;
     if (!best) {
         // goo / a deadly pit - not when the native trace hit an entity (a cube floating over it keeps its own menu)
-        if (TraceHitNonWorld(ray) || !HazardHit(ray, pos)) return false;
+        if (!HazardHit(ray, pos)) return false;
+        // an entity the native trace hit keeps its own menu (a cube floating on the goo) - unless it lies deep under the
+        // hazard's top, past where the ray went into it (the hub's void: the ping met a structure ~1000u under the void's
+        // hurt box and got the move menu)
+        if (TraceHitNonWorld(ray) && ray[5] > pos[2] - 48.0f) { HazardMenuLog("no: the ping hit an entity at the goo's top", ray + 3, pos); return false; }
         // a grating (or a catwalk / window ledge) over the goo that the native ping ray went through: a body stands on it,
         // so the ping keeps its own (move) menu (mp_coop_start's goo room: the grating 23u over the goo took the goo's
         // menu). The same body trace as a move ping's (PingBodyFloor), aimed a little past the goo's top.
@@ -2386,8 +2400,9 @@ static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float*
             for (int i = 0; i < 3; ++i) aim[i] = pos[i] + d[i] / len * 64.0f;
             bool stand = false;
             __try { stand = PingBodyFloor(aim, floor, false); } __except (EXCEPTION_EXECUTE_HANDLER) { stand = false; }
-            if (stand && floor[2] > pos[2] + 1.0f) return false;
+            if (stand && floor[2] > pos[2] + 1.0f) { HazardMenuLog("no: a standing surface over the goo", floor, pos); return false; }
         }
+        HazardMenuLog("yes", ray + 3, pos);
         memcpy(context, kHazardContext, sizeof(kHazardContext));
         normal[0] = 0; normal[1] = 0; normal[2] = 1;
         return true;
