@@ -236,8 +236,9 @@ Solo.tickFns.append(SoloExitLiftTick)
 // (logic_coop_manager) state A, which plays the station's door-close animation and enables the solid
 // "[prefix]color-brush_clip_doors" across the opening. As in the real game the doors open again once the body steps
 // toward the glass and so out of the (narrow) trigger. The path search sees only the closed clip, so a move to
-// anywhere outside the tube first walks straight to just short of the clip, waits for the doors, then starts.
-::SOLO_EXIT_DOOR_OPEN_T <- 0.8   // doors opening after the bot left the trigger
+// anywhere outside the tube first walks straight at the glass; the moment the body is out of the trigger the map
+// disables the clip (same tick), so the move starts right away while the bot keeps its speed - no stop at the glass.
+::SOLO_EXIT_DOOR_OPEN_T <- 0.1   // after leaving the trigger: let the map's outputs (clip off) run first
 ::SOLO_EXIT_STEP_T <- 1.5        // longest walk toward the glass
 ::SoloExitLeaveDoneT <- 0.0
 ::SoloExitLeave <- null          // { dest, tail, onDone, lift, target, t0, outT } the move waiting for the doors
@@ -249,7 +250,7 @@ Solo.tickFns.append(SoloExitLiftTick)
 	if (Time() - ::SoloExitLeaveDoneT < 0.5) return false   // stepped out already (or could not): search from here
 	local clip = Entities.FindByName(null, lift.prefix + lift.color + "-brush_clip_doors")
 	if (clip == null) return false
-	// the clip's tube-side face is 2u from its origin: stop 3u short of it - the 28u-deep trigger is then 3u behind the body
+	// aim point: 3u short of the clip (its tube-side face is 2u from its origin) - the body is clear of the trigger before it
 	local c = clip.GetOrigin(), dir = SoloNorm(SoloFlat(lift.center - c))
 	local target = Vector(c.x + dir.x * 19.0, c.y + dir.y * 19.0, Solo.bot.GetOrigin().z)
 	::SoloExitLeave = { dest = dest, tail = tail, onDone = onDone, lift = lift, target = target, t0 = Time(), outT = 0.0 }
@@ -262,16 +263,22 @@ Solo.tickFns.append(SoloExitLiftTick)
 	if (Solo.bot.GetMoveParent() != null || !s.lift.ent.IsValid()) { ::SoloExitLeave = null; return }   // the level is ending
 	local o = Solo.bot.GetOrigin(), d = SoloFlat(s.target - o)
 	if (s.outT == 0.0) {
-		if (d.Length() > 3.0 && t - s.t0 < SOLO_EXIT_STEP_T) {
-			local n = SoloNorm(d), sp = d.Length() < 24.0 ? 80.0 : SOLO_WALK_SPEED
-			SoloBotVel(Vector(n.x * sp, n.y * sp, 0))
+		// out of the trigger = the body's box no longer overlaps it (the trigger fires its OnEndTouch then)
+		local l = s.lift, h = 16.0
+		local out = o.x + h <= l.mins.x || o.x - h >= l.maxs.x || o.y + h <= l.mins.y || o.y - h >= l.maxs.y
+		if (!out && d.Length() > 3.0 && t - s.t0 < SOLO_EXIT_STEP_T) {
+			local n = SoloNorm(d)
+			SoloBotVel(Vector(n.x * SOLO_WALK_SPEED, n.y * SOLO_WALK_SPEED, 0))
 			return
 		}
-		SoloBotBrake()
+		SoloLog("bot stepped out of " + l.ent.GetName() + (out ? "" : " (not clear of the trigger)") + " at " + SoloVecStr(o))
 		s.outT = t
+	}
+	if (t - s.outT < SOLO_EXIT_DOOR_OPEN_T) {   // keep going at the glass meanwhile (the clip is off)
+		local n = SoloNorm(SoloFlat(s.target - s.lift.center))
+		SoloBotVel(Vector(n.x * SOLO_WALK_SPEED, n.y * SOLO_WALK_SPEED, 0))
 		return
 	}
-	if (t - s.outT < SOLO_EXIT_DOOR_OPEN_T) return
 	::SoloExitLeave = null
 	::SoloExitLeaveDoneT = t
 	SoloBotGoToThen(s.dest, s.tail, s.onDone)
