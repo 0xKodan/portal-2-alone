@@ -1479,7 +1479,7 @@ static bool FireFindFloor(int botIdx, float x, float y, float zTop, float zBot, 
 // SoloFireGraze and SOLO_FIRE_MIN_GRAZE. Spots under it are skipped before the nearest few are kept, else a dozen far
 // spots seeing the surface edge-on filled the list and the ones right under the target never came up
 // (mp_coop_infinifling_train: the ceiling over the floor portal, bot 700u away on a higher walkway).
-static const float SOLO_FIRE_MIN_GRAZE = 0.2f;
+static const float SOLO_FIRE_MIN_GRAZE = 0.04f;
 static float FireGraze(const float* eye, const float* aim, const float* n) {
     float d[3] = { aim[0] - eye[0], aim[1] - eye[1], aim[2] - eye[2] };
     float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
