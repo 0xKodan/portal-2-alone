@@ -3105,6 +3105,126 @@ static void UnhookBotInput() {
     g_setupMoveCall = nullptr;
 }
 
+// ---- split-screen sound: only the human's ears ----
+// Split screen mixes sound for both slots, so the human (slot 1, entity 1) heard what only the bot's player would hear
+// in real co-op. Two places, both in engine.dll:
+//  1. Who a sound is for. IEngineSoundClient003 / IEngineSoundServer003 (CEngineSoundClient / CEngineSoundServer, same
+//     vtable layout, checked in the disassembly): slot 5 EmitSound(filter, ent, chan, entry, hash, sample, volume,
+//     soundlevel, seed, flags, pitch, origin, dir, origins, update, time, speaker) - ret 44h, 17 args; slot 6 (the float
+//     attenuation one) converts and calls slot 5 through the vtable; slot 7 EmitSentenceByIndex - ret 3Ch, 15 args; a
+//     "!sentence" in slot 5 also goes through slot 7 by the vtable. The client one plays a sound only when the active
+//     slot's player (GetLocalClient(-1)+0xD8, the player slot, +1) is a recipient, so the bot slot's local sounds (its
+//     own client-predicted steps and gun, pain, gel and funnel sounds - CLocalPlayerFilter while slot 2 runs) played for
+//     the human too. A filter (IRecipientFilter: 3 GetRecipientCount, 4 GetRecipientIndex) without entity 1 is now
+//     dropped - on the server too (a sound sent only to the bot). The human is always entity 1 (the swap trades the
+//     characters, not the clients), so after a swap the sounds follow the human as P-Body the same way.
+//  2. Where the ears are. S_Update(CAudioState*) (SIG_SoundUpdateCall) copies each valid slot's origin/angles from the
+//     state (28 bytes per slot: origin, angles, underwater; 2 slots) into its listener list, and a channel is
+//     spatialized for its loudest listener - so everything near the bot sounded as if the human stood there. The call
+//     gets a copy of the state with slot 2 = slot 1: both listeners are the human's.
+typedef int(__thiscall* SndEmit17Fn)(void*, void*, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned,
+                                     unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned);
+typedef int(__thiscall* SndEmit15Fn)(void*, void*, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned,
+                                     unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned);
+static void** g_sndVt[2] = {};          // 0 client, 1 server
+static void* g_sndOrig[2][2] = {};      // [iface][0 slot 5, 1 slot 7]
+static int g_sndDropped = 0;
+
+static bool SndForHuman(void* filter) {
+    __try {
+        void** vt = *reinterpret_cast<void***>(filter);
+        const int n = reinterpret_cast<int(__thiscall*)(void*)>(vt[3])(filter);
+        if (n <= 0) return true;   // nobody: the engine's own business
+        for (int i = 0; i < n; i++)
+            if (reinterpret_cast<int(__thiscall*)(void*, int)>(vt[4])(filter, i) == 1) return true;
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
+}
+static void SndDropLog(int iface, unsigned sample) {
+    if (++g_sndDropped > 3) return;
+    char s[64] = "?";
+    __try { if (sample) strncpy_s(s, reinterpret_cast<const char*>(sample), _TRUNCATE); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    char line[128];
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "sound: %s sound only for the bot dropped (%s)", iface ? "server" : "client", s);
+    Log(line);
+}
+template <int I>
+static int __fastcall SndEmitHook(void* self, void*, void* filter, unsigned a1, unsigned a2, unsigned a3, unsigned a4,
+                                  unsigned a5, unsigned a6, unsigned a7, unsigned a8, unsigned a9, unsigned a10,
+                                  unsigned a11, unsigned a12, unsigned a13, unsigned a14, unsigned a15, unsigned a16) {
+    if (!SndForHuman(filter)) { SndDropLog(I, a5); return I ? -1 : 0; }
+    return reinterpret_cast<SndEmit17Fn>(g_sndOrig[I][0])(self, filter, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11,
+                                                           a12, a13, a14, a15, a16);
+}
+template <int I>
+static int __fastcall SndSentenceHook(void* self, void*, void* filter, unsigned a1, unsigned a2, unsigned a3, unsigned a4,
+                                      unsigned a5, unsigned a6, unsigned a7, unsigned a8, unsigned a9, unsigned a10,
+                                      unsigned a11, unsigned a12, unsigned a13, unsigned a14) {
+    if (!SndForHuman(filter)) { SndDropLog(I, 0); return I ? -1 : 0; }
+    return reinterpret_cast<SndEmit15Fn>(g_sndOrig[I][1])(self, filter, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11,
+                                                           a12, a13, a14);
+}
+static bool SndSetSlot(void** vt, int slot, void* fn) {
+    DWORD old;
+    if (!VirtualProtect(&vt[slot], sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) return false;
+    vt[slot] = fn;
+    VirtualProtect(&vt[slot], sizeof(void*), old, &old);
+    return true;
+}
+
+static char* g_sndUpdateCall = nullptr;   // the patched call (E8 rel32)
+static void* g_sndUpdateOrig = nullptr;
+static unsigned char g_sndState[56];     // the copy S_Update gets (it may be read after the call: kept static)
+static void __cdecl HookSoundUpdate(unsigned char* state) {
+    if (state) __try {
+        memcpy(g_sndState, state, 56);
+        memcpy(g_sndState + 28, g_sndState, 28);
+        state = g_sndState;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    reinterpret_cast<void(__cdecl*)(unsigned char*)>(g_sndUpdateOrig)(state);
+}
+
+static void HookSound() {
+    HMODULE en = GetModuleHandleA("engine.dll");
+    CreateInterfaceFn ci = en ? (CreateInterfaceFn)GetProcAddress(en, "CreateInterface") : nullptr;
+    static const char* const names[2] = { "IEngineSoundClient003", "IEngineSoundServer003" };
+    void* const emit[2] = { reinterpret_cast<void*>(&SndEmitHook<0>), reinterpret_cast<void*>(&SndEmitHook<1>) };
+    void* const sentence[2] = { reinterpret_cast<void*>(&SndSentenceHook<0>), reinterpret_cast<void*>(&SndSentenceHook<1>) };
+    for (int i = 0; i < 2; i++) {
+        if (g_sndVt[i]) continue;
+        void* snd = ci ? ci(names[i], nullptr) : nullptr;
+        if (!snd) { Log(i ? "sound: no IEngineSoundServer003 - bot-only sounds stay audible" : "sound: no IEngineSoundClient003 - bot-only sounds stay audible"); continue; }
+        void** vt = *reinterpret_cast<void***>(snd);
+        g_sndOrig[i][0] = vt[5];
+        g_sndOrig[i][1] = vt[7];
+        if (!SndSetSlot(vt, 5, emit[i]) || !SndSetSlot(vt, 7, sentence[i])) { SndSetSlot(vt, 5, g_sndOrig[i][0]); Log("sound: vtable patch failed"); continue; }
+        g_sndVt[i] = vt;
+    }
+    if (!g_sndUpdateCall) {
+        char* call = Sig(SIG_SoundUpdateCall);
+        if (call && *reinterpret_cast<unsigned char*>(call) == 0xE8) {
+            g_sndUpdateOrig = RelTarget(call + 1);
+            int rel = static_cast<int>(reinterpret_cast<char*>(&HookSoundUpdate) - (call + 5));
+            if (HudWrite(call + 1, reinterpret_cast<const unsigned char*>(&rel), 4)) g_sndUpdateCall = call;
+        }
+        if (!g_sndUpdateCall) Log("sound: S_Update call not found - the bot's ears stay on");
+    }
+    if (g_sndVt[0] && g_sndVt[1] && g_sndUpdateCall) Log("sound: only the human's ears hear the world");
+}
+static void UnhookSound() {
+    for (int i = 0; i < 2; i++) {
+        if (!g_sndVt[i]) continue;
+        SndSetSlot(g_sndVt[i], 5, g_sndOrig[i][0]);
+        SndSetSlot(g_sndVt[i], 7, g_sndOrig[i][1]);
+        g_sndVt[i] = nullptr;
+    }
+    if (g_sndUpdateCall) {
+        int rel = static_cast<int>(reinterpret_cast<char*>(g_sndUpdateOrig) - (g_sndUpdateCall + 5));
+        HudWrite(g_sndUpdateCall + 1, reinterpret_cast<const unsigned char*>(&rel), 4);
+        g_sndUpdateCall = nullptr;
+    }
+}
+
 class SoloRadialPlugin {
 public:
     // 0
@@ -3122,10 +3242,10 @@ public:
         g_enginevgui = interfaceFactory ? interfaceFactory("VEngineVGui001", nullptr) : nullptr;
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
         ServerCommand("echo [SOLO-PLUGIN] servercommand ok\n");
-        if (g_engine) { HookMenu(); LoadLocalization(); HookBotInput(); m_loaded = true; }
+        if (g_engine) { HookMenu(); LoadLocalization(); HookBotInput(); HookSound(); m_loaded = true; }
         return g_engine != nullptr;
     }
-    virtual void Unload() { UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
+    virtual void Unload() { UnhookSound(); UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
