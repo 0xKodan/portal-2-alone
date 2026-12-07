@@ -73,6 +73,8 @@ enum SoloSigWhere { SIG_CODE, SIG_DATA };
     X(SetupMoveCall, "server.dll", "E8 ?? ?? ?? ?? D9 43 18 8B 55 14 D9 9E B4 0E 00 00", 0, SIG_CODE) \
     X(PortalPlayerPickup, "server.dll", "55 8B EC 56 57 8B F1 E8 ?? ?? ?? ?? 8B 7D 08 3B C7", 0, SIG_CODE) \
     X(PortalPlayerForceDrop, "server.dll", "55 8B EC 83 EC 14 56 8B F1 80 BE 30 16 00 00 00", 0, SIG_CODE) \
+    /* engine.dll: _Host_RunFrame_Sound's S_Update(&audio state) call (signon state 6 picks the state, else null) */ \
+    X(SoundUpdateCall, "engine.dll", "83 78 68 06 75 07 68 ?? ?? ?? ?? EB 02 6A 00 E8 ?? ?? ?? ?? 8B 16", 15, SIG_CODE) \
     /* vgui2.dll */ \
     X(VguiMouseWheeled, "vgui2.dll", "55 8B EC 8B 81 E8 0C 00 00 53 32 DB", 0, SIG_CODE)
 
