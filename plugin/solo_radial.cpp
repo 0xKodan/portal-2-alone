@@ -1419,6 +1419,29 @@ static bool ShotLineClear(int skipIdx, const float* eye, const float* aimAt) {
     return dx * dx + dy * dy + dz * dz <= 24.0f * 24.0f;
 }
 
+// Does a portal shot from the eye land on the target surface itself (the script's SoloShotLands)? Traced on 32u past
+// the target point, it must stop right there: near the point, in the target's plane, on a face turned the same way.
+// A line only up to a point 1.5u off the face was "clear" while the real shot slid past the face (mp_coop_laser_2).
+static bool ShotLands(int skipIdx, const float* eye, const float* target, const float* n) {
+    float d[3] = { target[0] - eye[0], target[1] - eye[1], target[2] - eye[2] };
+    float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (l < 1.0f) return false;
+    float past[3] = { target[0] + d[0] / l * 32.0f, target[1] + d[1] / l * 32.0f, target[2] + d[2] / l * 32.0f };
+    if (SegHitsFizzler(eye, target, -0.5f)) return false;
+    alignas(16) char tr[256] = {};
+    if (!TracePortalRay(skipIdx, eye, past, SOLO_MASK_SHOT_PORTAL, true, tr)) return false;
+    unsigned short flags = *reinterpret_cast<const unsigned short*>(tr + 66);
+    int contents = *reinterpret_cast<const int*>(tr + 48);
+    if ((flags & 0x20) != 0 || (contents & 0x2) != 0) return false;   // SURF_NOPORTAL, CONTENTS_WINDOW
+    if (*reinterpret_cast<const float*>(tr + 44) >= 0.999f) return false;   // met nothing there
+    const float* hit = reinterpret_cast<const float*>(tr + 12);
+    const float* hn = reinterpret_cast<const float*>(tr + 24);
+    float h[3] = { hit[0] - target[0], hit[1] - target[1], hit[2] - target[2] };
+    if (h[0] * h[0] + h[1] * h[1] + h[2] * h[2] > 24.0f * 24.0f) return false;
+    if (fabsf(h[0] * n[0] + h[1] * n[1] + h[2] * n[2]) > 4.0f) return false;
+    return hn[0] * n[0] + hn[1] * n[1] + hn[2] * n[2] >= 0.9f;
+}
+
 static bool ThroughAimCalc(const float* pingPos, const float* pingN, const float* eye, const float* h, float slack, float* outAim) {
     float wx = h[0] - eye[0], wy = h[1] - eye[1], wz = h[2] - eye[2];
     float den = pingN[0] * wx + pingN[1] * wy + pingN[2] * wz;
@@ -1473,18 +1496,6 @@ static bool FireFindFloor(int botIdx, float x, float y, float zTop, float zBot, 
     if (tr[55] != 0 || *reinterpret_cast<const float*>(tr + 44) < 1.0f) return false;
     outF[0] = f[0]; outF[1] = f[1]; outF[2] = f[2];
     return true;
-}
-
-// How squarely the line from eye to aim meets a surface with normal n (1 = head on, 0 = along it); the script's
-// SoloFireGraze and SOLO_FIRE_MIN_GRAZE. Spots under it are skipped before the nearest few are kept, else a dozen far
-// spots seeing the surface edge-on filled the list and the ones right under the target never came up
-// (mp_coop_infinifling_train: the ceiling over the floor portal, bot 700u away on a higher walkway).
-static const float SOLO_FIRE_MIN_GRAZE = 0.04f;
-static float FireGraze(const float* eye, const float* aim, const float* n) {
-    float d[3] = { aim[0] - eye[0], aim[1] - eye[1], aim[2] - eye[2] };
-    float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    if (l < 1.0f) return 1.0f;
-    return -(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / l;
 }
 
 struct FireSpotCand {
@@ -1575,11 +1586,11 @@ static void FindFireSpotsThrough(
 
     int checked = 0;
     int limit = (int)cands.size() < 64 ? (int)cands.size() : 64;
-    for (int i = 0; i < (int)cands.size() && checked < limit && (int)outSpots.size() < 12; i++) {
+    for (int i = 0; i < limit && (int)outSpots.size() < 12; i++) {
         float eye[3] = { cands[i].pos[0], cands[i].pos[1], cands[i].pos[2] + eyeH };
-        if (FireGraze(eye, cands[i].aim, pingN) < SOLO_FIRE_MIN_GRAZE) continue;
         checked++;
-        if (ShotLineClear(botIdx, eye, cands[i].aim)) outSpots.push_back(cands[i]);
+        float tgt[3] = { cands[i].aim[0] - pingN[0] * 1.5f, cands[i].aim[1] - pingN[1] * 1.5f, cands[i].aim[2] - pingN[2] * 1.5f };
+        if (ShotLands(botIdx, eye, tgt, pingN)) outSpots.push_back(cands[i]);
     }
     *outChecked = checked;
 }
@@ -1681,11 +1692,17 @@ static void FindFireSpotsPlain(
 
     int checked = 0;
     int limit = (int)cands.size() < 80 ? (int)cands.size() : 80;
-    for (int i = 0; i < (int)cands.size() && checked < limit && (int)outSpots.size() < 12; i++) {
+    for (int i = 0; i < limit && (int)outSpots.size() < 12; i++) {
         float eye[3] = { cands[i].pos[0], cands[i].pos[1], cands[i].pos[2] + eyeH };
-        if (aimN && FireGraze(eye, cands[i].aim, aimN) < SOLO_FIRE_MIN_GRAZE) continue;   // (an older script sends no normal)
         checked++;
-        if (ShotLineClear(botIdx, eye, cands[i].aim)) outSpots.push_back(cands[i]);
+        bool ok;
+        if (aimN) {
+            float tgt[3] = { cands[i].aim[0] - aimN[0] * 1.5f, cands[i].aim[1] - aimN[1] * 1.5f, cands[i].aim[2] - aimN[2] * 1.5f };
+            ok = ShotLands(botIdx, eye, tgt, aimN);
+        } else {
+            ok = ShotLineClear(botIdx, eye, cands[i].aim);   // (an older script sends no normal)
+        }
+        if (ok) outSpots.push_back(cands[i]);
     }
     *outChecked = checked;
 }
@@ -4258,8 +4275,7 @@ public:
                 float pingN[3] = { (float)atof(args.argv[17]), (float)atof(args.argv[18]), (float)atof(args.argv[19]) };
                 float slack = (float)atof(args.argv[20]);
                 if (ThroughAimCalc(pos, pingN, botEye, best, slack, aim)) {
-                    float aimPlus[3] = { aim[0] + pingN[0] * 1.5f, aim[1] + pingN[1] * 1.5f, aim[2] + pingN[2] * 1.5f };
-                    if (ShotLineClear(botIdx, botEye, aimPlus)) canShoot = 1;
+                    if (ShotLands(botIdx, botEye, aim, pingN)) canShoot = 1;
                 }
             }
             char line[448];
