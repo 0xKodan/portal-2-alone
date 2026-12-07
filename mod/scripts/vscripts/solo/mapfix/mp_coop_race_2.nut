@@ -10,6 +10,12 @@
 	more = [["다른 버튼에 누르기 지시 추가", "Ping another button to add a press"], "+mouse_menu"],
 	run = [["행동 실행", "Run Actions"], "solo_stack"]
 }
+// stacked button presses (any button; a button ping at a lever is a lever pull, not counted)
+::SoloRaceButtonCount <- function(items) {
+	local n = 0
+	foreach (it in items) if (it.cmd.find("button") == 0 && !SoloSigPullsLever(it)) n++
+	return n
+}
 ::SoloRaceHintTick <- function(t) {
 	local h = SoloRaceHint
 	if (!Solo.ready || t < h.next) return
@@ -28,13 +34,13 @@
 		SoloLog("race hint: " + h.buttons.len() + " buttons")
 	}
 	if (h.buttons.len() == 0) return
-	if (SoloStack.run != null && SoloStack.run.items.len() > 0) h.done = true
+	if (SoloStack.run != null && SoloRaceButtonCount(SoloStack.run.items) > 0) h.done = true
 	local want = ""
 	if (!h.done) {
 		local near = false
 		foreach (e in h.buttons) if (e.IsValid() && (e.GetOrigin() - Solo.human.GetOrigin()).Length() < SOLO_RACE_HINT_DIST) near = true
 		if (near) {
-			local n = SoloStack.items.len()
+			local n = SoloRaceButtonCount(SoloStack.items)   // only button presses move the hint on, not moves etc.
 			want = !SoloStack.on ? "on" : (n == 0 ? "add" : (n == 1 ? "more" : "run"))
 		}
 	}
