@@ -9,9 +9,20 @@
 
 ::SoloChatLast <- {}
 
+// The second player's name is sent when it joins, so a name2 set at script load (before the join, on every map
+// change) is lost and the chat shows "split"/"empty". It is set once both players are there instead - first to
+// something else, because name2 already holds the name and setting the same value sends nothing.
 ::SoloChatSetName <- function() {
-	SoloServerCmd("name2 \"" + SOLO_CHAT_NAME + "\"")
+	SoloServerCmd("name2 \"" + SOLO_CHAT_NAME + "x\"")
+	SoloServerCmdDelayed("name2 \"" + SOLO_CHAT_NAME + "\"", 0.2)
 }
+::SoloChatNamed <- false
+::SoloChatNameTick <- function(t) {
+	if (::SoloChatNamed || !Solo.ready || t - Solo.firstSeen < 1.0) return
+	::SoloChatNamed = true
+	SoloChatSetName()
+}
+Solo.tickFns.append(SoloChatNameTick)
 
 // Quotes and semicolons would break out of the console command, so they are replaced.
 // (find/slice keep the UTF-8 bytes of Korean text intact.)
@@ -93,4 +104,5 @@
 	return msg
 }
 
-SoloChatSetName()
+// (an in-place reload sets it again at once: the players are already there)
+if (Solo.ready) SoloChatSetName()
