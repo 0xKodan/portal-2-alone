@@ -1475,6 +1475,18 @@ static bool FireFindFloor(int botIdx, float x, float y, float zTop, float zBot, 
     return true;
 }
 
+// How squarely the line from eye to aim meets a surface with normal n (1 = head on, 0 = along it); the script's
+// SoloFireGraze and SOLO_FIRE_MIN_GRAZE. Spots under it are skipped before the nearest few are kept, else a dozen far
+// spots seeing the surface edge-on filled the list and the ones right under the target never came up
+// (mp_coop_infinifling_train: the ceiling over the floor portal, bot 700u away on a higher walkway).
+static const float SOLO_FIRE_MIN_GRAZE = 0.2f;
+static float FireGraze(const float* eye, const float* aim, const float* n) {
+    float d[3] = { aim[0] - eye[0], aim[1] - eye[1], aim[2] - eye[2] };
+    float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (l < 1.0f) return 1.0f;
+    return -(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / l;
+}
+
 struct FireSpotCand {
     float pos[3];
     float walk[3];
@@ -1563,9 +1575,10 @@ static void FindFireSpotsThrough(
 
     int checked = 0;
     int limit = (int)cands.size() < 64 ? (int)cands.size() : 64;
-    for (int i = 0; i < limit && (int)outSpots.size() < 12; i++) {
-        checked++;
+    for (int i = 0; i < (int)cands.size() && checked < limit && (int)outSpots.size() < 12; i++) {
         float eye[3] = { cands[i].pos[0], cands[i].pos[1], cands[i].pos[2] + eyeH };
+        if (FireGraze(eye, cands[i].aim, pingN) < SOLO_FIRE_MIN_GRAZE) continue;
+        checked++;
         if (ShotLineClear(botIdx, eye, cands[i].aim)) outSpots.push_back(cands[i]);
     }
     *outChecked = checked;
@@ -1573,7 +1586,7 @@ static void FindFireSpotsThrough(
 
 static void FindFireSpotsPlain(
     int botIdx, const float* from, float eyeH, const float* humanOrg,
-    const float* aimAt, bool hasAway, const float* awayPos,
+    const float* aimAt, const float* aimN, bool hasAway, const float* awayPos,
     std::vector<FireSpotCand>& outSpots, int* outChecked)
 {
     static const float PI_F = 3.14159265358979323846f;
@@ -1668,9 +1681,10 @@ static void FindFireSpotsPlain(
 
     int checked = 0;
     int limit = (int)cands.size() < 80 ? (int)cands.size() : 80;
-    for (int i = 0; i < limit && (int)outSpots.size() < 12; i++) {
-        checked++;
+    for (int i = 0; i < (int)cands.size() && checked < limit && (int)outSpots.size() < 12; i++) {
         float eye[3] = { cands[i].pos[0], cands[i].pos[1], cands[i].pos[2] + eyeH };
+        if (aimN && FireGraze(eye, cands[i].aim, aimN) < SOLO_FIRE_MIN_GRAZE) continue;   // (an older script sends no normal)
+        checked++;
         if (ShotLineClear(botIdx, eye, cands[i].aim)) outSpots.push_back(cands[i]);
     }
     *outChecked = checked;
@@ -1699,7 +1713,7 @@ static void HandleFireSpotsCmd(const CCommand& args) {
             // Fall back to plain direct spots in the same frame when no spot shoots through the opening
             float aimAt[3] = { pingPos[0] + pingN[0] * 1.5f, pingPos[1] + pingN[1] * 1.5f, pingPos[2] + pingN[2] * 1.5f };
             int checked2 = 0;
-            FindFireSpotsPlain(botIdx, from, eyeH, humanOrg, aimAt, hasAway, away, spots, &checked2);
+            FindFireSpotsPlain(botIdx, from, eyeH, humanOrg, aimAt, pingN, hasAway, away, spots, &checked2);
             checked += checked2;
             outMode = 0;
         }
@@ -1707,7 +1721,10 @@ static void HandleFireSpotsCmd(const CCommand& args) {
         float aimAt[3] = { (float)atof(args.argv[11]), (float)atof(args.argv[12]), (float)atof(args.argv[13]) };
         bool hasAway = atoi(args.argv[14]) != 0;
         float away[3] = { (float)atof(args.argv[15]), (float)atof(args.argv[16]), (float)atof(args.argv[17]) };
-        FindFireSpotsPlain(botIdx, from, eyeH, humanOrg, aimAt, hasAway, away, spots, &checked);
+        float aimN[3] = {};
+        bool hasN = args.argc >= 21;
+        if (hasN) for (int k = 0; k < 3; k++) aimN[k] = (float)atof(args.argv[18 + k]);
+        FindFireSpotsPlain(botIdx, from, eyeH, humanOrg, aimAt, hasN ? aimN : nullptr, hasAway, away, spots, &checked);
     }
     char line[2048];
     int pos = _snprintf_s(line, sizeof(line), _TRUNCATE,
