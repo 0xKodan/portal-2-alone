@@ -82,10 +82,10 @@
 ::SOLO_BADGE_SOUND <- "weapons/portalgun/portal_fizzle_01.wav"
 // the no-swap badge shows on the course maps (not in calibration: its swaps are forced)
 ::SoloBadgeShows <- function() {
-	return ::SoloHudOK != false && SoloBranchLevel(GetMapName()) != null && !::SoloPeeking
+	return ::SoloHudOK != false && SoloBranchLevel(GetMapName()) != null
 }
 
-// The no-swap badge in the lower right corner (the swap count box it replaced is gone): pictures on the game's own
+// The no-swap badge in the upper left corner (the swap count box it replaced is gone): pictures on the game's own
 // challenge-mode HUD element (CHUDChallengeStats), driven by the plugin (solo_hud <show> <swaps>: no swaps the badge,
 // swaps its dashed outline, the first swap its fizzle - plugin BadgeSet). The state is sent when it changes and every
 // 5 s (a new map, a HUD reload). Without the plugin nothing shows.
@@ -106,8 +106,7 @@
 	if (::SoloHudOK == null && ::SoloHudAskT > 0 && t > ::SoloHudAskT + 3.0) SoloHudDone(0)   // no plugin answer
 	if (::SoloHudOK != false) {
 		if (::SoloHudAskT == 0) ::SoloHudAskT = t
-		// (hidden while the partner picture is up: it covers that corner)
-		local st = format("%d %d -1 -1 -1", show && !::SoloPeeking ? 1 : 0, ::SoloSwapCount)   // the swap count only, no medal targets
+		local st = format("%d %d -1 -1 -1", show ? 1 : 0, ::SoloSwapCount)   // the swap count only, no medal targets
 		if (st == ::SoloHudSent && t < ::SoloHudSentT + 5.0) return
 		::SoloHudSent = st; ::SoloHudSentT = t
 		SoloServerCmd("cmd1 solo_hud " + st)
@@ -120,16 +119,16 @@ Solo.tickFns.append(SoloSwapCounterTick)
 ::SoloMedalOnComplete <- function(map) {
 	if (map == "mp_coop_start" || ::SoloMedalShown || SoloBranchLevel(map) == null) return
 	::SoloMedalShown = true
-	local m = SoloMedalFor(map, ::SoloSwapCount)
-	if (m == null) return
-	// (no text on screen: the result sign in the exit room shows the medal)
+	// the no-swap badge: finished without a swap (kept per level in the progress file's medal bits as 3, which the old
+	// gold medal also was - every gold target was 0 swaps)
 	local bl = SoloBranchLevel(map)
-	if (bl != null && SoloProgressUsable() && m > SoloMedalOfLevel(bl[0], bl[1])) {
-		SoloProgress.medals[bl[0]] = (SoloProgress.medals[bl[0]] & ~(3 << (bl[1] * 2))) | (m << (bl[1] * 2))
+	if (::SoloSwapCount == 0 && SoloProgressUsable() && !SoloHasBadge(bl[0], bl[1])) {
+		SoloProgress.medals[bl[0]] = SoloProgress.medals[bl[0]] | (3 << (bl[1] * 2))
 		SoloProgressSave()
 	}
-	SoloLog("medal: " + SOLO_MEDAL_NAMES[m] + ", swaps " + ::SoloSwapCount)
+	SoloLog("no-swap badge: " + (::SoloSwapCount == 0 ? "earned" : "not this time") + ", swaps " + ::SoloSwapCount)
 }
+::SoloHasBadge <- function(b, l) { return SoloMedalOfLevel(b, l) == 3 }
 
 // ---- result screen: the game's Portal 1 challenge stats screen (counts the swaps up, checks bronze / silver / gold
 // one after another) on a vgui_screen of our own (solo_stats_g<gold>, tools/statsscreens.py). Its numbers come from a
@@ -449,7 +448,7 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	if (SoloStatsShow(r.spot, r.out, map)) { SoloStatsState.shown = true; SoloStatsState.swaps = ::SoloSwapCount }
 	else SoloStatsState.t = t + 100000.0
 }
-Solo.tickFns.append(SoloStatsTick)
+// (the result sign is no longer put up: SoloStatsTick is not run - the no-swap badge on the HUD is the result)
 
 ::SoloMedalOfLevel <- function(b, l) {
 	if (b < 0 || b >= SoloProgress.medals.len()) return 0

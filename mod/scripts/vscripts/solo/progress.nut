@@ -263,9 +263,8 @@ Solo.tickFns.append(SoloProgressTick)
 
 // Hub course signs (vgui_screen panel_1..5): the game draws their level bars from the save file. Switch each to the
 // mod's own board for its state (mod/scripts/screens/solo_hub_b<course>_<done|L>.res, tools/hubboards.py).
-// Medals on the hub boards and level select screens: a finished level's cell carries its swap medal. The screen is a
-// template with {i} = level i's medal material, filled in by the plugin into a live slot (solo_fillres ->
-// SoloFillResDone, then the panel is switched to it). Without any medal on the course the plain screen is used.
+// (Medals once sat in the boards' level cells, through screens the plugin filled in - SoloMedalFill, solo_fillres.
+// They are gone: the level select screen shows the selected level's no-swap badge instead, SoloSelBadge.)
 ::SOLO_MEDAL_MATS <- ["vgui/solo/stats_medal_empty", "vgui/solo/stats_medal_bronze", "vgui/solo/stats_medal_silver", "vgui/solo/stats_medal_gold"]
 ::SoloMedalString <- function(c, done) {
 	local s = ""
@@ -313,7 +312,6 @@ Solo.tickFns.append(SoloProgressTick)
 		local done = 0
 		for (local l = 0; l < SOLO_BRANCH_MAPS[c - 1].len(); l++) if (SoloLevelDone(c - 1, l)) done++
 		local name = c > open ? "solo_hub_b" + c + "_L" : "solo_hub_b" + c + "_" + done
-		if (c <= open && SoloMedalFill(panel, "solo_hubt_b" + c + "_" + done, "solo_hubm_b" + c, c, done)) continue
 		panel.__KeyValueFromString("panelname", name)
 		SoloLog("hub board " + c + " -> " + name)
 	}
@@ -332,17 +330,43 @@ Solo.tickFns.append(SoloProgressTick)
 	local n = SOLO_BRANCH_MAPS[c - 1].len(), done = 0
 	while (done < n && SoloLevelDone(c - 1, done)) done++   // the finished run from level 1 (levels open in order)
 	local name = "solo_sel_b" + c + "_d" + done
-	local key = name + ":" + SoloMedalString(c, done)
-	if (!(c in SoloSelState.name) || SoloSelState.name[c] != key) {
-		SoloSelState.name[c] <- key
-		if (!SoloMedalFill(panel, "solo_selt_b" + c + "_d" + done, "solo_selm_b" + c, c, done)) {
-			panel.__KeyValueFromString("panelname", name)
-			SoloLog("level select screen " + c + " -> " + name)
-		}
+	if (!(c in SoloSelState.name) || SoloSelState.name[c] != name) {
+		SoloSelState.name[c] <- name
+		panel.__KeyValueFromString("panelname", name)
+		SoloLog("level select screen " + c + " -> " + name)
 	}
 	local sel = 1
 	try { sel = GetCoopBranchLevelIndex(c) } catch (e) {}
 	SoloSelIcon(c, panel, sel >= 1 && sel <= done)
+	SoloSelBadge(c, panel, sel >= 1 && sel <= n ? (SoloHasBadge(c - 1, sel - 1) ? "solo_selbadge_yes" : "solo_selbadge_no") : "off")
+}
+
+// The selected level's no-swap badge (finished without a swap) or, without it, a dashed outline: one little
+// vgui_screen right of the state icon (tools/hubboards.py BADGE_RECT 146,229 96x106 on the 854x534 screen), a little
+// in front of the icon's screen: it overlaps that one's empty right edge
+::SoloSelState.badge <- {}
+::SoloSelBadge <- function(c, panel, want) {
+	local nm = "solo_selbadge_" + c
+	local e = Entities.FindByName(null, nm)
+	if (e == null) {
+		local f = panel.GetForwardVector(), u = panel.GetUpVector(), l = panel.GetLeftVector()
+		local o = panel.GetOrigin() + f * (146.0 / 854 * 62) - l * ((534.0 - 335) / 534 * 35) + u * 0.22
+		e = Entities.CreateByClassname("vgui_screen")
+		e.__KeyValueFromString("targetname", nm)
+		e.__KeyValueFromString("width", (96.0 / 854 * 62).tostring())
+		e.__KeyValueFromString("height", (106.0 / 534 * 35).tostring())
+		e.__KeyValueFromString("panelname", "solo_selbadge_no")
+		e.SetOrigin(o)
+		e.SetAngles(panel.GetAngles().x, panel.GetAngles().y, panel.GetAngles().z)
+		EntFireByHandle(e, "SetParent", panel.GetName(), 0, null, null)
+		SoloSelState.badge[c] <- ""
+	}
+	if (!(c in SoloSelState.badge)) SoloSelState.badge[c] <- ""
+	if (SoloSelState.badge[c] == want) return
+	SoloSelState.badge[c] = want
+	if (want == "off") { EntFireByHandle(e, "SetInactive", "", 0, null, null); return }
+	e.__KeyValueFromString("panelname", want)
+	EntFireByHandle(e, "SetActive", "", 0, null, null)
 }
 
 ::SoloSelIcon <- function(c, panel, both) {
@@ -384,6 +408,9 @@ Solo.tickFns.append(SoloProgressTick)
 		if (sp != null) sp.__KeyValueFromString("panelname", "mp_select_screen_branch_" + c)
 		local ic = Entities.FindByName(null, "solo_selicon_" + c)
 		if (ic != null) ic.Destroy()
+		local bd = Entities.FindByName(null, "solo_selbadge_" + c)
+		if (bd != null) bd.Destroy()
+		if (c in SoloSelState.badge) delete SoloSelState.badge[c]
 		if (c in SoloSelState.name) delete SoloSelState.name[c]
 	}
 	SoloHud("허브 표지판: 게임 원본", 2.0)
