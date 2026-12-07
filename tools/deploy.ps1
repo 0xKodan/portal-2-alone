@@ -62,7 +62,9 @@ if (-not (Test-Path $vpk) -or ($vpkSrcNewest -and $vpkSrcNewest.LastWriteTime -g
 try { Copy-Item (Join-Path $src 'pak02_dir.vpk') (Join-Path $ModDir 'pak02_dir.vpk') -ErrorAction Stop }
 catch { Write-Warning "pak02_dir.vpk is in use (game running?) - not updated" }
 New-Item -ItemType Directory -Force (Join-Path $ModDir 'resource\solo') | Out-Null
-Get-ChildItem (Join-Path $src 'resource\solo') -File | ForEach-Object {   # Pretendard (+ its licence), in place
+Get-ChildItem (Join-Path $ModDir 'resource\solo') -File | Where-Object { -not (Test-Path (Join-Path $src ('resource\solo\' + $_.Name))) } |
+    ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }   # gone from the mod (the old Pretendard fonts)
+Get-ChildItem (Join-Path $src 'resource\solo') -File | ForEach-Object {   # localization files (tools/lang.py), in place
     $to = Join-Path $ModDir ('resource\solo\' + $_.Name)
     if (-not (Test-Path $to) -or (Get-FileHash $to).Hash -ne (Get-FileHash $_.FullName).Hash) {
         try { Copy-Item $_.FullName $to -Force -ErrorAction Stop } catch { Write-Warning "$($_.Exception.Message)" }
