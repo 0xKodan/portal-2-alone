@@ -2375,6 +2375,19 @@ static bool __cdecl SelectCatapultTarget(const float* ray, char* context, float*
     if (!best) {
         // goo / a deadly pit - not when the native trace hit an entity (a cube floating over it keeps its own menu)
         if (TraceHitNonWorld(ray) || !HazardHit(ray, pos)) return false;
+        // a grating (or a catwalk / window ledge) over the goo that the native ping ray went through: a body stands on it,
+        // so the ping keeps its own (move) menu (mp_coop_start's goo room: the grating 23u over the goo took the goo's
+        // menu). The same body trace as a move ping's (PingBodyFloor), aimed a little past the goo's top.
+        float d[3], len = 0;
+        for (int i = 0; i < 3; ++i) { d[i] = ray[3 + i] - ray[i]; len += d[i] * d[i]; }
+        len = sqrtf(len);
+        if (len > 1.0f) {
+            float aim[3], floor[3];
+            for (int i = 0; i < 3; ++i) aim[i] = pos[i] + d[i] / len * 64.0f;
+            bool stand = false;
+            __try { stand = PingBodyFloor(aim, floor, false); } __except (EXCEPTION_EXECUTE_HANDLER) { stand = false; }
+            if (stand && floor[2] > pos[2] + 1.0f) return false;
+        }
         memcpy(context, kHazardContext, sizeof(kHazardContext));
         normal[0] = 0; normal[1] = 0; normal[2] = 1;
         return true;
