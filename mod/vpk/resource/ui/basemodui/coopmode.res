@@ -65,7 +65,7 @@
 		"tabPosition"			"0"
 		"navUp"					"BtnChallengeMode"
 		"navDown"				"BtnStandardMode"
-		"labelText"				"혼자 플레이"
+		"labelText"				"#Solo_PlaySolo"
 		"style"					"DefaultButton"
 	}
 

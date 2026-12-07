@@ -21,11 +21,18 @@
 	box_putdown = "큐브 내려놓기", look = "보기", catapult_ride = "발사대 타기", lever_pull = "레버 당기기",
 	bot_die = "죽기"
 }
+::SOLO_STACK_NAMES_EN <- {
+	move_here = "Move", funnel_walk = "Move", funnel_ride = "Ride funnel", portal_place_floor = "Shoot portal 2", portal_place_wall = "Shoot portal 1",
+	portal_enter = "Enter portal", portal_exit = "Fling into portal", box_pickup = "Pick up cube",
+	box_putdown = "Put down cube", look = "Look", catapult_ride = "Ride Faith Plate", lever_pull = "Pull lever",
+	bot_die = "Die"
+}
 ::SoloStackName <- function(sig) {
-	if (SoloSigPullsLever(sig)) return "레버 당기기"
-	if (sig.cmd.find("button") == 0) return "버튼 누르기"
-	if (sig.cmd == "countdown") return SoloWaitSecs(sig).tointeger() + "초 대기"
-	return sig.cmd in SOLO_STACK_NAMES ? SOLO_STACK_NAMES[sig.cmd] : sig.cmd
+	if (SoloSigPullsLever(sig)) return SoloL("레버 당기기", "Pull lever")
+	if (sig.cmd.find("button") == 0) return SoloL("버튼 누르기", "Press button")
+	if (sig.cmd == "countdown") { local n = SoloWaitSecs(sig).tointeger(); return SoloL(n + "초 대기", "Wait " + n + "s") }
+	local names = SoloL(SOLO_STACK_NAMES, SOLO_STACK_NAMES_EN)
+	return sig.cmd in names ? names[sig.cmd] : sig.cmd
 }
 // a stacked wait's seconds (its own, from the wheel, or the countdown's)
 ::SoloWaitSecs <- function(it) { return ("secs" in it) ? it.secs : SOLO_COUNTDOWN_SECS }
@@ -463,12 +470,12 @@ Solo.tickFns.append(SoloStackTick)
 	local lines = []
 	if (r != null) {
 		local left = r.cdUntil - Time()
-		lines.append(format("행동 실행 %d / %d", r.i + 1, r.items.len()) + (left > 0 ? format("  (%d)", ceil(left).tointeger()) : ""))
+		lines.append(format(SoloL("행동 실행 %d / %d", "Running %d / %d"), r.i + 1, r.items.len()) + (left > 0 ? format("  (%d)", ceil(left).tointeger()) : ""))
 		foreach (i, it in r.items) lines.append((i == r.i ? "> " : "") + (i + 1) + ". " + SoloStackName(it))
 	} else {
-		lines.append("행동 쌓기")
+		lines.append(SoloL("행동 쌓기", "Stacking"))
 		foreach (i, it in SoloStack.items) lines.append((i + 1) + ". " + SoloStackName(it))
-		lines.append("N: 실행   B: 취소")
+		lines.append(SoloL("N: 실행   B: 취소", "N: Run   B: Cancel"))
 	}
 	local msg = ""
 	foreach (i, l in lines) msg += (i > 0 ? "\n" : "") + l

@@ -102,6 +102,41 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
     g_origPostMessage(self, target, kv, from, delay);
 }
 
+// ---- localization: resource/solo/solo_<language>.txt (tools/lang.py) ----
+// localize.dll's ILocalize (Localize_001; CLocalize vtable checked in the disassembly: 8 AddFile - it holds the
+// "%language%" and "Full paths not allowed" strings - and 10 Find, which calls FindIndex (slot 14) and returns NULL for
+// an unknown token). AddFile with %language% puts the English file down first and the game language's over it, so a
+// language without a file of its own shows English; the plugin loads the English file itself too if Solo_Lang is
+// still missing. "-solo_lang en|ko" on the command line loads that language's file over the game's (for testing).
+// The engine draws the #Solo_* tokens (menu button, stack box, countdown lesson, swap label); the scripts get the
+// winner as ::SoloLang (ServerActivate) and pick their own text by it (solo/chat.nut SoloL).
+static bool g_langEn = false;
+static void LoadLocalization() {
+    HMODULE lm = GetModuleHandleA("localize.dll");
+    CreateInterfaceFn ci = lm ? (CreateInterfaceFn)GetProcAddress(lm, "CreateInterface") : nullptr;
+    void* loc = ci ? ci("Localize_001", nullptr) : nullptr;
+    if (!loc) { Log("lang: Localize_001 missing - mod text stays as #tokens"); return; }
+    typedef bool(__thiscall * AddFileFn)(void*, const char*, const char*, bool);
+    typedef wchar_t*(__thiscall * FindFn)(void*, const char*);
+    void** vt = *reinterpret_cast<void***>(loc);
+    AddFileFn addFile = reinterpret_cast<AddFileFn>(vt[8]);
+    FindFn find = reinterpret_cast<FindFn>(vt[10]);
+    __try {
+        addFile(loc, "resource/solo/solo_%language%.txt", "GAME", false);
+        if (!find(loc, "Solo_Lang")) addFile(loc, "resource/solo/solo_english.txt", "GAME", false);
+        const char* cl = GetCommandLineA();
+        const char* force = cl ? strstr(cl, "-solo_lang ") : nullptr;
+        if (force) {
+            force += 11;
+            if (_strnicmp(force, "en", 2) == 0) addFile(loc, "resource/solo/solo_english.txt", "GAME", false);
+            else if (_strnicmp(force, "ko", 2) == 0) addFile(loc, "resource/solo/solo_korean.txt", "GAME", false);
+        }
+        const wchar_t* lang = find(loc, "Solo_Lang");
+        g_langEn = !(lang && lang[0] == L'k');
+        Log(!lang ? "lang: resource/solo/solo_english.txt did not load - English" : g_langEn ? "lang: English" : "lang: Korean");
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("lang: localize call faulted"); }
+}
+
 // Korean (an "Asian" language to vgui): a scheme font that is not on vguimatsurface's short list of Asian-capable
 // fonts gets only Latin-1 from itself and everything else from the fallback (Tahoma -> Windows' Korean font, wide
 // spaced). The list is { "Marlett", NULL }, read by an inlined stricmp loop through four absolute references (cmp
@@ -2571,7 +2606,7 @@ static bool HudSet(int show, int swaps, int g, int s, int b) {
     if (!show) return true;
     char* e = HudElem();
     if (!e) { Log("hud: CHUDChallengeStats not found"); return false; }
-    HudLabel(e, 0x1C8, "\xEC\x8A\xA4\xEC\x99\x91:");   // 스왑: (like Portal 2's own challenge box)
+    HudLabel(e, 0x1C8, "#Solo_Swaps");   // 스왑: / Swaps: (like Portal 2's own challenge box; tools/lang.py)
     (void)g; (void)s; (void)b;   // (the time row, where the medal targets once went, is hidden in co-op)
     return true;
 }
@@ -3092,7 +3127,7 @@ public:
         g_enginevgui = interfaceFactory ? interfaceFactory("VEngineVGui001", nullptr) : nullptr;
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
         ServerCommand("echo [SOLO-PLUGIN] servercommand ok\n");
-        if (g_engine) { HookMenu(); PatchAsianFontList(); HookBotInput(); m_loaded = true; }
+        if (g_engine) { HookMenu(); PatchAsianFontList(); LoadLocalization(); HookBotInput(); m_loaded = true; }
         return g_engine != nullptr;
     }
     virtual void Unload() { UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
@@ -3105,7 +3140,10 @@ public:
         if (g_coopView) { SigResolveAll(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); }
         else HudUnpatch();
     }
-    virtual void ServerActivate(void*, int, int) {}                                // 6
+    virtual void ServerActivate(void*, int, int) {                                 // 6
+        // the scripts' language (main.nut ran at level init, the players are not in yet): solo/chat.nut SoloL
+        ServerCommand(g_langEn ? "script ::SoloLang <- \"en\"\n" : "script ::SoloLang <- \"ko\"\n");
+    }
     virtual void GameFrame(bool simulating) { PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
     virtual void LevelShutdown() { g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9

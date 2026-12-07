@@ -57,6 +57,8 @@
 		e.__KeyValueFromString("hint_local_player_only", "1")
 		e.__KeyValueFromString("hint_allow_nodraw_target", "1")
 	}
+	// caption: a string or [Korean, English] (picked by the game language, solo/chat.nut SoloL)
+	if (typeof caption == "array") caption = SoloL(caption[0], caption[1])
 	// caption and key every time: a hint made before a script reload keeps showing its old text otherwise
 	e.__KeyValueFromString("hint_caption", caption)
 	e.__KeyValueFromString("hint_activator_caption", caption)

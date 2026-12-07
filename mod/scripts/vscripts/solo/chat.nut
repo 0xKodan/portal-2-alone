@@ -1,9 +1,16 @@
 // Bot chat briefings: the bot (always split-screen slot 2) says short status lines in the chat.
 // "cmd2 say" makes the second split-screen player speak, so the line carries its name and team colour.
 
+// The game language: "ko" or "en". The plugin sets it at ServerActivate (after this file ran at level init) from the
+// localization file that won (resource/solo/solo_<language>.txt: Korean for korean/koreana, English for the rest).
+// Text the scripts make themselves (chat, instructor hints, the stack's text fallback) picks its language with SoloL.
+::SoloLang <- "ko"
+::SoloL <- function(ko, en) { return ::SoloLang == "en" ? en : ko }
+
 // Chat name of the bot. The trailing space is deliberate: the game drops the last character of a
-// Korean name ("동행 봇" showed as "동행 "), so the space is what gets cut.
+// Korean name ("동행 봇" showed as "동행 "), so the space is what gets cut. (English names keep every character.)
 ::SOLO_CHAT_NAME <- "동행 봇 "
+::SOLO_CHAT_NAME_EN <- "Companion Bot"
 // Seconds before the same message key may be said again (a replanning loop must not flood the chat).
 ::SOLO_CHAT_COOLDOWN <- 4.0
 
@@ -14,8 +21,9 @@
 // something else, because name2 already holds the name and setting the same value sends nothing.
 // The chat's "changed name" lines this prints are hidden by the plugin (NameMsgPatch).
 ::SoloChatSetName <- function() {
-	SoloServerCmd("name2 \"" + SOLO_CHAT_NAME + "x\"")
-	SoloServerCmdDelayed("name2 \"" + SOLO_CHAT_NAME + "\"", 0.2)
+	local name = SoloL(SOLO_CHAT_NAME, SOLO_CHAT_NAME_EN)
+	SoloServerCmd("name2 \"" + name + "x\"")
+	SoloServerCmdDelayed("name2 \"" + name + "\"", 0.2)
 }
 ::SoloChatNamed <- false
 ::SoloChatNameTick <- function(t) {
@@ -49,7 +57,7 @@ Solo.tickFns.append(SoloChatNameTick)
 	SoloServerCmd("cmd2 say \"" + text + "\"")
 }
 
-// Briefing lines by key. Only failures and waits are said, never successes.
+// Briefing lines by key (SOLO_CHAT_LINES_EN: the same keys in English). Only failures and waits are said, never successes.
 ::SOLO_CHAT_LINES <- {
 	wait_door = "문이 열리면 마저 이동할게요.",
 	wait_platform = "발판이 올라오면 마저 이동할게요.",
@@ -83,6 +91,39 @@ Solo.tickFns.append(SoloChatNameTick)
 	die_no_path = "뛰어들 곳까지 가는 길을 찾지 못했어요.",
 	solo_only = "거긴 혼자서는 갈 수 없어요!"
 }
+::SOLO_CHAT_LINES_EN <- {
+	wait_door = "I'll keep going once the door opens.",
+	wait_platform = "I'll keep going once the platform comes up.",
+	no_path_near = "I can't find a way there. I'll get as close as I can.",
+	no_path = "I can't find a way there.",
+	player_blocking = "You're in my way!",
+	blocked = "Something's in my way, so I stopped.",
+	cant_drop_down = "I can't drop down from here.",
+	lift_no_path = "I can't find a way to the lift.",
+	no_gun = "I don't have a portal gun yet.",
+	not_visible = "I can't see that spot from here.",
+	no_portal_surface = "Portals won't open there.",
+	no_fire_spot = "I can't find a spot to shoot that from.",
+	fire_relocate = "I'll move to where I can see it and shoot.",
+	already_holding = "I'm already holding something.",
+	nothing_held = "I'm not holding anything.",
+	prop_lost = "Lost it!",
+	cant_place = "There's nowhere to put this down.",
+	laser_no_reach = "The laser doesn't reach.",
+	laser_no_redirect = "I can't send the laser that way.",
+	cant_reach_use = "I can't reach that.",
+	portal_no_entry = "I can't get into that portal.",
+	portal_enter_fail = "I couldn't get into the portal.",
+	portal_closed = "The portal closed before I got in.",
+	fling_cant = "I can't fling into that portal from here.",
+	funnel_no_path = "I can't find a way to the funnel.",
+	funnel_stuck = "I'm stuck in the funnel.",
+	no_floor = "There's no floor to land on.",
+	catapult_cant = "I can't get onto that Faith Plate.",
+	die_no_spot = "There's nowhere nearby to jump into.",
+	die_no_path = "I can't find a way to a spot I can jump into.",
+	solo_only = "I can't go there on my own!"
+}
 // Seconds after any line during which other lines stay quiet: a failure is often reported again by the order that
 // started it (a blocked walk, then "could not enter the portal" from the portal order) - the first, closest one is said.
 ::SOLO_CHAT_GAP <- 1.0
@@ -96,7 +137,7 @@ Solo.tickFns.append(SoloChatNameTick)
 	if (t - ::SoloChatAnyT < SOLO_CHAT_GAP) return
 	SoloChatLast[key] <- t
 	::SoloChatAnyT = t
-	SoloSay(SOLO_CHAT_LINES[key])
+	SoloSay(SoloL(SOLO_CHAT_LINES[key], key in SOLO_CHAT_LINES_EN ? SOLO_CHAT_LINES_EN[key] : SOLO_CHAT_LINES[key]))
 }
 
 // Brief `key` and give `msg` back, to wrap a HUD message in place: SoloHud(SoloBriefMsg("no_gun", "..."), 1.5)
