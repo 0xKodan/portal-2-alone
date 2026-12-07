@@ -2145,7 +2145,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 // way to such a brink is the path search's.
 ::SOLO_DIE_PING_RANGE <- 640.0    // a walk out from the ping, this far
 ::SOLO_DIE_PING_STEP <- 16.0
-::SOLO_DIE_PING_UP <- 600.0       // floors this far above the hazard's top at most (a catwalk over a pit)
+::SOLO_DIE_PING_UP <- 2000.0      // floors this far above the hazard's top at most (the hub's void: its hurt box ~1100u under the floor)
 ::SoloDieBrinksNear <- function(pos) {
 	local list = [], box = null
 	foreach (h in SoloPath.hazards)
@@ -2195,6 +2195,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 
 ::SoloBotDie <- function(ping) {
 	SoloBotStop()
+	// the hazard boxes are only listed by a path search (SoloPathStart) - before the bot's first move they were empty
+	// and no goo / pit was ever found (mp_coop_catapult_catch, the hub right after loading)
+	SoloRefreshHazards()
 	local brinks = SoloDieBrinks()
 	local nb = brinks.len()
 	if (ping != null) brinks.extend(SoloDieBrinksNear(ping))
