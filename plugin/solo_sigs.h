@@ -79,7 +79,12 @@ enum SoloSigWhere { SIG_CODE, SIG_DATA };
     X(SoundIsPlayer, "engine.dll", "55 8B EC 8B 0D ?? ?? ?? ?? 8B 01 8B 50 40 FF D2 84 C0 74 ?? 6A FF E8 ?? ?? ?? ?? 8B 80 D8 00 00 00 40", 0, SIG_CODE) \
     X(SoundViewEntity, "engine.dll", "55 8B EC 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 04 8B C8 E8 ?? ?? ?? ?? 5D C2 04 00", 0, SIG_CODE) \
     /* vgui2.dll */ \
-    X(VguiMouseWheeled, "vgui2.dll", "55 8B EC 8B 81 E8 0C 00 00 53 32 DB", 0, SIG_CODE)
+    X(VguiMouseWheeled, "vgui2.dll", "55 8B EC 8B 81 E8 0C 00 00 53 32 DB", 0, SIG_CODE) \
+    /* client.dll: the keyboard/mouse dialog's title string (its constructor pushes it: Options > Play Solo, PatchKbmTitle) */ \
+    X(KbmTitleString, "client.dll", "00 23 4C 34 44 33 36 30 55 49 5F 4B 65 79 62 6F 61 72 64 4D 6F 75 73 65 00", 1, SIG_DATA) \
+    /* matchmaking.dll: may this stat or award be written ("Stats and achievements are disabled: cheats turned on in */ \
+    /* this app session"): match session -> settings -> GetInt("game/sv_cheats") (AchCheckHook) */ \
+    X(MmAchCheck, "matchmaking.dll", "55 8B EC 8B 0D ?? ?? ?? ?? 8B 01 8B 50 30 FF D2 85 C0 74 ?? 8B 10 8B C8 8B 42 04 FF D0 6A 00 68 ?? ?? ?? ??", 0, SIG_CODE)
 
 enum SoloSigId {
 #define SOLO_SIG_ID(id, dll, pattern, offset, where) SIG_##id,

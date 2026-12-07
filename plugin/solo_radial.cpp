@@ -70,25 +70,32 @@ static void ServerCommand(const char* cmd) {
 
 static void ProgressPath(char* out, size_t size);
 
-// ---- main menu "Solo play" button ----
+// ---- main menu "Solo play" button, Options > "Play Solo" ----
 typedef void(__thiscall* PostMessageFn)(void* self, unsigned int target, void* kv, unsigned int from, float delay);
 static PostMessageFn g_origPostMessage = nullptr;
 static void* g_vgui = nullptr;
 static DWORD g_soloStartTick = 0;
 
-static bool IsSoloStartMessage(void* kv) {
+static void SettingsCommand(const char* cmd);
+static void AchCheatsApply();
+static bool g_soloPageOpened = false;   // the Play Solo page was opened once this session (SoloOptionsDescribe has work)
+static void SoloOptionsDescribe(unsigned int from);
+static void SoloOptionsOpen(char* cmd);
+
+// the "command" string of a menu button's message (KeyValues "Command" { command = "..." }), writable; null if none
+static char* MessageCommand(void* kv) {
     __try {
-        if (!kv) return false;
+        if (!kv) return nullptr;
         void* sub = *reinterpret_cast<void**>(reinterpret_cast<char*>(kv) + 24);
-        if (!sub) return false;
-        if (*(reinterpret_cast<char*>(sub) + 16) != 1) return false;   // TYPE_STRING
-        const char* v = *reinterpret_cast<const char**>(reinterpret_cast<char*>(sub) + 4);
-        return v && strcmp(v, "SoloCoopStart") == 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        if (!sub) return nullptr;
+        if (*(reinterpret_cast<char*>(sub) + 16) != 1) return nullptr;   // TYPE_STRING
+        return *reinterpret_cast<char**>(reinterpret_cast<char*>(sub) + 4);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
 }
 
 static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int target, void* kv, unsigned int from, float delay) {
-    if (IsSoloStartMessage(kv) && GetTickCount() - g_soloStartTick > 3000) {
+    char* cmd = MessageCommand(kv);
+    if (cmd && strcmp(cmd, "SoloCoopStart") == 0 && GetTickCount() - g_soloStartTick > 3000) {
         g_soloStartTick = GetTickCount();
         // no progress file yet: calibration first (like a new co-op player). The script creates the file on the
         // first hub visit (progress.nut, SoloProgressLoaded).
@@ -98,7 +105,14 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
         Log(fresh ? "menu: solo co-op start (no progress yet -> calibration)" : "menu: solo co-op start (hub)");
         ServerCommand("exec solo\n");
         ServerCommand(fresh ? "ss_map mp_coop_start\n" : "ss_map mp_coop_lobby_3\n");
+    } else if (cmd && strcmp(cmd, "SoloOptionsPage") == 0) {
+        SoloOptionsOpen(cmd);   // becomes "KeyboardMouse" for the Options dialog
+    } else if (cmd && strncmp(cmd, "SoloSet:", 8) == 0) {
+        SettingsCommand(cmd + 8);
     }
+    // a control of the Play Solo page was moved to ("OnHybridButtonNavigatedTo", sent from the control) or used: its
+    // description on the right
+    if (from && g_soloPageOpened) SoloOptionsDescribe(from);
     g_origPostMessage(self, target, kv, from, delay);
 }
 
@@ -111,7 +125,9 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
 // The engine draws the #Solo_* tokens (menu button, stack box, countdown lesson, swap label); the scripts get the
 // winner as ::SoloLang (ServerActivate) and pick their own text by it (solo/chat.nut SoloL).
 static bool g_langEn = false;
-static void LoadLocalization() {
+// reapply (each map load): the game's own menu text (basemodui_<language>.txt) loads after the plugin, so a game token
+// our files replace (Portal2UI_GoToCalibrationConfMsg, tools/lang.py) is put back over it once the menus are in
+static void LoadLocalization(bool reapply = false) {
     HMODULE lm = GetModuleHandleA("localize.dll");
     CreateInterfaceFn ci = lm ? (CreateInterfaceFn)GetProcAddress(lm, "CreateInterface") : nullptr;
     void* loc = ci ? ci("Localize_001", nullptr) : nullptr;
@@ -133,7 +149,9 @@ static void LoadLocalization() {
         }
         const wchar_t* lang = find(loc, "Solo_Lang");
         g_langEn = !(lang && lang[0] == L'k');
-        Log(!lang ? "lang: resource/solo/solo_english.txt did not load - English" : g_langEn ? "lang: English" : "lang: Korean");
+        static bool s_reapplyLogged = false;
+        if (reapply && !s_reapplyLogged) { s_reapplyLogged = true; Log("lang: mod text put back over the game's menu text"); }
+        if (!reapply) Log(!lang ? "lang: resource/solo/solo_english.txt did not load - English" : g_langEn ? "lang: English" : "lang: Korean");
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("lang: localize call faulted"); }
 }
 
@@ -330,6 +348,434 @@ static void ReportRequest(const char* id) {
 static void ReportFrame() {
     if (!g_reportId[0] || (++g_reportTries & 3)) return;
     ReportWrite(g_reportTries >= SOLO_REPORT_TRIES * 4);
+}
+
+// ---- the mod's settings: Options > "Play Solo" (options.res in pak02_dir.vpk) ----
+// Stored in <Portal 2>\portal2\SAVE\solo_settings.txt, one "key value" line each. The page is the game's keyboard/mouse
+// dialog (BaseModUI KeyboardMouse) on a .res of our own: the Options button sends "SoloOptionsPage", which the menu hook
+// turns into the dialog's own "KeyboardMouse" command after writing resource/solo/solo_options.res (SoloOptionsRes) and
+// arming PatchKbmTitle's hook. That hook sits on the title call in the dialog's constructor, right after the frame base
+// stored "Resource/UI/BaseModUI/KeyboardMouse.res" at +0x22e (CBaseModFrame's constructor, 64 chars) and before the
+// layout loads from it: it puts our file name there and our title. The dialog's own code still drives the page, so its
+// controls stay in the file, hidden (it calls some of them without a null check); its first control, the key list button
+// (BtnEditBindings, the one it focuses), is ours to show. A setting is a list button whose entries send
+// "SoloSet:<key>=<value>" (caught by the menu hook): the file is written with the current value first, as a list button
+// starts on its first entry.
+// The scripts get the values at ServerActivate and on every change while a map runs: SoloSettingsLoaded("k=v k=v")
+// (solo/settings.nut).
+struct SoloSetting {
+    const char* key;
+    const char* label;            // #token
+    const char* desc;             // #token: the page's description on the right while the setting is selected
+    const char* values[4];
+    const char* tokens[4];
+    int count;
+    int value;                    // index into values
+    bool shown;                   // false: kept in the file, not on the page (binds)
+};
+static SoloSetting g_settings[] = {
+    { "stackend", "#Solo_OptStackEnd", "#Solo_DescStackEnd", { "keep", "clear" }, { "#Solo_OptStackKeep", "#Solo_OptStackClear" }, 2, 0, true },
+    // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
+    { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
+    // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone
+    { "binds", "", "", { "0", "1" }, { "", "" }, 2, 0, false },
+};
+static const int SOLO_SETTING_COUNT = sizeof(g_settings) / sizeof(g_settings[0]);
+static bool g_serverActive = false;   // a map is running (ServerActivate .. LevelShutdown): the scripts can take a push
+
+static void GameDirFile(const char* rel, char* out, size_t size);
+
+static SoloSetting* SettingFind(const char* key) {
+    for (int i = 0; i < SOLO_SETTING_COUNT; i++) if (_stricmp(g_settings[i].key, key) == 0) return &g_settings[i];
+    return nullptr;
+}
+// true when a setting is on its value "on" (or "1")
+static bool SettingOn(const char* key) {
+    SoloSetting* s = SettingFind(key);
+    if (!s) return false;
+    const char* v = s->values[s->value];
+    return strcmp(v, "on") == 0 || strcmp(v, "1") == 0;
+}
+static bool SettingSet(SoloSetting* s, const char* value) {
+    for (int v = 0; v < s->count; v++) if (_stricmp(s->values[v], value) == 0) { s->value = v; return true; }
+    return false;
+}
+
+static void SettingsLoad() {
+    char path[MAX_PATH + 64];
+    GameDirFile("SAVE\\solo_settings.txt", path, sizeof(path));
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "rb") != 0 || !f) return;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        char key[64] = {0}, value[64] = {0};
+        if (sscanf_s(line, "%63s %63s", key, (unsigned)sizeof(key), value, (unsigned)sizeof(value)) != 2) continue;
+        SoloSetting* s = SettingFind(key);
+        if (s) SettingSet(s, value);
+    }
+    fclose(f);
+}
+
+static void SettingsSave() {
+    char path[MAX_PATH + 64];
+    GameDirFile("SAVE\\solo_settings.txt", path, sizeof(path));
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "wb") != 0 || !f) { Log("settings: save FAILED"); return; }
+    for (int i = 0; i < SOLO_SETTING_COUNT; i++) fprintf(f, "%s %s\n", g_settings[i].key, g_settings[i].values[g_settings[i].value]);
+    fclose(f);
+}
+
+// the shown settings to the scripts (a map is running)
+static void SettingsPush() {
+    if (!g_serverActive) return;
+    std::string kv;
+    for (int i = 0; i < SOLO_SETTING_COUNT; i++) {
+        if (!g_settings[i].shown) continue;
+        if (!kv.empty()) kv += ' ';
+        kv += g_settings[i].key; kv += '='; kv += g_settings[i].values[g_settings[i].value];
+    }
+    std::string line = "script if (\"SoloSettingsLoaded\" in getroottable()) SoloSettingsLoaded(\"" + kv + "\")\n";
+    ServerCommand(line.c_str());
+}
+
+// "<key>=<value>" from a list button of the page
+static void SettingsCommand(const char* cmd) {
+    char key[64] = {0};
+    const char* eq = strchr(cmd, '=');
+    if (!eq || eq - cmd >= static_cast<int>(sizeof(key))) return;
+    memcpy(key, cmd, eq - cmd);
+    SoloSetting* s = SettingFind(key);
+    if (!s || !s->shown || !SettingSet(s, eq + 1)) { Log("settings: unknown setting command"); return; }
+    SettingsSave();
+    char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "settings: %s = %s", s->key, s->values[s->value]); Log(m);
+    SettingsPush();
+    if (_stricmp(s->key, "achievements") == 0) AchCheatsApply();
+}
+
+// The default key binds (cfg/solo_binds_default.cfg) go in once, on the first map with this version: from then on the
+// keys are the player's, set in Options > Keyboard/Mouse > Edit keys (the "Play Solo" category, scripts/kb_act.lst) and
+// kept by the game in config.cfg. host_writeconfig puts them there right away (not only at a clean quit).
+static void SoloBindsCheck() {
+    SoloSetting* s = SettingFind("binds");
+    if (!s || s->value == 1) return;
+    ServerCommand("exec solo_binds_default\n");
+    ServerCommand("host_writeconfig\n");
+    s->value = 1;
+    SettingsSave();
+    Log("settings: default key binds set (once)");
+}
+
+// The page's .res: the frame (named KeyboardMouse, as the dialog is), the key list button, a list button per shown
+// setting (current value first), the dialog's own controls hidden.
+static const char* kSoloOptionsResHidden = R"RES(
+	"DrpMouseYInvert"
+	{
+		"ControlName"		"BaseModHybridButton"
+		"fieldName"			"DrpMouseYInvert"
+		"xpos"				"0"
+		"ypos"				"0"
+		"wide"				"0"
+		"tall"				"20"
+		"visible"			"0"
+		"enabled"			"0"
+		"tabPosition"		"0"
+		"style"				"DialogListButton"
+		"labelText"			"#GameUI_ReverseMouse"
+		"list"
+		{
+			"#L4D360UI_Disabled"	"MouseYInvertDisabled"
+			"#L4D360UI_Enabled"		"MouseYInvertEnabled"
+		}
+	}
+	"SldMouseSensitivity"
+	{
+		"ControlName"			"SliderControl"
+		"fieldName"				"SldMouseSensitivity"
+		"xpos"					"0"
+		"ypos"					"0"
+		"wide"					"0"
+		"tall"					"20"
+		"visible"				"0"
+		"enabled"				"0"
+		"tabPosition"			"0"
+		"minValue"				"1.0f"
+		"maxValue"				"20.0f"
+		"stepSize"				"1.0"
+		"conCommand"			"sensitivity"
+		"inverseFill"			"0"
+		"BtnDropButton"
+		{
+			"ControlName"			"BaseModHybridButton"
+			"fieldName"				"BtnDropButton"
+			"xpos"					"0"
+			"ypos"					"0"
+			"zpos"					"0"
+			"wide"					"0"
+			"tall"					"0"
+			"autoResize"			"1"
+			"pinCorner"				"0"
+			"visible"				"0"
+			"enabled"				"0"
+			"tabPosition"			"0"
+			"labelText"				"#GameUI_MouseSensitivity"
+			"style"					"LeftDialogButton"
+			"command"				""
+			"ActivationType"		"1"
+			"usablePlayerIndex"		"nobody"
+		}
+	}
+	"DrpRawMouse"
+	{
+		"ControlName"		"BaseModHybridButton"
+		"fieldName"			"DrpRawMouse"
+		"xpos"				"0"
+		"ypos"				"0"
+		"wide"				"0"
+		"tall"				"20"
+		"visible"			"0"
+		"enabled"			"0"
+		"tabPosition"		"0"
+		"style"				"DialogListButton"
+		"labelText"			"#GameUI_RawMouse"
+		"list"
+		{
+			"#L4D360UI_Disabled"	"RawMouseDisabled"
+			"#L4D360UI_Enabled"		"RawMouseEnabled"
+		}
+	}
+	"DrpMouseAcceleration"
+	{
+		"ControlName"		"BaseModHybridButton"
+		"fieldName"			"DrpMouseAcceleration"
+		"xpos"				"0"
+		"ypos"				"0"
+		"wide"				"0"
+		"tall"				"20"
+		"visible"			"0"
+		"enabled"			"0"
+		"tabPosition"		"0"
+		"style"				"DialogListButton"
+		"labelText"			"#GameUI_MouseAcceleration"
+		"list"
+		{
+			"#L4D360UI_Disabled"	"MouseAccelerationDisabled"
+			"#L4D360UI_Enabled"		"MouseAccelerationEnabled"
+		}
+	}
+	"SldMouseAcceleration"
+	{
+		"ControlName"			"SliderControl"
+		"fieldName"				"SldMouseAcceleration"
+		"xpos"					"0"
+		"ypos"					"0"
+		"wide"					"0"
+		"tall"					"20"
+		"visible"				"0"
+		"enabled"				"0"
+		"tabPosition"			"0"
+		"minValue"				"1.0f"
+		"maxValue"				"1.4f"
+		"stepSize"				"0.01"
+		"conCommand"			"m_customaccel_exponent"
+		"inverseFill"			"0"
+		"BtnDropButton"
+		{
+			"ControlName"			"BaseModHybridButton"
+			"fieldName"				"BtnDropButton"
+			"xpos"					"0"
+			"ypos"					"0"
+			"zpos"					"0"
+			"wide"					"0"
+			"tall"					"0"
+			"autoResize"			"1"
+			"pinCorner"				"0"
+			"visible"				"0"
+			"enabled"				"0"
+			"tabPosition"			"0"
+			"labelText"				"#GameUI_MouseAccelerationAmount"
+			"style"					"LeftDialogButton"
+			"command"				""
+			"ActivationType"		"1"
+			"usablePlayerIndex"		"nobody"
+		}
+	}
+	"DrpDeveloperConsole"
+	{
+		"ControlName"		"BaseModHybridButton"
+		"fieldName"			"DrpDeveloperConsole"
+		"xpos"				"0"
+		"ypos"				"0"
+		"wide"				"0"
+		"tall"				"20"
+		"visible"			"0"
+		"enabled"			"0"
+		"tabPosition"		"0"
+		"style"				"DialogListButton"
+		"labelText"			"#L4D360UI_KeyboardOptions_Developer"
+		"list"
+		{
+			"#L4D360UI_Disabled"	"DeveloperConsoleDisabled"
+			"#L4D360UI_Enabled"		"DeveloperConsoleEnabled"
+		}
+	}
+)RES";
+
+static bool SoloOptionsRes() {
+    // the controls a player sees, top to bottom: the key list button, then each shown setting
+    std::vector<std::string> names;
+    names.push_back("BtnEditBindings");
+    for (int i = 0; i < SOLO_SETTING_COUNT; i++) if (g_settings[i].shown) names.push_back(std::string("DrpSolo_") + g_settings[i].key);
+    const int n = static_cast<int>(names.size());
+    std::string r = "\"Resource/UI/BaseModUI/KeyboardMouse.res\"\n{\n";
+    char buf[512];
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+        "\t\"KeyboardMouse\"\n\t{\n\t\t\"ControlName\"\t\"Frame\"\n\t\t\"fieldName\"\t\"KeyboardMouse\"\n\t\t\"xpos\"\t\"0\"\n"
+        "\t\t\"ypos\"\t\"0\"\n\t\t\"wide\"\t\"10\"\n\t\t\"tall\"\t\"%d\"\n\t\t\"autoResize\"\t\"0\"\n\t\t\"visible\"\t\"1\"\n"
+        "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n", n <= 4 ? 4 : 5);
+    r += buf;
+    int row = 0, shown = 0;
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+        "\t\"BtnEditBindings\"\n\t{\n\t\t\"ControlName\"\t\"BaseModHybridButton\"\n\t\t\"fieldName\"\t\"BtnEditBindings\"\n"
+        "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"25\"\n\t\t\"wide\"\t\"300\"\n\t\t\"tall\"\t\"20\"\n\t\t\"visible\"\t\"1\"\n\t\t\"enabled\"\t\"1\"\n"
+        "\t\t\"tabPosition\"\t\"0\"\n\t\t\"wrap\"\t\"1\"\n\t\t\"navUp\"\t\"%s\"\n\t\t\"navDown\"\t\"%s\"\n"
+        "\t\t\"labelText\"\t\"#L4D360UI_Controller_Edit_Keys_Buttons\"\n\t\t\"style\"\t\"DefaultButton\"\n"
+        "\t\t\"command\"\t\"#L4D360UI_Controller_Edit_Keys_Buttons\"\n\t}\n",
+        names[n - 1].c_str(), names[n > 1 ? 1 : 0].c_str());
+    r += buf;
+    row = 1;
+    for (int i = 0; i < SOLO_SETTING_COUNT; i++) {
+        const SoloSetting& s = g_settings[i];
+        if (!s.shown) continue;
+        _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+            "\t\"DrpSolo_%s\"\n\t{\n\t\t\"ControlName\"\t\"BaseModHybridButton\"\n\t\t\"fieldName\"\t\"DrpSolo_%s\"\n"
+            "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"%d\"\n\t\t\"wide\"\t\"300\"\n\t\t\"tall\"\t\"20\"\n\t\t\"visible\"\t\"1\"\n\t\t\"enabled\"\t\"1\"\n"
+            "\t\t\"tabPosition\"\t\"0\"\n\t\t\"navUp\"\t\"%s\"\n\t\t\"navDown\"\t\"%s\"\n\t\t\"labelText\"\t\"%s\"\n"
+            "\t\t\"style\"\t\"DialogListButton\"\n\t\t\"list\"\n\t\t{\n",
+            s.key, s.key, 25 + 25 * row, names[row - 1].c_str(), names[(row + 1) % n].c_str(), s.label);
+        r += buf;
+        for (int k = 0; k < s.count; k++) {
+            const int v = (s.value + k) % s.count;
+            _snprintf_s(buf, sizeof(buf), _TRUNCATE, "\t\t\t\"%s\"\t\"SoloSet:%s=%s\"\n", s.tokens[v], s.key, s.values[v]);
+            r += buf;
+        }
+        r += "\t\t}\n\t}\n";
+        row++; shown++;
+    }
+    // the description on the right, as the advanced video page has it: a title and a text per control, all but the
+    // selected one's hidden (SoloOptionsDescribe switches them as the selection moves)
+    for (int k = 0; k < n; k++) {
+        const char* title = "#L4D360UI_Controller_Edit_Keys_Buttons";
+        const char* desc = "#Solo_DescKeys";
+        if (k > 0) {
+            int seen = 0;
+            for (int i = 0; i < SOLO_SETTING_COUNT; i++) {
+                if (!g_settings[i].shown) continue;
+                if (++seen == k) { title = g_settings[i].label; desc = g_settings[i].desc; break; }
+            }
+        }
+        _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+            "\t\"LblSoloTitle_%s\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloTitle_%s\"\n"
+            "\t\t\"xpos\"\t\"310\"\n\t\t\"ypos\"\t\"25\"\n\t\t\"wide\"\t\"180\"\n\t\t\"tall\"\t\"25\"\n"
+            "\t\t\"visible\"\t\"%d\"\n\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n"
+            "\t\t\"Font\"\t\"VideoSettingsDescriptionTitle\"\n\t\t\"labelText\"\t\"%s\"\n\t\t\"textAlignment\"\t\"west\"\n"
+            "\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n",
+            names[k].c_str(), names[k].c_str(), k == 0 ? 1 : 0, title);
+        r += buf;
+        _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+            "\t\"LblSoloDesc_%s\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloDesc_%s\"\n"
+            "\t\t\"xpos\"\t\"310\"\n\t\t\"ypos\"\t\"60\"\n\t\t\"wide\"\t\"180\"\n\t\t\"tall\"\t\"125\"\n"
+            "\t\t\"visible\"\t\"%d\"\n\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n"
+            "\t\t\"Font\"\t\"VideoSettingsDescription\"\n\t\t\"labelText\"\t\"%s\"\n\t\t\"textAlignment\"\t\"north-west\"\n"
+            "\t\t\"wrap\"\t\"1\"\n\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n"
+            "\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n",
+            names[k].c_str(), names[k].c_str(), k == 0 ? 1 : 0, desc);
+        r += buf;
+    }
+    r += kSoloOptionsResHidden;
+    r += "}\n";
+    // next to the plugin: ...\update\addons\solo_radial.dll -> ...\update\resource\solo\solo_options.res
+    char dll[MAX_PATH] = {0}, path[MAX_PATH + 64];
+    HMODULE self = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCSTR>(&SoloOptionsRes), &self);
+    GetModuleFileNameA(self, dll, MAX_PATH);
+    for (int up = 0; up < 2; up++) { char* sl = strrchr(dll, '\\'); if (sl) *sl = 0; }
+    _snprintf_s(path, sizeof(path), _TRUNCATE, "%s\\resource\\solo", dll);
+    CreateDirectoryA(path, nullptr);
+    strcat_s(path, sizeof(path), "\\solo_options.res");
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "wb") != 0 || !f) { Log("options: writing resource/solo/solo_options.res FAILED"); return false; }
+    fwrite(r.data(), 1, r.size(), f);
+    fclose(f);
+    return true;
+}
+
+// the title call in the keyboard/mouse dialog's constructor (CBaseModFrame's, thiscall: title + 5 args)
+typedef void(__thiscall* FrameTitleFn)(void* self, const char* title, int a, int b, int c, int d, int e);
+static FrameTitleFn g_frameTitleOrig = nullptr;
+static char* g_kbmTitleCall = nullptr;   // the call's E8
+static DWORD g_soloOptsPending = 0;      // the Options button was pressed (tick): the next keyboard/mouse dialog is ours
+
+static void __fastcall HookKbmTitle(char* self, void* /*edx*/, const char* title, int a, int b, int c, int d, int e) {
+    if (g_soloOptsPending && GetTickCount() - g_soloOptsPending < 5000) {
+        g_soloOptsPending = 0;
+        __try {
+            char* res = self + 0x22e;
+            if (_stricmp(res, "Resource/UI/BaseModUI/KeyboardMouse.res") == 0) {
+                strcpy_s(res, 64, "resource/solo/solo_options.res");
+                title = "#Solo_OptionsTitle";
+                g_soloPageOpened = true;
+                Log("options: the keyboard/mouse dialog opens as the Play Solo page");
+            } else Log("options: the dialog's .res name is not where expected - left as it is");
+        } __except (EXCEPTION_EXECUTE_HANDLER) { Log("options: fault reading the dialog's .res name"); }
+    }
+    g_frameTitleOrig(self, title, a, b, c, d, e);
+}
+
+static void PatchKbmTitle() {
+    static bool tried = false;
+    if (tried) return;
+    tried = true;
+    char* str = Sig(SIG_KbmTitleString);
+    if (!str) return;
+    // push ebx x5; push "#L4D360UI_KeyboardMouse"; mov ecx, esi; call SetTitle
+    const unsigned a = static_cast<unsigned>(reinterpret_cast<size_t>(str));
+    char pattern[96];
+    _snprintf_s(pattern, sizeof(pattern), _TRUNCATE, "53 53 53 53 53 68 %02X %02X %02X %02X 8B CE E8",
+        a & 0xFF, (a >> 8) & 0xFF, (a >> 16) & 0xFF, (a >> 24) & 0xFF);
+    const SoloSigDef def = { "KbmTitleCall", "client.dll", pattern, 0, SIG_CODE };
+    char* at = nullptr;
+    const int count = SigScan(def, &at);
+    if (count != 1) {
+        char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "sig: KbmTitleCall not found in client.dll (%d matches) - no Play Solo page", count); Log(m);
+        return;
+    }
+    char* call = at + 12;
+    g_frameTitleOrig = reinterpret_cast<FrameTitleFn>(RelTarget(call + 1));
+    DWORD old;
+    if (!VirtualProtect(call + 1, 4, PAGE_EXECUTE_READWRITE, &old)) { g_frameTitleOrig = nullptr; return; }
+    *reinterpret_cast<int*>(call + 1) = static_cast<int>(reinterpret_cast<char*>(&HookKbmTitle) - (call + 5));
+    VirtualProtect(call + 1, 4, old, &old);
+    g_kbmTitleCall = call;
+    Log("options: keyboard/mouse dialog title hook installed");
+}
+static void UnpatchKbmTitle() {
+    if (!g_kbmTitleCall || !g_frameTitleOrig) return;
+    DWORD old;
+    if (VirtualProtect(g_kbmTitleCall + 1, 4, PAGE_EXECUTE_READWRITE, &old)) {
+        *reinterpret_cast<int*>(g_kbmTitleCall + 1) = static_cast<int>(reinterpret_cast<char*>(g_frameTitleOrig) - (g_kbmTitleCall + 5));
+        VirtualProtect(g_kbmTitleCall + 1, 4, old, &old);
+    }
+    g_kbmTitleCall = nullptr;
+}
+
+// the Options button: the page's file, then the dialog (the command string becomes the dialog's own, in place - the
+// button's message is a copy, "SoloOptionsPage" has room for "KeyboardMouse")
+static void SoloOptionsOpen(char* cmd) {
+    PatchKbmTitle();
+    if (!g_kbmTitleCall || !SoloOptionsRes()) return;   // no page: the button does nothing
+    g_soloOptsPending = GetTickCount();
+    strcpy_s(cmd, strlen("SoloOptionsPage") + 1, "KeyboardMouse");
 }
 
 // ---- frame timing (real wall clock between GameFrame calls), for measuring script stalls ----
@@ -2640,6 +3086,27 @@ static VPANEL ClientRoot() {
     typedef VPANEL(__thiscall * Fn)(void*, int);
     return reinterpret_cast<Fn>((*reinterpret_cast<void***>(g_enginevgui))[1])(g_enginevgui, 2);
 }
+
+// Options > Play Solo: a message from one of the page's controls (BtnEditBindings, DrpSolo_<key>) shows that control's
+// description labels (LblSoloTitle_/LblSoloDesc_<control>, SoloOptionsRes) and hides the others. Only the page has those
+// labels: the game's own keyboard/mouse page (also a BtnEditBindings) is left alone.
+static void SoloOptionsDescribe(VPANEL from) {
+    if (!IPanelOk()) return;
+    __try {
+        const char* n = PanelName(from);
+        if (!n || (strcmp(n, "BtnEditBindings") != 0 && strncmp(n, "DrpSolo_", 8) != 0)) return;
+        VPANEL frame = IPanelCall<VPANEL>(20, from);   // GetParent
+        if (!frame) return;
+        const int c = PanelChildCount(frame);
+        for (int i = 0; i < c; i++) {
+            VPANEL ch = PanelChild(frame, i);
+            const char* cn = PanelName(ch);
+            if (!cn) continue;
+            const char* suffix = strncmp(cn, "LblSoloTitle_", 13) == 0 ? cn + 13 : strncmp(cn, "LblSoloDesc_", 12) == 0 ? cn + 12 : nullptr;
+            if (suffix) PanelSetVisible(ch, strcmp(suffix, n) == 0);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
 // depth-first search by name (the HUD elements sit a few levels below the client root)
 static VPANEL FindPanel(VPANEL p, const char* name, int depth) {
     const char* n = PanelName(p);
@@ -3266,6 +3733,267 @@ static void UnhookSound() {
     }
 }
 
+// ---- the cheat commands the mod needs, with sv_cheats off ----
+// The mod turns the bodies with setang, moves portals with portal_place and change_portalgun_linkage_id and hands the
+// gun over with give. Each checks sv_cheats in its own handler. But while sv_cheats is on the game turns off Steam
+// achievements for the session ("Stats and achievements are disabled: cheats turned on in this app session"), and
+// the player could noclip. So sv_cheats stays 0 and the scripts send "cmd1|cmd2 solo_do <key> <command> <args>":
+// the plugin checks the key (made at load, handed to the scripts at ServerActivate: solo/main.nut SoloCheatCmd),
+// points server.dll's command client at the sender and calls the command's handler with sv_cheats reading 1 for
+// just that call. Nothing else sees the value: no change callback runs, the matchmaking session keeps sv_cheats 0.
+// The player's own "setang" or "noclip" in the console still meets sv_cheats 0.
+// Layout (server.dll ConCommand constructor): +0x0C name, +0x14 flags, +0x18 handler (void(const CCommand&)),
+// +0x20 bit 1 = that handler type. ConVar: +0x0C name, +0x1C parent, +0x30 int value.
+struct ModCmd { const char* name; char* obj; };
+static ModCmd g_modCmds[] = { { "setang", nullptr }, { "portal_place", nullptr }, { "change_portalgun_linkage_id", nullptr }, { "give", nullptr } };
+static char g_cmdKey[20];
+static int* g_svCheatsValue = nullptr;          // sv_cheats' int value (its parent ConVar's)
+static int* g_cmdClientVar = nullptr;           // server.dll's command client (slot: entity index - 1)
+static bool g_modCmdsLooked = false, g_modCmdsOk = false;
+
+static bool InModule(HMODULE mod, const void* p, bool code) {
+    char* base = reinterpret_cast<char*>(mod);
+    IMAGE_NT_HEADERS* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, s++) {
+        if (code && !(s->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        const char* a = base + s->VirtualAddress;
+        if (p >= a && p < a + s->Misc.VirtualSize) return true;
+    }
+    return false;
+}
+// first occurrence of `bytes` in the module's code (or, code false, its other readable sections)
+static char* ModFind(HMODULE mod, const unsigned char* bytes, size_t n, bool code) {
+    char* base = reinterpret_cast<char*>(mod);
+    IMAGE_NT_HEADERS* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, s++) {
+        const bool isCode = (s->Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0;
+        if (isCode != code || !(s->Characteristics & IMAGE_SCN_MEM_READ) || s->Misc.VirtualSize < n) continue;
+        unsigned char* p = reinterpret_cast<unsigned char*>(base + s->VirtualAddress);
+        unsigned char* last = p + s->Misc.VirtualSize - n;
+        for (unsigned char* q = p; q <= last;) {
+            unsigned char* hit = static_cast<unsigned char*>(memchr(q, bytes[0], static_cast<size_t>(last - q) + 1));
+            if (!hit) break;
+            if (memcmp(hit, bytes, n) == 0) return reinterpret_cast<char*>(hit);
+            q = hit + 1;
+        }
+    }
+    return nullptr;
+}
+// a server.dll console command's object, from its static constructor: push <name>; mov ecx, <object>
+static char* FindConCommand(HMODULE sv, const char* name) {
+    unsigned char str[80];
+    const size_t len = strlen(name);
+    if (len + 2 > sizeof(str)) return nullptr;
+    str[0] = 0; memcpy(str + 1, name, len); str[len + 1] = 0;
+    char* at = ModFind(sv, str, len + 2, false);
+    if (!at) return nullptr;
+    const char* nameVa = at + 1;
+    unsigned char push[5] = { 0x68 };
+    memcpy(push + 1, &nameVa, 4);
+    char* base = reinterpret_cast<char*>(sv);
+    IMAGE_NT_HEADERS* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, s++) {
+        if (!(s->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        unsigned char* p = reinterpret_cast<unsigned char*>(base + s->VirtualAddress);
+        unsigned char* last = p + s->Misc.VirtualSize - 10;
+        for (unsigned char* q = p; q <= last;) {
+            unsigned char* hit = static_cast<unsigned char*>(memchr(q, 0x68, static_cast<size_t>(last - q) + 1));
+            if (!hit) break;
+            q = hit + 1;
+            if (memcmp(hit, push, 5) != 0 || hit[5] != 0xB9) continue;
+            char* obj = *reinterpret_cast<char**>(hit + 6);
+            if (!InModule(sv, obj, false) || *reinterpret_cast<const char**>(obj + 0x0C) != nameVa) continue;
+            void* fn = *reinterpret_cast<void**>(obj + 0x18);
+            if (!(obj[0x20] & 2) || !InModule(sv, fn, true)) continue;
+            return obj;
+        }
+    }
+    return nullptr;
+}
+static void ModCmdsLook() {
+    if (g_modCmdsLooked) return;
+    HMODULE sv = GetModuleHandleA("server.dll");
+    if (!sv) return;
+    g_modCmdsLooked = true;
+    __try {
+        for (ModCmd& c : g_modCmds) {
+            c.obj = FindConCommand(sv, c.name);
+            if (!c.obj) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "cheat cmds: %s not found", c.name); Log(m); }
+        }
+        // setang's handler starts: push ebp; mov ebp, esp; mov eax, [sv_cheats]; ... call UTIL_GetCommandClient
+        // (mov eax, [command client]; inc eax ...)
+        char* setang = g_modCmds[0].obj;
+        unsigned char* fn = setang ? *reinterpret_cast<unsigned char**>(setang + 0x18) : nullptr;
+        if (fn && fn[0] == 0x55 && fn[1] == 0x8B && fn[2] == 0xEC && fn[3] == 0xA1) {
+            char* cvar = **reinterpret_cast<char***>(fn + 4);
+            char* parent = cvar ? *reinterpret_cast<char**>(cvar + 0x1C) : nullptr;
+            const char* nm = parent ? *reinterpret_cast<const char**>(parent + 0x0C) : nullptr;
+            if (nm && strcmp(nm, "sv_cheats") == 0) g_svCheatsValue = reinterpret_cast<int*>(parent + 0x30);
+            for (int i = 4; i < 0x40 && fn; i++) {
+                if (fn[i] != 0xE8) continue;
+                unsigned char* get = reinterpret_cast<unsigned char*>(RelTarget(reinterpret_cast<char*>(fn + i + 1)));
+                if (!InModule(sv, get, true) || get[0] != 0xA1 || get[5] != 0x40) continue;   // mov eax, [g]; inc eax
+                int* var = *reinterpret_cast<int**>(get + 1);
+                // the only writer: SetCommandClient(int) - mov eax, [ebp+8]; mov [g], eax
+                unsigned char st[8] = { 0x8B, 0x45, 0x08, 0xA3 };
+                memcpy(st + 4, &var, 4);
+                if (ModFind(sv, st, sizeof(st), true)) g_cmdClientVar = var;
+                break;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("cheat cmds: lookup crashed"); }
+    g_modCmdsOk = g_svCheatsValue && g_cmdClientVar;
+    for (ModCmd& c : g_modCmds) if (!c.obj) g_modCmdsOk = false;
+    Log(g_modCmdsOk ? "cheat cmds: the mod's commands run with sv_cheats off" : "cheat cmds: sv_cheats or the command client not found");
+    // without them the swap and the portals break: keep the mod playable, with the game's own achievement block
+    if (!g_modCmdsOk) ServerCommand("sv_cheats 1\n");
+}
+static void ModCmdKeyMake() {
+    if (g_cmdKey[0]) return;
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    unsigned int x = static_cast<unsigned int>(now.QuadPart) ^ (GetCurrentProcessId() << 16) ^ GetTickCount();
+    for (int i = 0; i < 16; i++) { x = x * 1103515245u + 12345u; g_cmdKey[i] = static_cast<char>('a' + (x >> 16) % 26); }
+    g_cmdKey[16] = 0;
+}
+// the client slot (entity index - 1) of a client's edict: the plugin's own SetCommandClient is not called for every
+// command (it stays -1), the edict is
+static int EdictSlot(void* edict) {
+    if (!edict || !g_edictBase || g_edictSize <= 0) return -1;
+    const ptrdiff_t off = static_cast<char*>(edict) - g_edictBase;
+    if (off <= 0 || off % g_edictSize) return -1;
+    return static_cast<int>(off / g_edictSize) - 1;
+}
+// "solo_do <key> <command> <args...>" from client slot `slot` (0 = player 1)
+static void ModCmdRun(const CCommand& args, int slot) {
+    if (args.argc < 3 || strcmp(args.argv[1], g_cmdKey) != 0) { Log("cheat cmds: solo_do without the key refused"); return; }
+    ModCmdsLook();
+    ModCmd* c = nullptr;
+    for (ModCmd& m : g_modCmds) if (_stricmp(m.name, args.argv[2]) == 0) c = &m;
+    if (!c || !c->obj || !g_svCheatsValue || !g_cmdClientVar || slot < 0) {
+        char m[120]; _snprintf_s(m, sizeof(m), _TRUNCATE, "cheat cmds: can't run %s", args.argv[2]); Log(m); return;
+    }
+    // the command as the game would have it: "<command> <args>"
+    CCommand* sub = new CCommand;
+    memset(sub, 0, sizeof(*sub));
+    size_t at = 0;
+    for (int i = 2; i < args.argc && sub->argc < 64; i++) {
+        const size_t n = strlen(args.argv[i]);
+        if (at + n + 1 > sizeof(sub->argvBuffer)) break;
+        memcpy(sub->argvBuffer + at, args.argv[i], n + 1);
+        sub->argv[sub->argc++] = sub->argvBuffer + at;
+        at += n + 1;
+    }
+    size_t s = 0;
+    for (int i = 0; i < sub->argc; i++) {
+        const size_t n = strlen(sub->argv[i]);
+        if (s + n + 2 > sizeof(sub->argSBuffer)) break;
+        if (i) sub->argSBuffer[s++] = ' ';
+        memcpy(sub->argSBuffer + s, sub->argv[i], n);
+        s += n;
+        if (i == 0) sub->argv0size = static_cast<int>(s + 1);
+    }
+    sub->argSBuffer[s] = 0;
+    typedef void(__cdecl * Handler)(const CCommand&);
+    Handler fn = *reinterpret_cast<Handler*>(c->obj + 0x18);
+    const int oldCheats = *g_svCheatsValue, oldClient = *g_cmdClientVar;
+    *g_cmdClientVar = slot;
+    *g_svCheatsValue = 1;
+    __try { fn(*sub); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("cheat cmds: handler crashed"); }
+    *g_svCheatsValue = oldCheats;
+    *g_cmdClientVar = oldClient;
+    delete sub;
+}
+
+// Options > Play Solo > achievements: on = sv_cheats 0 (the game's own achievement path is open; the mod's cheat
+// commands go through solo_do), off = sv_cheats 1 as before (no achievement or Steam stat is written). The game reads
+// sv_cheats again at each map load, so a change made in a map counts from the next load. Without the solo_do lookup
+// the mod needs sv_cheats 1.
+static bool g_cheatsWereOn = false;
+static void AchCheatsApply() {
+    // only co-op maps: the menu's background map must not turn sv_cheats on before the player has picked "on"
+    if (!g_serverActive || !g_coopView) return;
+    ModCmdsLook();
+    const bool on = SettingOn("achievements") && g_modCmdsOk;
+    if (!on) g_cheatsWereOn = true;
+    ServerCommand(on ? "sv_cheats 0\n" : "sv_cheats 1\n");
+    char line[120];
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloAchMode\" in getroottable()) SoloAchMode(%d, %d)\n", on ? 1 : 0, g_cheatsWereOn ? 1 : 0);
+    ServerCommand(line);
+}
+
+// The game's own gate for every stat and award write (matchmaking.dll, SIG_MmAchCheck) asks the match session's
+// "game/sv_cheats". In this splitscreen play it said no for a whole game run in which sv_cheats was 0 from launch: the
+// session's value does not follow the convar (or there is no session). So with achievements on the plugin answers
+// for it, for achievements only (entries named "ACH.", their progress included): allowed while sv_cheats is 0 and has
+// stayed 0 since this map was loaded (a cheat turned on in a map spoils that map until the next load; solo_do's own
+// moment of sv_cheats 1 happens inside a handler and is never seen here). Everything else - the gestures
+// ("MP.taunt.own/use.*", which the mod locks and hands out by its own progress: solo/gesture.nut) and the game's own
+// co-op progress ("MP.complete.<map>") - still meets the game's check and stays unwritten, as before.
+static char* g_mmCheck = nullptr;
+static unsigned char g_mmCheckOrig[9];
+static unsigned char* g_mmCheckTramp = nullptr;
+static bool g_mapCheated = false;   // sv_cheats was seen on since this map's load (GameFrame)
+static bool g_cheatsSettling = false;   // map start: the "sv_cheats 0" just sent has not run yet
+static bool g_mmAllowLogged = false;
+// the check's own name lookup: kv->GetString("name", "") (thiscall), with its two string arguments
+typedef const char*(__thiscall * MmGetStringFn)(void* kv, const char* key, const char* def);
+static MmGetStringFn g_mmGetString = nullptr;
+static const char* g_mmKeyName = nullptr;
+static const char* g_mmKeyDef = nullptr;
+static bool AchWritesAllowed() {
+    return g_coopView && SettingOn("achievements") && g_modCmdsOk && g_svCheatsValue && *g_svCheatsValue == 0 && !g_mapCheated;
+}
+static bool __stdcall AchCheckHook(void* kv) {
+    const char* name = nullptr;
+    if (g_mmGetString && kv) __try { name = g_mmGetString(kv, g_mmKeyName, g_mmKeyDef); } __except (EXCEPTION_EXECUTE_HANDLER) { name = nullptr; }
+    if (name && strncmp(name, "ACH.", 4) == 0 && AchWritesAllowed()) {
+        if (!g_mmAllowLogged) { g_mmAllowLogged = true; Log("achievements: achievement writes allowed (sv_cheats 0 since the map load)"); }
+        return true;
+    }
+    typedef bool(__stdcall * Fn)(void*);
+    return reinterpret_cast<Fn>(g_mmCheckTramp)(kv);
+}
+static void PatchAchCheck() {
+    if (g_mmCheck) return;
+    char* fn = Sig(SIG_MmAchCheck);
+    // push ebp; mov ebp, esp; mov ecx, [abs]: 9 bytes that run the same anywhere
+    static const unsigned char kHead[5] = { 0x55, 0x8B, 0xEC, 0x8B, 0x0D };
+    // ... mov ecx, [ebp+8]; push ebx; push esi; push <"">; push <"name">; xor bl, bl; call GetString
+    static const unsigned char kName[6] = { 0x8B, 0x4D, 0x08, 0x53, 0x56, 0x68 };
+    if (!fn || memcmp(fn, kHead, sizeof(kHead)) != 0 || memcmp(fn + 0x35, kName, sizeof(kName)) != 0 ||
+        static_cast<unsigned char>(fn[0x3F]) != 0x68 || static_cast<unsigned char>(fn[0x46]) != 0xE8) {
+        Log("achievements: the game's write check not found - its own rules stay");
+        return;
+    }
+    g_mmKeyDef = *reinterpret_cast<const char**>(fn + 0x3B);
+    g_mmKeyName = *reinterpret_cast<const char**>(fn + 0x40);
+    g_mmGetString = reinterpret_cast<MmGetStringFn>(RelTarget(fn + 0x47));
+    if (strcmp(g_mmKeyName, "name") != 0) { Log("achievements: the game's write check differs - its own rules stay"); return; }
+    if (!g_mmCheckTramp) {
+        g_mmCheckTramp = static_cast<unsigned char*>(VirtualAlloc(nullptr, 16, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        if (!g_mmCheckTramp) return;
+    }
+    memcpy(g_mmCheckOrig, fn, 9);
+    memcpy(g_mmCheckTramp, fn, 9);
+    g_mmCheckTramp[9] = 0xE9;
+    const int back = static_cast<int>((fn + 9) - reinterpret_cast<char*>(g_mmCheckTramp + 14));
+    memcpy(g_mmCheckTramp + 10, &back, 4);
+    unsigned char jmp[5] = { 0xE9 };
+    const int rel = static_cast<int>(reinterpret_cast<char*>(&AchCheckHook) - (fn + 5));
+    memcpy(jmp + 1, &rel, 4);
+    if (!HudWrite(fn, jmp, 5)) { Log("achievements: write check patch failed"); return; }
+    g_mmCheck = fn;
+    Log("achievements: the game's write check lets achievements through by sv_cheats since the map load");
+}
+static void UnpatchAchCheck() {
+    if (!g_mmCheck) return;
+    HudWrite(g_mmCheck, g_mmCheckOrig, 5);
+    g_mmCheck = nullptr;
+}
+
 class SoloRadialPlugin {
 public:
     // 0
@@ -3283,25 +4011,35 @@ public:
         g_enginevgui = interfaceFactory ? interfaceFactory("VEngineVGui001", nullptr) : nullptr;
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
         ServerCommand("echo [SOLO-PLUGIN] servercommand ok\n");
-        if (g_engine) { HookMenu(); LoadLocalization(); HookBotInput(); HookSound(); m_loaded = true; }
+        if (g_engine) { SettingsLoad(); HookMenu(); LoadLocalization(); HookBotInput(); HookSound(); ModCmdKeyMake(); m_loaded = true; }
         return g_engine != nullptr;
     }
-    virtual void Unload() { UnhookSound(); UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
+    virtual void Unload() { UnpatchAchCheck(); UnpatchKbmTitle(); UnhookSound(); UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
     virtual void LevelInit(const char* map) {                                      // 5
         g_hudShow = 0; g_stackOn = false; g_counterOn = true;
         g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
-        if (g_coopView) { SigResolveAll(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); }
+        g_mapCheated = false; g_mmAllowLogged = false;
+        LoadLocalization(true);
+        if (g_coopView) { SigResolveAll(); ModCmdsLook(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); }
         else HudUnpatch();
     }
     virtual void ServerActivate(void*, int, int) {                                 // 6
         // the scripts' language (main.nut ran at level init, the players are not in yet): solo/chat.nut SoloL
         ServerCommand(g_langEn ? "script ::SoloLang <- \"en\"\n" : "script ::SoloLang <- \"ko\"\n");
+        // the key of "solo_do" (ModCmdRun): the scripts' cheat commands
+        char key[80];
+        _snprintf_s(key, sizeof(key), _TRUNCATE, "script ::SoloCmdKey <- \"%s\"\n", g_cmdKey);
+        ServerCommand(key);
+        g_serverActive = true;
+        g_cheatsSettling = true;   // the value left by the last map until our sv_cheats runs
+        AchCheatsApply();
+        SettingsPush();   // Options > Play Solo (solo/settings.nut)
     }
-    virtual void GameFrame(bool simulating) { PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
-    virtual void LevelShutdown() { g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
+    virtual void GameFrame(bool simulating) { if (g_svCheatsValue) { if (!*g_svCheatsValue) g_cheatsSettling = false; else if (!g_cheatsSettling) g_mapCheated = true; } PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void LevelShutdown() { g_serverActive = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -3313,6 +4051,7 @@ public:
         if (args.argc <= 0 || !args.argv[0]) return PLUGIN_CONTINUE;
         LearnEdicts(edict);
         if (solo_path::HandlePathCommand(args)) return PLUGIN_STOP;
+        if (_stricmp(args.argv[0], "solo_do") == 0) { ModCmdRun(args, EdictSlot(edict)); return PLUGIN_STOP; }
         // a faith plate: origin, forward / left / up, entity index (solo/bot.nut SoloHookCatapults)
         if (_stricmp(args.argv[0], "solo_radial_catapult") == 0 && (args.argc == 13 || args.argc == 14)) {
             if (g_coopView && g_catapultMenuSite) {
@@ -3579,6 +4318,7 @@ public:
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_progress_get") == 0) { ProgressGet(); return PLUGIN_STOP; }
+        if (_stricmp(args.argv[0], "solo_binds_check") == 0) { SoloBindsCheck(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_report_write") == 0 && args.argc >= 2) { ReportRequest(args.argv[1]); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_waitwheel") == 0) { WaitWheelState(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_perf_begin") == 0) { g_perfMax = g_perfSum = 0; g_perfN = g_perfSlow = 0; g_perfOn = true; return PLUGIN_STOP; }

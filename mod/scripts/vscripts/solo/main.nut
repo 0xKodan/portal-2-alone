@@ -32,7 +32,21 @@
 
 // Console command channel. SendToConsole is blocked in this build (FCVAR_SERVER_CAN_EXECUTE),
 // point_servercommand works (incl. cmd1/cmd2 prefixes for per-player commands like setang).
+// The cheat commands the mod needs (each checks sv_cheats itself) go through the plugin's "solo_do <key>": it runs
+// them with sv_cheats off, so the game's achievements stay open and the player still can't noclip
+// (plugin ModCmdRun; the key comes at map start as ::SoloCmdKey).
+::SOLO_CHEAT_CMDS <- ["setang", "portal_place", "change_portalgun_linkage_id", "give"]
+::SoloCheatWrap <- function(cmd) {
+	if (!("SoloCmdKey" in getroottable()) || cmd.len() < 6) return cmd
+	local slot = cmd.slice(0, 5)
+	if (slot != "cmd1 " && slot != "cmd2 ") return cmd
+	local rest = cmd.slice(5)
+	foreach (c in SOLO_CHEAT_CMDS)
+		if (rest.len() > c.len() && rest.slice(0, c.len() + 1) == c + " ") return slot + "solo_do " + ::SoloCmdKey + " " + rest
+	return cmd
+}
 ::SoloServerCmdDelayed <- function(cmd, delay) {
+	cmd = SoloCheatWrap(cmd)
 	local e = Entities.FindByName(null, "solo_servercmd")
 	if (e == null) {
 		e = Entities.CreateByClassname("point_servercommand")
@@ -107,9 +121,10 @@
 	// hook the doors' open/close outputs right away: a door a player opens before the first path search would
 	// otherwise be taken for closed (doors are assumed closed when first seen)
 	SoloDoorsScan()
-	// the game's config.cfg runs after our +exec solo at launch and puts TAB back on +remote_view: bind ours again
+	// the key commands (aliases); the default keys only once (the plugin), after that the player's own (config.cfg)
 	SoloServerCmd("exec solo_binds")
-	SoloHud("솔로 협동 준비 완료  [V]이동 [X/G]포탈 [B]정지 [N]행동 쌓기 [H]스위치", 4.0)
+	SoloServerCmd("cmd1 solo_binds_check")
+	SoloHud("솔로 협동 준비 완료  [B]정지 [N]행동 쌓기 [H]스왑", 4.0)
 }
 
 // The plugin guards the chosen view during player resets. Keep recovery for builds where
@@ -190,9 +205,11 @@ IncludeScript("solo/use")
 IncludeScript("solo/swap")
 IncludeScript("solo/commands")
 IncludeScript("solo/radial")
+IncludeScript("solo/settings")
 IncludeScript("solo/stack")
 IncludeScript("solo/progress")
 IncludeScript("solo/badge")
+IncludeScript("solo/achievements")
 IncludeScript("solo/gesture")
 IncludeScript("solo/chat")
 // per-map fixes (only some maps have one)
