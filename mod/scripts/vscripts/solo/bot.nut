@@ -2151,7 +2151,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	foreach (h in SoloPath.hazards)
 		if (pos.x >= h.mins.x - 8 && pos.x <= h.maxs.x + 8 && pos.y >= h.mins.y - 8 && pos.y <= h.maxs.y + 8 &&
 			pos.z >= h.mins.z - 64 && pos.z <= h.maxs.z + 64) { box = h; break }
-	if (box == null) return list
+	if (box == null) { SoloLog("bot_die: no hazard box at the ping " + SoloVecStr(pos)); return list }
 	local top = box.maxs.z
 	local px = pos.x < box.mins.x ? box.mins.x : (pos.x > box.maxs.x ? box.maxs.x : pos.x)
 	local py = pos.y < box.mins.y ? box.mins.y : (pos.y > box.maxs.y ? box.maxs.y : pos.y)
@@ -2160,16 +2160,24 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local ceil = up.pos.z - 4
 	local bot = Solo.bot.GetOrigin()
 	local n = (SOLO_DIE_PING_RANGE / SOLO_DIE_PING_STEP).tointeger()
+	local why = { none = 0, inHazard = 0, wall = 0, notOpen = 0 }, sample = ""
 	for (local i = 0; i < SOLO_DIE_DIRS; i++) {
 		local ang = i * 2.0 * PI / SOLO_DIE_DIRS, dir = Vector(cos(ang), sin(ang), 0)
+		local found = false, sawHaz = false
 		for (local k = 1; k <= n; k++) {
 			local x = px + dir.x * k * SOLO_DIE_PING_STEP, y = py + dir.y * k * SOLO_DIE_PING_STEP
 			local f = SoloFindFloor(x, y, ceil, top + 2)
-			if (f == null || SoloInHazard(f)) continue
+			if (f == null) continue
+			if (SoloInHazard(f)) { if (!sawHaz && sample.len() < 200) sample += " haz" + SoloVecStr(f); sawHaz = true; continue }
+			found = true
 			// a floor out of the hazard: open across to the ping at its height (not behind a wall)
-			if (SoloTrace(f + Vector(0, 0, 30), Vector(px, py, f.z + 30), SoloIgnore()).hit) break
+			if (SoloTrace(f + Vector(0, 0, 30), Vector(px, py, f.z + 30), SoloIgnore()).hit) {
+				why.wall++; if (sample.len() < 200) sample += " wall" + SoloVecStr(f); break
+			}
 			local to = f - dir * (SOLO_DIE_PING_STEP + SOLO_DIE_IN)
-			if (SoloDieHazardBelow(to.x, to.y, f.z + 8) == null) break
+			if (SoloDieHazardBelow(to.x, to.y, f.z + 8) == null) {
+				why.notOpen++; if (sample.len() < 200) sample += " shut" + SoloVecStr(f); break
+			}
 			// stand a little back from the very edge
 			local spot = f + dir * 8
 			local g = SoloFindFloor(spot.x, spot.y, f.z + 24, f.z - 24)
@@ -2178,7 +2186,10 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			list.append({ spot = spot, to = Vector(to.x, to.y, top), d = SoloFlat(spot - bot).Length() })
 			break
 		}
+		if (!found) { if (sawHaz) why.inHazard++; else why.none++ }
 	}
+	SoloLog(format("bot_die: ping walks from (%.0f %.0f) over box %s-%s, ceiling %.0f: %d brinks, %d no floor, %d only floors in the hazard, %d walled, %d not open below;%s",
+		px, py, SoloVecStr(box.mins), SoloVecStr(box.maxs), ceil, list.len(), why.none, why.inHazard, why.wall, why.notOpen, sample))
 	return list
 }
 
