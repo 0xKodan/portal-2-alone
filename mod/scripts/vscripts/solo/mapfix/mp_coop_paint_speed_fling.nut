@@ -70,8 +70,8 @@
 }
 
 ::SOLO_SPEED_FLING_HINTS <- {
-	loop = ["포털을 보고 날아가기 지시로 계속 달리기", "+mouse_menu"]
-	fling = ["포털을 보고 날아가기 지시", "+mouse_menu"]
+	loop = ["포털을 보고 뛰어들기 지시로 계속 달리기", "+mouse_menu"]
+	fling = ["포털을 보고 뛰어들기 지시", "+mouse_menu"]
 	stack = ["행동 쌓기", "solo_stack"]
 	move = ["착지 후 갈 곳에 이동 지시 추가", "+mouse_menu"]
 	run = ["포털을 옮긴 뒤 행동 실행", "solo_stack"]
