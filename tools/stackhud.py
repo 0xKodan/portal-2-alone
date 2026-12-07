@@ -164,7 +164,7 @@ def portal_icon(n):
     w, h = int(pic.width * 0.9), int(pic.height * 0.9)
     pic = pic.resize((w, h), Image.LANCZOS)
     im.alpha_composite(pic, (int(c - 17 * S - w / 2), int(c - h / 2)))
-    font = ImageFont.truetype(os.path.join(ss.ROOT, "mod", "resource", "solo", "Pretendard-Bold.otf"), 52 * S)
+    font = ImageFont.truetype(os.path.join(ss.ROOT, "tools", "assets", "fonts", "Pretendard-Bold.otf"), 52 * S)
     t = str(n)
     bb = d.textbbox((0, 0), t, font=font)
     d.text((c + 20 * S - (bb[0] + bb[2]) / 2, c - (bb[1] + bb[3]) / 2), t, font=font, fill=ink)

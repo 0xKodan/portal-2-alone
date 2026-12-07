@@ -73,12 +73,8 @@ enum SoloSigWhere { SIG_CODE, SIG_DATA };
     X(SetupMoveCall, "server.dll", "E8 ?? ?? ?? ?? D9 43 18 8B 55 14 D9 9E B4 0E 00 00", 0, SIG_CODE) \
     X(PortalPlayerPickup, "server.dll", "55 8B EC 56 57 8B F1 E8 ?? ?? ?? ?? 8B 7D 08 3B C7", 0, SIG_CODE) \
     X(PortalPlayerForceDrop, "server.dll", "55 8B EC 83 EC 14 56 8B F1 80 BE 30 16 00 00 00", 0, SIG_CODE) \
-    /* vgui2.dll / vguimatsurface.dll */ \
-    X(VguiMouseWheeled, "vgui2.dll", "55 8B EC 8B 81 E8 0C 00 00 53 32 DB", 0, SIG_CODE) \
-    X(AsianFontRef0, "vguimatsurface.dll", "39 35 ?? ?? ?? ?? 74 ?? B8 ?? ?? ?? ?? 90 8B 4D 0C 8B 10 51 52 E8 ?? ?? ?? ??", 2, SIG_CODE) \
-    X(AsianFontRef1, "vguimatsurface.dll", "B8 ?? ?? ?? ?? 90 8B 4D 0C 8B 10 51 52 E8 ?? ?? ?? ?? 83 C4 08", 1, SIG_CODE) \
-    X(AsianFontRef2, "vguimatsurface.dll", "83 3C B5 ?? ?? ?? ?? 00 8D 04 B5 ?? ?? ?? ?? 75 ?? 8B 5D FC 8B CB", 3, SIG_CODE) \
-    X(AsianFontRef3, "vguimatsurface.dll", "8D 04 B5 ?? ?? ?? ?? 75 ?? 8B 5D FC 8B CB E8 ?? ?? ?? ?? 8B F0", 3, SIG_CODE)
+    /* vgui2.dll */ \
+    X(VguiMouseWheeled, "vgui2.dll", "55 8B EC 8B 81 E8 0C 00 00 53 32 DB", 0, SIG_CODE)
 
 enum SoloSigId {
 #define SOLO_SIG_ID(id, dll, pattern, offset, where) SIG_##id,

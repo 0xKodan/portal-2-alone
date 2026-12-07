@@ -137,39 +137,6 @@ static void LoadLocalization() {
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("lang: localize call faulted"); }
 }
 
-// Korean (an "Asian" language to vgui): a scheme font that is not on vguimatsurface's short list of Asian-capable
-// fonts gets only Latin-1 from itself and everything else from the fallback (Tahoma -> Windows' Korean font, wide
-// spaced). The list is { "Marlett", NULL }, read by an inlined stricmp loop through four absolute references (cmp
-// [list],esi / mov eax,list / cmp [esi*4+list],0 / lea eax,[esi*4+list]: AsianFontRef0..3). They are pointed at a
-// longer list of our own, so the result screen's Hangul is drawn in Pretendard too. ("Pretendard SemiBold" is a
-// family of its own to Windows; Pretendard Bold is "Pretendard" at weight 700.)
-static const char* g_asianFonts[] = { "Marlett", "Pretendard", "Pretendard SemiBold", nullptr };
-static void PatchAsianFontList() {
-    if (!GetModuleHandleA("vguimatsurface.dll")) { Log("font list: vguimatsurface.dll not loaded"); return; }
-    char* refs[4] = { Sig(SIG_AsianFontRef0), Sig(SIG_AsianFontRef1), Sig(SIG_AsianFontRef2), Sig(SIG_AsianFontRef3) };
-    for (char* r : refs) if (!r) { Log("font list: code not found - Hangul stays on the fallback font"); return; }
-    void* want = g_asianFonts;
-    const char** list = nullptr;
-    int ours = 0;
-    for (char* r : refs) {
-        void* v = *reinterpret_cast<void**>(r);
-        if (v == want) { ours++; continue; }
-        if (!list) list = static_cast<const char**>(v);
-        if (v != list) { Log("font list: unexpected bytes - Hangul stays on the fallback font"); return; }
-    }
-    if (ours == 4) return;
-    if (!list || IsBadReadPtr(list, 8) || IsBadReadPtr(list[0], 8) || strcmp(list[0], "Marlett") != 0) { Log("font list: unexpected list - left alone"); return; }
-    for (char* r : refs) {
-        DWORD old;
-        void** at = reinterpret_cast<void**>(r);
-        if (!VirtualProtect(at, sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) { Log("font list: VirtualProtect failed"); return; }
-        *at = want;
-        VirtualProtect(at, sizeof(void*), old, &old);
-        FlushInstructionCache(GetCurrentProcess(), at, sizeof(void*));
-    }
-    Log("font list: Pretendard and Pretendard SemiBold count as Asian-capable fonts");
-}
-
 static void HookMenu() {
     if (g_origPostMessage) return;
     HMODULE vg = GetModuleHandleA("vgui2.dll");
@@ -3155,7 +3122,7 @@ public:
         g_enginevgui = interfaceFactory ? interfaceFactory("VEngineVGui001", nullptr) : nullptr;
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
         ServerCommand("echo [SOLO-PLUGIN] servercommand ok\n");
-        if (g_engine) { HookMenu(); PatchAsianFontList(); LoadLocalization(); HookBotInput(); m_loaded = true; }
+        if (g_engine) { HookMenu(); LoadLocalization(); HookBotInput(); m_loaded = true; }
         return g_engine != nullptr;
     }
     virtual void Unload() { UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
