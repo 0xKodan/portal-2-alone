@@ -234,35 +234,49 @@ Solo.tickFns.append(SoloExitLiftTick)
 
 // Stepping into its tube makes the map shut the tube: trigger_exit_lift sets "[prefix]color-branch_door"
 // (logic_coop_manager) state A, which plays the station's door-close animation and enables the solid
-// "brush_clip_doors" across the opening - nothing walks out of it again (only leaving the trigger opens it).
-// A move to anywhere outside the tube first clears that state the way leaving does: the doors open, the clip goes
-// away and the "ready to leave" mark for the level end is taken back. The move starts once the doors are open.
-::SOLO_EXIT_DOOR_OPEN_T <- 0.8
-::SoloExitLeave <- null       // { dest, tail, onDone } the move waiting for the doors
-::SoloExitDoorOpened <- null  // { name, t } the last tube opened this way
+// "[prefix]color-brush_clip_doors" across the opening. As in the real game the doors open again once the body steps
+// toward the glass and so out of the (narrow) trigger. The path search sees only the closed clip, so a move to
+// anywhere outside the tube first walks straight to just short of the clip, waits for the doors, then starts.
+::SOLO_EXIT_DOOR_OPEN_T <- 0.8   // doors opening after the bot left the trigger
+::SOLO_EXIT_STEP_T <- 1.5        // longest walk toward the glass
+::SoloExitLeaveDoneT <- 0.0
+::SoloExitLeave <- null          // { dest, tail, onDone, lift, target, t0, outT } the move waiting for the doors
 ::SoloExitLiftLeave <- function(dest, tail, onDone) {
 	if (!Solo.ready || Solo.bot.GetMoveParent() != null) return false
 	local want = SoloPlayerColor(Solo.bot), lift = null
 	foreach (l in SoloExitLifts()) if (l.color == want && l.ent.IsValid() && SoloInLift(l, Solo.bot)) lift = l
 	if (lift == null || SoloInLiftColumn(lift, dest)) return false
-	local name = lift.prefix + lift.color + "-branch_door"
-	local branch = Entities.FindByName(null, name)
-	if (branch == null) return false
-	local o = ::SoloExitDoorOpened
-	if (o != null && o.name == name && Time() - o.t < SOLO_EXIT_DOOR_OPEN_T + 2.0) return false   // already opening / open
-	EntFireByHandle(branch, "SetStateAFalse", "", 0, null, null)
-	::SoloExitDoorOpened = { name = name, t = Time() }
-	local tok = { dest = dest, tail = tail, onDone = onDone }
-	::SoloExitLeave = tok
-	SoloLog("bot leaves exit tube " + lift.ent.GetName() + ": open its doors (" + name + "), then go to " + SoloVecStr(dest))
-	SoloHud("봇: 리프트 문 여는 중", 1.0)
-	SoloLater(SOLO_EXIT_DOOR_OPEN_T, function() : (tok) {
-		if (::SoloExitLeave != tok) return   // another order came in meanwhile
-		::SoloExitLeave = null
-		SoloBotGoToThen(tok.dest, tok.tail, tok.onDone)
-	})
+	if (Time() - ::SoloExitLeaveDoneT < 0.5) return false   // stepped out already (or could not): search from here
+	local clip = Entities.FindByName(null, lift.prefix + lift.color + "-brush_clip_doors")
+	if (clip == null) return false
+	// the clip's tube-side face is 2u from its origin: stop 3u short of it - the 28u-deep trigger is then 3u behind the body
+	local c = clip.GetOrigin(), dir = SoloNorm(SoloFlat(lift.center - c))
+	local target = Vector(c.x + dir.x * 19.0, c.y + dir.y * 19.0, Solo.bot.GetOrigin().z)
+	::SoloExitLeave = { dest = dest, tail = tail, onDone = onDone, lift = lift, target = target, t0 = Time(), outT = 0.0 }
+	SoloLog("bot leaves exit tube " + lift.ent.GetName() + ": step to the glass " + SoloVecStr(target) + ", then go to " + SoloVecStr(dest))
 	return true
 }
+::SoloExitLeaveTick <- function(t) {
+	local s = ::SoloExitLeave
+	if (s == null || !Solo.ready) return
+	if (Solo.bot.GetMoveParent() != null || !s.lift.ent.IsValid()) { ::SoloExitLeave = null; return }   // the level is ending
+	local o = Solo.bot.GetOrigin(), d = SoloFlat(s.target - o)
+	if (s.outT == 0.0) {
+		if (d.Length() > 3.0 && t - s.t0 < SOLO_EXIT_STEP_T) {
+			local n = SoloNorm(d), sp = d.Length() < 24.0 ? 80.0 : SOLO_WALK_SPEED
+			SoloBotVel(Vector(n.x * sp, n.y * sp, 0))
+			return
+		}
+		SoloBotBrake()
+		s.outT = t
+		return
+	}
+	if (t - s.outT < SOLO_EXIT_DOOR_OPEN_T) return
+	::SoloExitLeave = null
+	::SoloExitLeaveDoneT = t
+	SoloBotGoToThen(s.dest, s.tail, s.onDone)
+}
+Solo.tickFns.append(SoloExitLeaveTick)
 
 ::SoloMapPingFloor <- null
 ::SoloBotCommandMovePing <- function(ping, raw) {
