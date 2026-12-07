@@ -918,8 +918,10 @@
 
 // Walk up to a closed door (the first floor outside its frame-sized box, on our side), wait there, and run
 // `retry` once it opens. (the search stopped wherever was closest, e.g. below the door's stairs)
-// The walk to the door's front could not get there either (mp_coop_doors: the ping behind a frosted window, the
-// door's front behind it too): the door is not what is in the way - no wait, the order's own no-way handling.
+// The walk to the door's front could not get there either: that door is not the one in the way (mp_coop_doors: a ping
+// in the booth behind the frosted window - the door next to it is reached from its far side, through another door
+// first). `fail` then: the doors-open search when the door was only the one near where the search stopped, else the
+// order's own no-way handling.
 ::SoloDoorFrontDone <- function(ok) {
 	local w = SoloBot.doorWait
 	if (ok || w == null || !("fail" in w) || w.fail == null) return
@@ -956,7 +958,17 @@
 ::SoloBotPartialDoor <- function(from, dest, partial, retry, fail) {
 	local last = partial[partial.len() - 1].pos
 	local door = SoloClosedDoorBetween(last, dest)
-	if (door != null) { SoloBotWaitAtDoor(door, partial, last, dest, retry, fail); return }
+	if (door != null) {
+		SoloBotWaitAtDoor(door, partial, last, dest, retry, function() : (from, dest, retry, fail) {
+			SoloBotDoorsOpenSearch(from, dest, retry, fail)
+		})
+		return
+	}
+	SoloBotDoorsOpenSearch(from, dest, retry, fail)
+}
+
+// Search again with every closed door taken as open: the first closed door on that way is the one to wait at
+::SoloBotDoorsOpenSearch <- function(from, dest, retry, fail) {
 	local any = false
 	foreach (d, open in SoloDoors)
 		if (!open && d.IsValid() && !(d.GetName() in SoloProximityDoors)) { any = true; break }
