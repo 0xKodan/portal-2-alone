@@ -1,5 +1,6 @@
 // M1 integration test on mp_coop_doors: move ping, portal ping (legit + assist), human shot tracking,
-// swap and swap back. Simulates the human's aim with cmd1 setang, then calls the same SoloCmd_* the binds use.
+// swap and swap back. Simulates the human's aim with cmd1 setang, then sends the bot the same move / portal orders a ping
+// gives.
 // The two portalable panels here (info_placement_helper 0/1) are only ~64u apart, so one gun can hold
 // only one portal on them at a time.
 
@@ -9,6 +10,15 @@
 ::TAimHuman <- function(pos) {
 	local a = SoloVecAng(pos - Solo.human.EyePosition())
 	TSC(format("cmd1 setang %.2f %.2f 0", a[0], a[1]))
+}
+::TMove <- function() {
+	local p = SoloPingResolve(); if (p == null) return
+	SoloBot.lookAfterMove = null
+	SoloBotCommandMovePing(p, p.pos)
+}
+::TFire <- function(idx) {
+	local p = SoloPingResolve(); if (p == null) return
+	SoloBotFire(idx, p)
 }
 ::TNear <- function(gun, idx, pos) {
 	local p = SoloPortalOf(gun, idx)
@@ -35,7 +45,7 @@
 
 	// move ping
 	case 1: TAimHuman(Vector(-10170, -650, 0)); TW(t, 0.3); break
-	case 2: SoloCmd_Move(); TW(t, 0.2); break
+	case 2: TMove(); TW(t, 0.2); break
 	case 3:
 		if (SoloBot.move != null && t < T.until + 6) return
 		local d = SoloFlat(Solo.bot.GetOrigin() - Vector(-10170, -650, 0)).Length()
@@ -44,12 +54,12 @@
 
 	// legit portal #0 -> helper 0
 	case 4: TAimHuman(T.helpers[0]); TW(t, 0.3); break
-	case 5: SoloCmd_Portal1(); TW(t, 1.0); break
+	case 5: TFire(0); TW(t, 1.0); break
 	case 6: SoloTest(TNear(T.gunBot, 0, T.helpers[0]), "m1_portal_legit", TPortalStr(T.gunBot, 0)); TW(t, 0.2); break
 
 	// assist portal #0 -> helper 1 (moves it; shot from the human's view)
 	case 7: SoloCmd_Assist(); TAimHuman(T.helpers[1]); TW(t, 0.3); break
-	case 8: SoloCmd_Portal1(); TW(t, 1.2); break
+	case 8: TFire(0); TW(t, 1.2); break
 	case 9:
 		SoloTest(TNear(T.gunBot, 0, T.helpers[1]), "m1_portal_assist", TPortalStr(T.gunBot, 0))
 		SoloTest((Solo.bot.GetOrigin() - Vector(-10183, -653, 0)).Length() < 24, "m1_assist_bot_returned", SoloVecStr(Solo.bot.GetOrigin()))
@@ -57,7 +67,7 @@
 
 	// legit portal #0 back to helper 0, then the HUMAN fires a real shot (+attack) at helper 1
 	case 10: TAimHuman(T.helpers[0]); TW(t, 0.3); break
-	case 11: SoloCmd_Portal1(); TW(t, 1.0); break
+	case 11: TFire(0); TW(t, 1.0); break
 	case 12: TAimHuman(T.helpers[1]); TW(t, 0.3); break
 	case 13: TSC("+attack"); TW(t, 0.1); break
 	case 14: TSC("-attack"); TW(t, 1.0); break

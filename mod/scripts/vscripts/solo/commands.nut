@@ -5,33 +5,6 @@
 	return true
 }
 
-::SoloPingOrComplain <- function() {
-	local p = SoloPingResolve()
-	if (p == null) SoloHud("조준점이 너무 멀다", 1.2)
-	return p
-}
-
-::SoloCmd_Move <- function() {
-	if (!SoloRequireReady()) return
-	local p = SoloPingOrComplain(); if (p == null) return
-	SoloBot.lookAfterMove = null
-	SoloBotCommandMovePing(p, p.pos)
-}
-
-::SoloCmd_Portal1 <- function() {
-	if (!SoloRequireReady()) return
-	local p = SoloPingOrComplain(); if (p == null) return
-	try { SoloMarker(p.pos) } catch (e) {}
-	SoloBotFire(0, p)
-}
-
-::SoloCmd_Portal2 <- function() {
-	if (!SoloRequireReady()) return
-	local p = SoloPingOrComplain(); if (p == null) return
-	try { SoloMarker(p.pos) } catch (e) {}
-	SoloBotFire(1, p)
-}
-
 ::SoloCmd_Stop <- function() {
 	if (!SoloRequireReady()) return
 	SoloBotStop()
