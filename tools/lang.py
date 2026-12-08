@@ -60,7 +60,6 @@ TOKENS = {
     # talking to the two robots); the English follows it.
     "Solo_GuideButton": ("가이드", "Guide"),
     "Solo_GuideTitle": ("가이드", "Guide"),
-    "Solo_GuideCredit": ("Made by 0xKodan", "Made by 0xKodan"),
     "Solo_GuidePing": ("파트너 지시하기", "Directing your partner"),
     "Solo_GuideDescPing": (
         "네 파트너는 고장났어. 스스로 판단하는 회로가 나갔거든. 원래도 쓰인 적 없는 회로긴 했지만. 핑 키를 꾹 누르면 라디얼 메뉴가 열려. "
@@ -70,31 +69,31 @@ TOKENS = {
     "Solo_GuideStop": ("파트너 정지하기", "Stopping your partner"),
     "Solo_GuideDescStop": (
         "가끔은 가만히 있는 게 도움이 될 때도 있지. 네 파트너가 이상한 짓을 시작하면 B를 눌러서 멈출 수 있다. 아니면, 행동 쌓기 상태에서 "
-        "마지막으로 쌓은 지시 한 개를 취소하거나, 꾹 눌러서 한 번에 모두 버릴 수도 있지. 키는 키 설정에서 변경할 수도 있다. "
-        "행동 쌓기에 대해서는 다음 가이드에서 자세히 설명해주겠다.",
+        "마지막으로 쌓은 지시 한 개를 취소하거나, 꾹 눌러서 한 번에 모두 버릴 수도 있지. 키는 키 설정에서 변경할 수 있다. "
+        "행동 쌓기에 대해서는 다음 가이드에서 자세히 알려주지.",
         "Sometimes standing still is the most helpful thing. When your partner starts doing something strange, press B to "
         "stop it. Or, while stacking, cancel the last order you stacked, or hold it to throw them all away at once. The key "
         "can be changed in the key settings. I will explain stacking in detail in the next guide."),
     "Solo_GuideStack": ("행동 쌓기", "Stacking actions"),
     "Solo_GuideDescStack": (
         "하나하나 지시하는 게 힘들면, 지시를 쌓아 놓고 한 번에 실행시킬 수도 있어. N을 누르면 행동 쌓기가 시작되고, 그 때부터는 지시가 "
-        "행동 쌓기 창에 들어간다. 지시를 충분히 쌓았다면 N을 눌러서 실행해. 마찬가지로 키는 키 설정에서 변경할 수 있어. 앞으로 자주 쓰게 될 거다.",
+        "행동 쌓기 창에 들어간다. 지시를 충분히 쌓았다면 N을 눌러서 실행해. 마찬가지로 키는 키 설정에서 변경할 수 있다. 앞으로 자주 쓰게 될 거니 잘 익혀두도록.",
         "If giving orders one at a time is too hard for you, you can stack them up and run them all at once. Press N to "
         "start stacking; from then on your orders go into the stack box. When you have stacked enough, press N to run them. "
-        "This key can be changed in the key settings too. You will be using it a lot."),
+        "This key can be changed in the key settings too. You will be using it a lot, so learn it well."),
     "Solo_GuideSwap": ("스왑", "Swapping"),
     "Solo_GuideDescSwap": (
         "지시해야할 곳이 보이지 않거나, 봇이 지시를 잘 따르지 못하면 H를 눌러서 네 정신을 파트너의 육체와 맞바꿀 수 있다. 하지만... "
-        "혼자 다 하는 건 팀워크라고 할 수 없지. 보정 코스와 허브를 제외한 모든 맵에서 스왑을 한 번이라도 사용하면, 맵에 들어가면 왼쪽 위에 보이는 "
+        "혼자 다 하는 건 팀워크라고 할 수 없지. 보정 코스와 허브를 제외한 모든 맵에서 스왑을 한 번이라도 사용하면, 맵에 들어갔을 때 왼쪽 위에 보이는 "
         "배지가 소멸될거야. 배지에 관해서는 다음 가이드에서 자세히 설명해주지.",
         "If you cannot see where to point, or the bot fails to follow orders, press H to swap your mind into your partner's "
         "body. But... doing everything yourself is not teamwork. Swap even once on any map except the Calibration Course and the hub, "
         "and the badge you see in the upper left when the map starts will fizzle. I will explain badges in the next guide."),
     "Solo_GuideBadge": ("노스왑 배지", "No-swap badge"),
     "Solo_GuideDescBadge": (
-        "한 번도 스왑하지 않고 맵을 끝까지 완료하면, 노스왑 배지를 지급해준다. 노스왑 배지는 허브의 레벨 선택 패널에서 확인할 수 있고, "
+        "한 번도 스왑하지 않고 맵을 끝까지 완료하면, 팀워크의 증표인 노스왑 배지를 지급해준다. 노스왑 배지는 허브의 레벨 선택 패널에서 확인할 수 있고, "
         "보유하지 않았다면 윤곽선으로 표시 될거야. 얻는 게 그렇게 어렵진 않으니, 다 모으는 걸 목표로 하는 걸 추천하지.",
-        "Finish a map without swapping once and you are issued a no-swap badge. You can check them on the level select "
+        "Finish a map without swapping once and you are issued a no-swap badge, a token of teamwork. You can check them on the level select "
         "panels in the hub; the ones you do not have show as outlines. They are not that hard to get, so I recommend you aim "
         "to collect them all."),
     "Solo_GuidePeek": ("봇 시점 보기", "Partner's view"),
@@ -106,9 +105,9 @@ TOKENS = {
     "Solo_GuideReport": ("버그 리포트", "Bug reports"),
     "Solo_GuideDescReport": (
         "네 파트너가 이상하면... 음, 그러니까, 평소보다 더 이상하면, F8을 눌러서 버그 리포트를 전송해라. 내가 직접 확인하고, 네 파트너를 "
-        "조금 고쳐볼 것을 고려해볼 것을 고민해보지.",
+        "조금 고쳐볼 것을 고려해볼 것을 고민해보지.\\n\\nMade by 0xKodan",
         "If your partner acts strange... well, I mean, stranger than usual, press F8 to send a bug report. I will look at it "
-        "myself, and think about considering fixing your partner a little."),
+        "myself, and think about considering fixing your partner a little.\\n\\nMade by 0xKodan"),
     # the game's own token (pause menu > Go to Calibration Course, its confirmation): entering calibration resets the
     # whole Play Solo run (solo/progress.nut SoloProgressNewRun). AddFile puts a token already loaded over the game's.
     "Portal2UI_GoToCalibrationConfMsg": (
