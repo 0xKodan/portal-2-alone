@@ -3941,36 +3941,32 @@ static void ModCmdRun(const CCommand& args, int slot) {
     delete sub;
 }
 
-// Options > Play Solo > achievements: on = sv_cheats 0 (the game's own achievement path is open; the mod's cheat
-// commands go through solo_do), off = sv_cheats 1 as before (no achievement or Steam stat is written). The game reads
-// sv_cheats again at each map load, so a change made in a map counts from the next load. Without the solo_do lookup
-// the mod needs sv_cheats 1.
-static bool g_cheatsWereOn = false;
+// Options > Play Solo > achievements: tells the scripts (solo/achievements.nut SoloAchMode). The plugin leaves
+// sv_cheats alone - 0 unless the player turns it on (the mod's own cheat commands go through solo_do either way);
+// the achievements themselves are gated in AchCheckHook. Only when the solo_do lookup failed does the mod need
+// sv_cheats 1 (ModCmdsLook).
 static void AchCheatsApply() {
-    // only co-op maps: the menu's background map must not turn sv_cheats on before the player has picked "on"
     if (!g_serverActive || !g_coopView) return;
     ModCmdsLook();
     const bool on = SettingOn("achievements") && g_modCmdsOk;
-    if (!on) g_cheatsWereOn = true;
-    ServerCommand(on ? "sv_cheats 0\n" : "sv_cheats 1\n");
     char line[120];
-    _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloAchMode\" in getroottable()) SoloAchMode(%d, %d)\n", on ? 1 : 0, g_cheatsWereOn ? 1 : 0);
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloAchMode\" in getroottable()) SoloAchMode(%d, 0)\n", on ? 1 : 0);
     ServerCommand(line);
 }
 
 // The game's own gate for every stat and award write (matchmaking.dll, SIG_MmAchCheck) asks the match session's
 // "game/sv_cheats". In this splitscreen play it said no for a whole game run in which sv_cheats was 0 from launch: the
-// session's value does not follow the convar (or there is no session). So with achievements on the plugin answers
-// for it, for achievements only (entries named "ACH.", their progress included): allowed while sv_cheats is 0 and has
-// stayed 0 since this map was loaded (a cheat turned on in a map spoils that map until the next load; solo_do's own
-// moment of sv_cheats 1 happens inside a handler and is never seen here). Everything else - the gestures
-// ("MP.taunt.own/use.*", which the mod locks and hands out by its own progress: solo/gesture.nut) and the game's own
-// co-op progress ("MP.complete.<map>") - still meets the game's check and stays unwritten, as before.
+// session's value does not follow the convar (or there is no session). So the plugin answers for achievements
+// (entries named "ACH.", their progress included) itself: allowed only with Options > Play Solo > achievements on and
+// sv_cheats 0 every frame since this map was loaded (a cheat turned on in a map spoils that map until the next load;
+// solo_do's own moment of sv_cheats 1 happens inside a handler and is never seen here); refused otherwise, whatever the
+// game's check says. The gestures ("MP.taunt.own/use.*", which the mod locks and hands out by its own progress:
+// solo/gesture.nut) and the game's own co-op progress ("MP.complete.<map>") are always refused. Anything else
+// (GI.lesson., CFG., ...) meets the game's own check.
 static char* g_mmCheck = nullptr;
 static unsigned char g_mmCheckOrig[9];
 static unsigned char* g_mmCheckTramp = nullptr;
 static bool g_mapCheated = false;   // sv_cheats was seen on since this map's load (GameFrame)
-static bool g_cheatsSettling = false;   // map start: the "sv_cheats 0" just sent has not run yet
 static bool g_mmAllowLogged = false;
 // the check's own name lookup: kv->GetString("name", "") (thiscall), with its two string arguments
 typedef const char*(__thiscall * MmGetStringFn)(void* kv, const char* key, const char* def);
@@ -3983,10 +3979,16 @@ static bool AchWritesAllowed() {
 static bool __stdcall AchCheckHook(void* kv) {
     const char* name = nullptr;
     if (g_mmGetString && kv) __try { name = g_mmGetString(kv, g_mmKeyName, g_mmKeyDef); } __except (EXCEPTION_EXECUTE_HANDLER) { name = nullptr; }
-    if (name && strncmp(name, "ACH.", 4) == 0 && AchWritesAllowed()) {
+    if (name && strncmp(name, "ACH.", 4) == 0) {
+        // achievements: only with the setting on and no cheat since the map load - off refuses them outright,
+        // whatever the game's own check would say
+        if (!AchWritesAllowed()) return false;
         if (!g_mmAllowLogged) { g_mmAllowLogged = true; Log("achievements: achievement writes allowed (sv_cheats 0 since the map load)"); }
         return true;
     }
+    // the gestures (MP.taunt.*: the mod locks and hands them out by its own progress) and the game's own co-op progress
+    // (MP.complete.*) are never written from this play, even if the game's check would let them through
+    if (name && strncmp(name, "MP.", 3) == 0) return false;
     typedef bool(__stdcall * Fn)(void*);
     return reinterpret_cast<Fn>(g_mmCheckTramp)(kv);
 }
@@ -4068,11 +4070,10 @@ public:
         _snprintf_s(key, sizeof(key), _TRUNCATE, "script ::SoloCmdKey <- \"%s\"\n", g_cmdKey);
         ServerCommand(key);
         g_serverActive = true;
-        g_cheatsSettling = true;   // the value left by the last map until our sv_cheats runs
         AchCheatsApply();
         SettingsPush();   // Options > Play Solo (solo/settings.nut)
     }
-    virtual void GameFrame(bool simulating) { if (g_svCheatsValue) { if (!*g_svCheatsValue) g_cheatsSettling = false; else if (!g_cheatsSettling) g_mapCheated = true; } PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
     virtual void LevelShutdown() { g_serverActive = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10

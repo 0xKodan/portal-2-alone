@@ -1,6 +1,7 @@
 // Steam achievements (Options > Play Solo > achievements, off by default).
-// On: the plugin keeps sv_cheats 0, so the game's own co-op achievements unlock as in online co-op (the mod's cheat
-// commands go through the plugin's solo_do: main.nut SoloCheatWrap). Two need a second Steam account online, so
+// On: the game's own co-op achievements unlock as in online co-op while sv_cheats stays 0 (the plugin never turns it
+// on; the mod's cheat commands go through its solo_do: main.nut SoloCheatWrap). Off: the plugin refuses every
+// achievement write. Two need a second Steam account online, so
 // solo play has its own rule for them, unlocked here through the game's own path (RecordAchievementEvent sends
 // "write_awards" to the player's client; refused while sv_cheats is on or has been on since the map load):
 //   ACH.TEACHER         (포털 박사): with courses 1-5 finished, enter calibration again (a new run), finish it and
@@ -18,9 +19,8 @@
 
 ::SoloAch <- { on = false, wereOn = false }
 
-// the plugin, at map start and when the setting changes: on = achievements open (sv_cheats 0); wereOn = the mod had
-// sv_cheats on earlier in this session. That does not matter: the game reads sv_cheats again at each map load, so a
-// change made in a map counts from the next load (a single-player save loaded with sv_cheats 0 unlocks as well)
+// the plugin, at map start and when the setting changes: on = the setting is on (writes still need sv_cheats 0 since
+// the map load: plugin AchCheckHook). wereOn is always 0 now (the plugin no longer touches sv_cheats).
 ::SoloAchMode <- function(on, wereOn) {
 	SoloAch.on = on != 0
 	SoloAch.wereOn = wereOn != 0
