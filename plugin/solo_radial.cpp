@@ -356,7 +356,7 @@ static bool g_reportNoteWait = false;  // ... Save was pressed first: the file i
 static std::string g_reportNote;
 static bool g_reportFound = true;      // the state dump's end line was in the log
 static int g_reportPick = 0;           // the map picked on the window's first page (0: the newest)
-static const int SOLO_REPORT_MAPS = 10;
+static const int SOLO_REPORT_MAPS = 8;
 struct ReportMap { std::string map; size_t start, stop; std::vector<std::string> lines; };
 static std::vector<ReportMap> g_reportMaps;   // newest first
 static void ReportDialogOpen();

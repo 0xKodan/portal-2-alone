@@ -49,8 +49,8 @@ TOKENS = {
                               "Lets achievements unlock while playing solo.\\n\\nA change takes effect from the next map."),
     # the bug report window (F8: the plugin writes resource/solo/solo_report.res, SoloReportRes)
     "Solo_ReportTitle": ("버그 리포트", "Bug report"),
-    "Solo_ReportPickInfo": ("최근 진행한 10개의 맵 중 문제가 발생했던 맵을 선택해 주세요.",
-                            "Pick the map where the problem happened, from the last 10 maps you played."),
+    "Solo_ReportPickInfo": ("최근 진행한 8개의 맵 중 문제가 발생했던 맵을 선택해 주세요.",
+                            "Pick the map where the problem happened, from the last 8 maps you played."),
     "Solo_ReportInfo": ("무슨 문제가 있었는지 구체적으로 적어 주세요. 적은 내용과 선택한 맵의 로그가 바탕 화면에 "
                         "텍스트 파일로 저장됩니다. 개인정보는 적지 마세요.",
                         "Tell us what went wrong, in as much detail as you can. Your note and the log of the map you "
