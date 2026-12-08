@@ -10,7 +10,7 @@
 		"tall"					"4"
 		"?online"
 		{
-			"tall"				"5"
+			"tall"				"4"
 		}
 		"?challenge"
 		{
@@ -18,7 +18,7 @@
 		}
 		"?onlinechallenge"
 		{
-			"tall"				"6"
+			"tall"				"5"
 		}
 		"visible"				"1"
 		"enabled"				"1"
@@ -192,6 +192,8 @@
 		"ActivationType"		"1"
 	}
 
+	// solo co-op mod: the partner's gamer tag ("Partner in Science") stays hidden (the game shows it when ?online);
+	// the controls are kept in case the menu's code looks them up
 	"PnlGamerPicBorder"
 	{
 		"ControlName"			"ImagePanel"
@@ -205,10 +207,6 @@
 		"wide"					"f0"
 		"tall"					"50"
 		"visible"				"0"
-		"?online"
-		{
-			"visible"			"1"
-		}
 		"drawcolor_override"	"0 0 0 150"
 		"scaleImage"			"1"
 		"image"					"white"
@@ -227,10 +225,6 @@
 		"wide"					"50"
 		"tall"					"50"
 		"visible"				"0"
-		"?online"
-		{
-			"visible"			"1"
-		}
 		"enabled"				"1"
 		"tabPosition"			"0"
 		"scaleImage"			"1"
@@ -250,10 +244,6 @@
 		"wide"					"0"
 		"tall"					"25"
 		"visible"				"0"
-		"?online"
-		{
-			"visible"			"1"
-		}
 		"enabled"				"1"
 		"tabPosition"			"0"
 		"Font"					"FriendsList"
@@ -276,10 +266,6 @@
 		"wide"					"0"
 		"tall"					"25"
 		"visible"				"0"
-		"?online"
-		{
-			"visible"			"1"
-		}
 		"enabled"				"1"
 		"tabPosition"			"0"
 		"Font"					"FriendsListSmall"

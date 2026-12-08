@@ -777,7 +777,10 @@ static bool SoloGuideRes() {
     _snprintf_s(buf, sizeof(buf), _TRUNCATE,
         "\t\"KeyboardMouse\"\n\t{\n\t\t\"ControlName\"\t\"Frame\"\n\t\t\"fieldName\"\t\"KeyboardMouse\"\n\t\t\"xpos\"\t\"0\"\n"
         "\t\t\"ypos\"\t\"0\"\n\t\t\"wide\"\t\"10\"\n\t\t\"tall\"\t\"%d\"\n\t\t\"autoResize\"\t\"0\"\n\t\t\"visible\"\t\"1\"\n"
-        "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n", n + 1);
+        "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n",
+        // the frame's "tall" counts about 50 layout units (the pause menu: 4 for buttons down to ypos 125); the frame
+        // grows upward from a fixed bottom, so a taller one pushes the top off the screen
+        (25 * n + 45 + 49) / 50);
     r += buf;
     for (int k = 0; k < n; k++) {
         const std::string me = name(k), up = name((k + n - 1) % n), down = name((k + 1) % n);
