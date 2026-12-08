@@ -53,15 +53,20 @@ TOKENS = {
     "Solo_ReportTitle": ("버그 리포트", "Bug report"),
     "Solo_ReportPickInfo": ("최근 진행한 8개의 맵 중 문제가 발생했던 맵을 선택해 주세요.",
                             "Pick the map where the problem happened, from the last 8 maps you played."),
-    "Solo_ReportInfo": ("무슨 문제가 있었는지 구체적으로 적어 주세요. 적은 내용과 선택한 맵의 로그가 바탕 화면에 "
-                        "텍스트 파일로 저장됩니다. 개인정보는 적지 마세요.",
+    "Solo_ReportInfo": ("무슨 문제가 있었는지 구체적으로 적어 주세요. 적은 내용과 선택한 맵의 로그가 개발자의 서버에 "
+                        "전송됩니다. 개인정보는 포함하지 마세요.",
                         "Tell us what went wrong, in as much detail as you can. Your note and the log of the map you "
-                        "picked are saved as a text file on your desktop. Leave out any personal information."),
-    "Solo_ReportSave": ("저장", "Save"),
-    # the save notice (the game's wait screen and message box: ReportNoticeFrame)
-    "Solo_ReportSaving": ("리포트 저장 중...", "Saving the report..."),
-    "Solo_ReportSavedTitle": ("리포트 저장됨", "Report saved"),
-    "Solo_ReportSavedMsg": ("리포트가 성공적으로 저장되었습니다.", "The report was saved."),
+                        "picked are sent to the developer's server. Leave out any personal information."),
+    "Solo_ReportSave": ("보내기", "Send"),
+    # the send notice (the game's wait screen and message box: ReportNoticeFrame); %id% is the server's report number
+    "Solo_ReportSending": ("리포트 전송 중...", "Sending the report..."),
+    "Solo_ReportSentTitle": ("리포트 전송됨", "Report sent"),
+    "Solo_ReportSentMsg": ("리포트가 성공적으로 전송되었습니다.", "The report was sent."),
+    "Solo_ReportSentNum": ("리포트 번호 %id%", "Report number %id%"),
+    "Solo_ReportSendFailTitle": ("리포트 전송 실패", "Report not sent"),
+    "Solo_ReportSendFailMsg": ("알 수 없는 오류로 리포트가 전송되지 않았습니다. 대신 바탕 화면에 저장했습니다.",
+                               "The report could not be sent because of an unknown error. It was saved on your desktop "
+                               "instead."),
     "Solo_ReportFailTitle": ("리포트 저장 실패", "Report not saved"),
     "Solo_ReportFailMsg": ("알 수 없는 오류로 리포트가 저장되지 않았습니다.", "The report could not be saved because of an unknown error."),
     # Options > Keyboard/Mouse > Edit keys: the mod's category (scripts/kb_act.lst in pak02_dir.vpk)
