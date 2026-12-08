@@ -57,7 +57,7 @@ Only keys that were unbound in your config are used. To undo the binds, enter `e
 | N | Action stack: press once to queue the following pings, press again to run them in order |
 | B | Stop the bot (also clears the stack) |
 | TAB | Hold to see the bot's view (split screen) |
-| F8 | Bug report: saves a zip on your desktop (`Portal 2 Alone bug report <date time>.zip`) with the mod's own log lines from the current map (nothing else from your console) and a demo of the map so far, then opens a window where you can describe what happened. Press it right after a bug and attach the zip to your report. The demo can be turned off in Options > Play Solo |
+| F8 | Bug report: opens a window where you can describe what happened. Save puts a zip on your desktop (`Portal 2 Alone bug report <date time>.zip`) with your note, the mod's own log lines from the current map (nothing else from your console) and a demo of the map so far. Press it right after a bug and attach the zip to your report. The demo can be turned off in Options > Play Solo |
 
 ## No-swap badge
 The badge sits in the upper left corner of the HUD on every course map. The first swap fizzles it and leaves a dashed outline.

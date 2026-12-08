@@ -348,11 +348,11 @@ static void MpStatsShutdown() {
 // with only the last map session (from the last "[SOLO] mapspawn on"): the mod's own lines ("[SOLO...") and script
 // errors (compile errors, AN ERROR HAS OCCURED blocks), with Windows user names in paths masked.
 // Answers with: script SoloReportWritten(<1 found | 0 written without the end line>, <lines kept>)
-// The report window opens at once (ReportDialogOpen); the report zip comes once the demo is in too (ReportMaybeDone):
-// see "bug report window" below.
+// The report window opens at once (ReportDialogOpen). Nothing goes on the Desktop unless the player presses Save there:
+// the zip is written then, once the file and the demo are in (ReportMaybeDone). See "bug report window" below.
 static char g_reportId[32] = {0};
-static bool g_reportBusy = false;      // F8 pressed: the zip comes once the file and the demo are in
-static bool g_reportNoteWait = false;  // ... the window's note came first: it goes in then
+static bool g_reportBusy = false;      // F8 pressed: solo_report.txt and solo_report.dem are not both in yet
+static bool g_reportNoteWait = false;  // ... Save was pressed first: the note and the zip come then
 static std::string g_reportNote;
 static void ReportDialogOpen();
 static bool g_reportTxtWait = false;   // ... solo_report.txt is not written yet
@@ -3465,11 +3465,11 @@ static VPANEL FindPanel(VPANEL p, const char* name, int depth) {
 // sends "stop", the file becomes portal2/solo_report.dem and a new recording starts, so the report's demo runs from the
 // map's start to the key press. A demo the player records on their own is left alone: "record" then refuses ("Already
 // recording"), no solo_current.dem appears (DemoFrame looks for 10 s) and the mod sends no "stop".
-// Once solo_report.txt and the demo are in, both go into a zip on the Desktop (ReportZipNew; stored) and the report
-// window opens: the pause menu (gameui_activate), then its keyboard/mouse dialog on resource/solo/solo_report.res
-// (InGameMainMenu's OnCommand "KeyboardMouse", as the Guide page opens it; PatchKbmTitle swaps the .res), with a vgui
-// TextEntry (TxtSoloReport) for the player's own words. "Save" puts them at the top of solo_report.txt and writes the
-// zip again; closing without a note keeps the report as it is.
+// F8 opens the report window at once: the pause menu (gameui_activate), then its keyboard/mouse dialog on
+// resource/solo/solo_report.res (InGameMainMenu's OnCommand "KeyboardMouse", as the Guide page opens it; PatchKbmTitle
+// swaps the .res), with a vgui TextEntry (TxtSoloReport) for the player's own words. Only "Save" puts anything on the
+// Desktop: the words go at the top of solo_report.txt, then it and the demo go into a zip (ReportZipNew; stored).
+// Leaving by the dialog's Done / Esc saves nothing (solo_report.txt and .dem stay in portal2/ only).
 // vtables (client.dll, checked in the disassembly):
 //   vgui::Panel::OnCommand(const char*) = +0x110 (InGameMainMenu: its OnKeyCodePressed calls it with "ReturnToGame");
 //   InGameMainMenu +0x220 the active control (a button: its "KeyboardMouse" branch calls it, no null check)
@@ -3830,6 +3830,12 @@ static void ReportAddNote(const std::string& note) {
     fwrite(text.data(), 1, text.size(), f);
     fclose(f);
     char m[80]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: player's note added (%d bytes)", (int)clean.size()); Log(m);
+}
+// Save: the note (if any) into solo_report.txt, then the zip on the Desktop
+static void ReportSave(const std::string& note) {
+    if (!note.empty()) ReportAddNote(note);
+    else Log("report: saved without a note (empty)");
+    ReportZipNew();
     ReportBundle();
 }
 // the text box's text (UTF-8) next to the window's button; returns the TextEntry (null: none found)
@@ -3862,13 +3868,13 @@ static void ReportDialogCommand(const char* cmd, unsigned int from) {
         void* te = ReportNoteText(from, text, (int)sizeof(text));
         std::string note(text);
         while (!note.empty() && (note.back() == ' ' || note.back() == '\n' || note.back() == '\r')) note.pop_back();
-        if (!note.empty() && g_reportBusy) {   // the file or the demo is not in yet (ReportMaybeDone adds it)
+        if (!te) Log("report: no text box found - saved without a note");
+        if (g_reportBusy) {   // the file or the demo is not in yet: ReportMaybeDone saves then
             g_reportNote = note;
             g_reportNoteWait = true;
-            Log("report: player's note kept until the report is written");
-        } else if (!note.empty()) ReportAddNote(note);
-        else Log(te ? "report: saved without a note (empty)" : "report: no text box found - saved without a note");
-    } else Log("report: window closed without a note");
+            Log("report: saved - the zip comes once the report is written");
+        } else ReportSave(note);
+    } else Log("report: window closed - nothing saved");
     g_reportCloseStep = 1;   // ReportCloseFrame: the dialog, then the pause menu
     g_reportCloseAt = GetTickCount();
 }
@@ -4067,9 +4073,7 @@ static void AfterAdd(const CCommand& args) {
 static void ReportMaybeDone() {
     if (!g_reportBusy || g_reportTxtWait || g_reportDemoWait) return;
     g_reportBusy = false;
-    ReportZipNew();
-    if (g_reportNoteWait) { g_reportNoteWait = false; ReportAddNote(g_reportNote); }   // writes the zip with the note
-    else ReportBundle();
+    if (g_reportNoteWait) { g_reportNoteWait = false; ReportSave(g_reportNote); }
 }
 static void DumpPanels(VPANEL p, int depth, int maxDepth) {
     const char* n = PanelName(p);
