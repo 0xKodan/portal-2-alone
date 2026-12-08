@@ -1,6 +1,7 @@
 // Follow ping: the ping menu's wait wedge outside stack mode (a wait means nothing there) is "follow" - the plugin sends
 // it as that command and draws its own icon (solo_radial.cpp SignifyFunnelRadial, cmd_follow). The bot walks after the
 // human until another order: any other ping (radial.nut SoloRadialDo) or the stop key (commands.nut SoloCmd_Stop).
+// It also ends once the bot is in its exit lift (exitlift.nut): the human has their own tube.
 // While it follows the same wedge is "stop following" (follow_stop, its icon crossed out: the plugin hears of the state
 // from SoloFollowTick, solo_follow 1/0): the bot stops where it is.
 // Each leg is an ordinary move order to the floor under the human (SoloBotCommandMove: doors, exit lifts and all),

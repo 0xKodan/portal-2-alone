@@ -194,6 +194,9 @@
 	SoloPathCancel()
 	SoloBot.move = null
 	SoloBotBrake()
+	// a follow that led the bot here is over: the human is in (or off to) their own tube, and following them on out of
+	// this one walked it into the shut glass ("no way to the lift" as the level-end scene began: mp_coop_lobby_3)
+	SoloFollowCancel("in its exit lift")
 	local other = null
 	local lifts = SoloExitLifts()
 	if ("entry" in lift) lifts = lift.prefix == "track5-" ? SoloHubPaintHatches() : SoloPaintExitLifts()
