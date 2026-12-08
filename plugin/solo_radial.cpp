@@ -238,6 +238,100 @@ static void ProgressSet(const CCommand& args) {
     } else Log("progress save FAILED");
 }
 
+// ---- the hub scoreboard (steps taken, portals placed, portals traveled, hugs) kept across maps ----
+// The game keeps these in CPortalMPStats (server.dll), made when a map starts and deleted when it ends, so every map
+// (the hub included) began at 0. Online co-op sent each player's saved numbers on connect ("mp_stats_data"); in
+// splitscreen nothing comes back. The plugin keeps the totals in <Portal 2>\portal2\SAVE\solo_coop_stats.txt:
+// "steps0 steps1 placed0 placed1 traveled0 traveled1 hugs" (index = team - 2, so the numbers stay with the robot
+// through a swap, which trades teams). The scripts turn it on per map in splitscreen ("solo_mpstats_on", solo/
+// progress.nut): the saved totals go into the new stats object, then the game's own counting goes on from there and
+// changes are written back (at most every few seconds, and at the map's end). Older numbers sent by the client
+// ("mp_stats_data") are dropped while it is on.
+//   CPortalMPStats: +0x20 m_rgPlayerSteps[2], +0x28 m_rgPortalsPlaced[2], +0x30 m_rgPortalsTraveled[2],
+//                   +0x38 m_iTeamTaunts_Hug (networked through the stats entity: SIG_MpStatsModify marks it changed)
+static const int kMpStatN = 7;
+static const int kMpStatOff[kMpStatN] = { 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38 };
+static int g_mpStats[kMpStatN] = {0};          // the totals (saved file, then the game's counts)
+static bool g_mpStatsLoaded = false;
+static bool g_mpStatsOn = false;               // this map: the scripts said splitscreen
+static char* g_mpStatsObj = nullptr;           // the stats object the totals went into
+static bool g_mpStatsDirty = false;
+static ULONGLONG g_mpStatsSavedAt = 0;
+static const ULONGLONG kMpStatsSaveMs = 5000;
+
+static void MpStatsPath(char* out, size_t size) {
+    ProgressPath(out, size);
+    char* s = strrchr(out, '\\');
+    if (s) _snprintf_s(s + 1, size - (s + 1 - out), _TRUNCATE, "solo_coop_stats.txt");
+}
+static void MpStatsLoad() {
+    if (g_mpStatsLoaded) return;
+    g_mpStatsLoaded = true;
+    char path[MAX_PATH + 64], buf[256] = {0}, clean[256];
+    MpStatsPath(path, sizeof(path));
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "rb") == 0 && f) { fread(buf, 1, sizeof(buf) - 1, f); fclose(f); }
+    SanitizeNumbers(buf, clean, sizeof(clean));
+    const char* p = clean;
+    for (int i = 0; i < kMpStatN; i++) {
+        g_mpStats[i] = *p ? atoi(p) : 0;
+        while (*p && *p != ' ') p++;
+        while (*p == ' ') p++;
+    }
+    char m[200];
+    _snprintf_s(m, sizeof(m), _TRUNCATE, "mpstats: loaded steps %d/%d placed %d/%d traveled %d/%d hugs %d",
+        g_mpStats[0], g_mpStats[1], g_mpStats[2], g_mpStats[3], g_mpStats[4], g_mpStats[5], g_mpStats[6]);
+    Log(m);
+}
+static void MpStatsSave() {
+    char path[MAX_PATH + 64], line[160];
+    MpStatsPath(path, sizeof(path));
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "%d %d %d %d %d %d %d",
+        g_mpStats[0], g_mpStats[1], g_mpStats[2], g_mpStats[3], g_mpStats[4], g_mpStats[5], g_mpStats[6]);
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "wb") == 0 && f) { fputs(line, f); fclose(f); g_mpStatsDirty = false; }
+    else Log("mpstats: save FAILED");
+    g_mpStatsSavedAt = GetTickCount64();
+}
+static void MpStatsWrite(char* obj) {
+    typedef int*(__thiscall * ModifyFn)(void* array, int index);
+    auto modify = reinterpret_cast<ModifyFn>(Sig(SIG_MpStatsModify));
+    for (int i = 0; i < kMpStatN; i++) {
+        int* at = modify(obj + kMpStatOff[i], 0);   // (it returns array + index * 4)
+        if (at) *at = g_mpStats[i];
+    }
+}
+static void MpStatsFrame() {
+    if (!g_mpStatsOn) return;
+    char** global = reinterpret_cast<char**>(SigAbs(SIG_MpStatsGlobal));
+    if (!global || !Sig(SIG_MpStatsModify)) return;
+    char* obj = *global;
+    if (!obj) return;
+    bool reset = obj != g_mpStatsObj;
+    if (!reset) {
+        int cur[kMpStatN];
+        bool changed = false;
+        for (int i = 0; i < kMpStatN; i++) {
+            cur[i] = *reinterpret_cast<int*>(obj + kMpStatOff[i]);
+            if (cur[i] < g_mpStats[i]) reset = true;   // counted from 0 again: put the totals back
+            else if (cur[i] != g_mpStats[i]) changed = true;
+        }
+        if (!reset && changed) { memcpy(g_mpStats, cur, sizeof(cur)); g_mpStatsDirty = true; }
+    }
+    if (reset) {
+        MpStatsWrite(obj);
+        if (g_mpStatsObj != obj) Log("mpstats: totals put into this map's scoreboard");
+        else Log("mpstats: the scoreboard was reset - totals put back");
+        g_mpStatsObj = obj;
+    }
+    if (g_mpStatsDirty && GetTickCount64() - g_mpStatsSavedAt >= kMpStatsSaveMs) MpStatsSave();
+}
+static void MpStatsShutdown() {
+    if (g_mpStatsDirty) MpStatsSave();
+    g_mpStatsOn = false;
+    g_mpStatsObj = nullptr;
+}
+
 // ---- bug report file (F8): <Portal 2>\portal2\solo_report.txt ----
 // The console log (solo_console.log) holds everything the console printed - chat, other engine output, weeks of
 // sessions - so it is not something to ask players to post. F8 (SoloCmd_Report) prints its state lines, ends them with
@@ -4295,8 +4389,8 @@ public:
         AchCheatsApply();
         SettingsPush();   // Options > Play Solo (solo/settings.nut)
     }
-    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
-    virtual void LevelShutdown() { g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
+    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void LevelShutdown() { MpStatsShutdown(); g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -4309,6 +4403,12 @@ public:
         LearnEdicts(edict);
         if (solo_path::HandlePathCommand(args)) return PLUGIN_STOP;
         if (_stricmp(args.argv[0], "solo_do") == 0) { ModCmdRun(args, EdictSlot(edict)); return PLUGIN_STOP; }
+        // the hub scoreboard totals (MpStatsFrame): on for this map; the client's own (older) numbers are dropped
+        if (_stricmp(args.argv[0], "solo_mpstats_on") == 0) {
+            if (!g_mpStatsOn) { MpStatsLoad(); g_mpStatsOn = true; g_mpStatsObj = nullptr; Log("mpstats: on"); }
+            return PLUGIN_STOP;
+        }
+        if (_stricmp(args.argv[0], "mp_stats_data") == 0 && g_mpStatsOn) { Log("mpstats: client's mp_stats_data dropped"); return PLUGIN_STOP; }
         // the now key (+solo_now: cfg/solo_binds.cfg sends "cmd1 solo_now 1/0"): it comes down the same way as the
         // ping's signify, in the order the human did them, so each signify knows if the key was held when it was sent
         if (_stricmp(args.argv[0], "solo_now") == 0 && args.argc >= 2) {

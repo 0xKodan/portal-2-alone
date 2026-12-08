@@ -269,6 +269,8 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 		SoloProgress.active = ss
 		SoloLog("progress: splitscreen " + ss)
 		if (ss && GetMapName().find("lobby") != null) SoloProgressWrapHub()
+		// the hub scoreboard (steps, portals, hugs): the plugin keeps the totals across maps (solo_coop_stats.txt)
+		if (ss) SoloServerCmd("cmd1 solo_mpstats_on")
 	}
 	if (!SoloProgress.active || SoloProgress.loaded || SoloProgress.failed) return
 	if (SoloPlayers().len() < 1 || t < SoloProgress.nextTry) return

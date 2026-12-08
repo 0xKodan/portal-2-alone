@@ -73,6 +73,10 @@ enum SoloSigWhere { SIG_CODE, SIG_DATA };
     X(SetupMoveCall, "server.dll", "E8 ?? ?? ?? ?? D9 43 18 8B 55 14 D9 9E B4 0E 00 00", 0, SIG_CODE) \
     X(PortalPlayerPickup, "server.dll", "55 8B EC 56 57 8B F1 E8 ?? ?? ?? ?? 8B 7D 08 3B C7", 0, SIG_CODE) \
     X(PortalPlayerForceDrop, "server.dll", "55 8B EC 83 EC 14 56 8B F1 80 BE 30 16 00 00 00", 0, SIG_CODE) \
+    /* server.dll: the hub scoreboard's numbers (CPortalMPStats, made per map: mov eax, [g_pStats] of its getter; and */ \
+    /* its network array accessor: marks the stats entity changed, returns &array[i]) */ \
+    X(MpStatsGlobal, "server.dll", "A1 ?? ?? ?? ?? 85 C0 75 25 68 18 02 00 00 E8", 1, SIG_CODE) \
+    X(MpStatsModify, "server.dll", "55 8B EC A1 ?? ?? ?? ?? 56 8B F1 85 C0 74 ?? 80 78 58 00 74 ?? 80 48 5C 01 8B 45 08 8D 04 86", 0, SIG_CODE) \
     /* engine.dll: _Host_RunFrame_Sound's S_Update(&audio state) call (signon state 6 picks the state, else null) */ \
     X(SoundUpdateCall, "engine.dll", "83 78 68 06 75 07 68 ?? ?? ?? ?? EB 02 6A 00 E8 ?? ?? ?? ?? 8B 16", 15, SIG_CODE) \
     /* engine.dll: CEngineSoundServices slot 9 IsPlayer(source) and slot 5 GetViewEntity(slot) */ \
