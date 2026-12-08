@@ -60,8 +60,7 @@ TOKENS = {
                         "적은 내용은 리포트와 함께 바탕 화면에 zip 파일로 저장됩니다.",
                         "Tell us what happened and what your partner should have done. "
                         "Your note is saved with the report as a zip file on your desktop."),
-    "Solo_ReportSave": ("설명과 함께 저장", "Save with this note"),
-    "Solo_ReportClose": ("설명 없이 닫기", "Close without a note"),
+    "Solo_ReportSave": ("저장", "Save"),
     # Options > Keyboard/Mouse > Edit keys: the mod's category (scripts/kb_act.lst in pak02_dir.vpk)
     "Solo_KeysTitle": ("홀로 플레이", "Play Solo"),
     "Solo_KeyStop": ("봇 정지", "Bot: stop"),
