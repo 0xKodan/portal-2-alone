@@ -1,6 +1,8 @@
 // solo co-op (from the game's scripts/radialmenu.txt): the portal wedge split in two - portal 1 (West, the game's
 // "portal_place_wall") and portal 2 (East, "portal_place_floor"), see solo/radial.nut SoloSigSlot - and both on open
 // portals too (NorthWest / NorthEast), to put the other colour or move a portal onto that spot
+// The North "countdown" wedge: "follow" outside stack mode (its icon here, the plugin sends it as follow: follow.nut),
+// a wait while stacking (the plugin shows its seconds)
 "RadialMenu"
 {
 	//--------------------------------------------------------------
@@ -9,7 +11,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -28,7 +30,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -57,7 +59,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -81,7 +83,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -105,7 +107,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -129,7 +131,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -153,7 +155,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -177,7 +179,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -196,7 +198,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -216,7 +218,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -237,7 +239,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -256,7 +258,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -280,7 +282,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 			"glados"	"2"
 		}
 		"Center"
@@ -314,7 +316,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 			"glados"	"1"
 		}
 		"Center"
@@ -336,7 +338,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 			"glados"	"2"
 		}
 		"Center"
@@ -364,7 +366,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 			"glados"	"1"
 		}
 		"Center"
@@ -380,7 +382,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 			"glados"	"2"
 		}
 		"Center"
@@ -414,7 +416,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 			"glados"	"1"
 		}
 		"Center"
@@ -436,7 +438,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -475,7 +477,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -515,7 +517,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -559,7 +561,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 		}
 		"Center"
 		{
@@ -604,7 +606,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 			"glados"	"2"
 		}
 		"Center"
@@ -644,7 +646,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 			"glados"	"2"
 		}
 		"Center"
@@ -684,7 +686,7 @@
 		"North"
 		{
 			"command"	"countdown"
-			"icon"		"hud/commands/countdown"
+			"icon"		"solo/cmd_follow"
 			"glados"	"2"
 		}
 		"Center"

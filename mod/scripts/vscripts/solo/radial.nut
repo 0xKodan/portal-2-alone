@@ -3,7 +3,7 @@
 //   CoopPingTool ( a,b )                       - every ping; b = 2 portalable surface / 1 not. Ignored.
 //   signify <cmd> <entindex> <f> <x y z> <nx ny nz>
 //       cmd = the radial choice, same names as scripts/radialmenu.txt:
-//       look, move_here, portal_place_floor, portal_place_wall, portal_enter, portal_exit, countdown,
+//       look, move_here, portal_place_floor, portal_place_wall, portal_enter, portal_exit, countdown, follow,
 //       box_pickup, box_putdown, button_press, button_tall_press, lever_pull ...
 
 ::SoloRadialLog <- []
@@ -342,12 +342,14 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	if (sig.cmd == "look") ::SoloLookPings++   // map hints count them (mapfix/mp_coop_fan.nut)
 	if (::SoloRadialOverride != null && ::SoloRadialOverride(sig)) return
 	if (SoloStackIntercept(sig)) return   // the countdown ping's action stack (stack.nut)
-	// a countdown ping is only a wait on the action stack: outside stack mode the bot does nothing (and keeps doing
-	// what it was doing)
+	// a countdown ping is only a wait on the action stack: outside stack mode the plugin sends that wedge as "follow"
+	// (follow.nut); a countdown here anyway (an old plugin) does nothing
 	if (sig.cmd == "countdown") { ::SoloRadialWaitSecs = 0; SoloLog("countdown ping outside the stack: ignored"); return }
+	if (sig.cmd == "follow") { ::SoloRadialWaitSecs = 0; SoloFollowStart(); return }
 	SoloRadialDo(sig)
 }
 ::SoloRadialDo <- function(sig) {
+	SoloFollowCancel(sig.cmd)   // any other order ends a follow (follow.nut)
 	local ping = SoloSigPing(sig)
 	if (sig.cmd != "look") { SoloUseCancel(); SoloBot.panelWait <- null }
 	if (sig.cmd != "look" && sig.cmd.find("portal") != 0) SoloUse.reach = null   // a button ping re-arms below

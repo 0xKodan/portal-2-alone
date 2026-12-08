@@ -46,7 +46,7 @@ The game's own ping menu is used as is. The actions offered depend on what you p
 | Pick up / put down cube | Picks up a cube, or puts the held cube down there (centered on a cube button) |
 | Ride faith plate | Launches off an Aerial Faith Plate |
 | Ride funnel | Rides an Excursion Funnel |
-| Countdown | A wait in the action stack (1-9 s, set with the mouse wheel). Outside stacking it does nothing |
+| Follow / Countdown | Outside stacking: the bot follows you until you give another order or press stop. While stacking: a wait in the action stack (1-9 s, set with the mouse wheel) |
 
 ### Keys
 Only keys that were unbound in your config are used. To undo the binds, enter `exec solo_unbind` in the console.
