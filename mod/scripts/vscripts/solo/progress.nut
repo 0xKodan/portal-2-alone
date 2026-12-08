@@ -36,6 +36,8 @@
 // reveal of the newest course. The mod stores them in its own progress file instead.
 ::SOLO_HUB_FLAGS_WORD <- 2
 ::SOLO_HUB_SEEN_TUBES <- 1 << 16
+// the hint pointing at the pause menu's Guide was shown (once ever: a new run keeps it, SoloGuideHintCheck)
+::SOLO_HUB_SEEN_GUIDE <- 1 << 17
 
 // keep the engine's own functions (only once each: the root table can outlive a map load)
 if (!("SoloNative" in getroottable())) ::SoloNative <- {}
@@ -110,12 +112,12 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 // but the wave, solo/gesture.nut) is locked again. Nothing to clear (a new player, or calibration loaded again
 // after the run was already cleared) = no-op, so the achievement run state set at the first entry stays.
 ::SoloProgressNewRun <- function() {
-	local any = SoloProgress.hubSeen != 0
+	local any = (SoloProgress.hubSeen & ~SOLO_HUB_SEEN_GUIDE) != 0
 	for (local i = 0; i < SoloProgress.masks.len(); i++) if (SoloProgress.masks[i] != 0 || SoloProgress.badges[i] != 0) any = true
 	if (!any) { SoloLog("calibration entered: no course progress to reset"); return }
 	try { SoloAchRunReset() } catch (e) { SoloLog("achievement error: " + e) }   // reads the old progress first
 	for (local i = 0; i < SoloProgress.masks.len(); i++) { SoloProgress.masks[i] = 0; SoloProgress.badges[i] = 0 }
-	SoloProgress.hubSeen = 0   // a new run shows each course reveal once again
+	SoloProgress.hubSeen = SoloProgress.hubSeen & SOLO_HUB_SEEN_GUIDE   // a new run shows each course reveal once again (not the Guide hint)
 	SoloProgressSave()
 	SoloLog("calibration entered: course progress reset")
 }
@@ -183,6 +185,27 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 	// means calibration is over: create the file now, so the next menu start goes straight to the hub.
 	if (strip(s) == "" && GetMapName().find("lobby") != null) { SoloLog("first hub visit: calibration done - creating the progress file"); SoloProgressSave() }
 	if (SoloProgress.active && GetMapName().find("lobby") != null) SoloHubBoards()
+	SoloGuideHintCheck()
+}
+
+// ---- the first hub visit: a hint (the game's instructor style, the ESC key icon) pointing at the pause menu's Guide.
+// Once ever (SOLO_HUB_SEEN_GUIDE in the progress file); shown a few seconds into the hub, gone after a while.
+::SOLO_GUIDE_HINT <- ["메뉴에서 가이드 확인", "Check the Guide in the menu"]
+::SOLO_GUIDE_HINT_DELAY <- 6.0
+::SOLO_GUIDE_HINT_SECS <- 12.0
+::SoloGuideHintCheck <- function() {
+	if (!SoloProgressUsable() || GetMapName().find("lobby") == null) return
+	if ((SoloProgress.hubSeen & SOLO_HUB_SEEN_GUIDE) != 0) return
+	SoloLater(SOLO_GUIDE_HINT_DELAY, SoloGuideHintShow)
+}
+::SoloGuideHintShow <- function() {
+	if (!Solo.ready) { SoloLater(1.0, SoloGuideHintShow); return }
+	if ((SoloProgress.hubSeen & SOLO_HUB_SEEN_GUIDE) != 0) return
+	SoloProgress.hubSeen = SoloProgress.hubSeen | SOLO_HUB_SEEN_GUIDE
+	SoloProgressSave()
+	SoloHint("solo_hint_guide", SOLO_GUIDE_HINT, "cancelselect")
+	SoloLater(SOLO_GUIDE_HINT_SECS, function() { SoloHintEnd("solo_hint_guide") })
+	SoloLog("hub: guide hint shown")
 }
 
 ::SoloProgressRunWaiters <- function() {
