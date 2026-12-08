@@ -377,6 +377,10 @@ struct SearchState {
     bool running = false;
     Vec from, goal;
     int maxNodes = 3000;
+    // debug: log leap rejections near dbgAt (solo_path_dbg x y r); r 0 = off
+    Vec dbgAt;
+    float dbgR = 0.0f;
+    int dbgLeft = 0;
     bool enableGel = false;
     bool nativeJump = true;
     bool hasGuide = false;
@@ -860,14 +864,22 @@ struct SearchState {
         HeapPush(f, idx);
     }
 
+    void LeapDbg(const Vec& p, const Vec& c, int n, const char* why, float z) {
+        if (dbgR <= 0.0f || dbgLeft <= 0 || FlatLenSq(p - dbgAt) > dbgR * dbgR) return;
+        --dbgLeft;
+        char b[200];
+        snprintf(b, sizeof(b), "leap dbg: (%.0f %.0f %.0f) n%d -> (%.0f %.0f) %s %.1f", p.x, p.y, p.z, n, c.x, c.y, why, z);
+        Log(b);
+    }
+
     void ExpandLeaps(int curIdx, const Vec& d, float stepLen, float gapZ) {
         Vec p = nodes[curIdx].pos;
         float vz = JumpSpeed();
         for (int n = 2; n <= 6; ++n) {
             Vec c = p + d * (stepLen * (float)n);
             Vec f; bool ob = false;
-            if (!FindFloor(c.x, c.y, p.z + STEP_UP + 2.0f, p.z - MAX_DROP, f, ob)) continue;
-            if (f.z < gapZ + JUMP_UP) continue;
+            if (!FindFloor(c.x, c.y, p.z + STEP_UP + 2.0f, p.z - MAX_DROP, f, ob)) { LeapDbg(p, c, n, "nofloor", 0); continue; }
+            if (f.z < gapZ + JUMP_UP) { LeapDbg(p, c, n, "low", f.z); continue; }
             float h = p.z - f.z;
             float L = FlatLen(f - p);
             float walkR = h > 0.0f ? WALK_SPEED * sqrtf(2.0f * h / GRAVITY) : 0.0f;
@@ -875,9 +887,10 @@ struct SearchState {
             float tj = (vz + sqrtf(vz * vz + 2.0f * GRAVITY * hh)) / GRAVITY;
             float jumpR = WALK_SPEED * tj;
             bool needJump = walkR * 0.8f < L - stepLen * 0.5f;
-            if (needJump && jumpR * 0.8f < L - stepLen * 0.5f) continue;
-            if (!ClearBetween(p, f, h < 0.0f ? -h + 4.0f : 0.0f)) continue;
-            if (needJump && Trace({ p.x, p.y, p.z + HEAD }, { c.x, c.y, p.z + HEAD + 48.0f }).hit) continue;
+            if (needJump && jumpR * 0.8f < L - stepLen * 0.5f) { LeapDbg(p, c, n, "far", L); continue; }
+            if (!ClearBetween(p, f, h < 0.0f ? -h + 4.0f : 0.0f)) { LeapDbg(p, c, n, "blocked", f.z); continue; }
+            if (needJump && Trace({ p.x, p.y, p.z + HEAD }, { c.x, c.y, p.z + HEAD + 48.0f }).hit) { LeapDbg(p, c, n, "head", f.z); continue; }
+            LeapDbg(p, c, n, InHazard(f) ? "OK-but-hazard" : "OK", f.z);
             PushNode(curIdx, f, L + 30.0f + (needJump ? 20.0f : 0.0f), needJump ? WP_LEAPJUMP : WP_LEAP, -1, ob);
             return;
         }
@@ -1322,13 +1335,15 @@ struct SearchState {
             int64_t fk = CellKey(f);
             auto fit = nodeByKey.find(fk);
             bool alreadyClosed = (fit != nodeByKey.end() && nodes[fit->second].closed);
-            if (!alreadyClosed) {
-                if (!holes.empty() && InFloorHole(f)) continue;
-                if (!ClearBetween(p, f, dz > 0.0f ? dz + 4.0f : 0.0f)) continue;
+            // (a refused drop into a gap still tries the leap across it: mp_coop_laser_crusher's 20u gap between the
+            // crusher ledge and the soup lift plate - the drop into the soup had no room, and its `continue` skipped
+            // the leap, so the plate was never reached)
+            if (!alreadyClosed && !(!holes.empty() && InFloorHole(f)) && ClearBetween(p, f, dz > 0.0f ? dz + 4.0f : 0.0f)) {
                 WpType type = dz > STEP_UP ? WP_JUMP : (dz < -STEP_UP ? WP_DROP : WP_WALK);
-                if (type == WP_DROP && !DropRoom(p, f)) continue;
-                float cost = stepLen + (type == WP_JUMP ? 40.0f : 0.0f) + (type == WP_DROP ? 8.0f + (-dz) * 0.05f : 0.0f);
-                PushNode(curIdx, f, cost, type, -1, ob);
+                if (type != WP_DROP || DropRoom(p, f)) {
+                    float cost = stepLen + (type == WP_JUMP ? 40.0f : 0.0f) + (type == WP_DROP ? 8.0f + (-dz) * 0.05f : 0.0f);
+                    PushNode(curIdx, f, cost, type, -1, ob);
+                }
             }
             if (dz < -JUMP_UP) ExpandLeaps(curIdx, d, stepLen, f.z);
         }
@@ -1674,8 +1689,14 @@ static bool HandlePathCommand(const CCommand& args) {
     if (_strnicmp(cmd, "solo_path_", 10) != 0) return false;
     const char* sub = cmd + 10;
 
+    if (_stricmp(sub, "dbg") == 0 && args.argc >= 4) {
+        g_path.dbgAt = { (float)atof(args.argv[1]), (float)atof(args.argv[2]), 0.0f };
+        g_path.dbgR = (float)atof(args.argv[3]);
+        return true;
+    }
     if (_stricmp(sub, "begin") == 0 && args.argc >= 10) {
         g_path.Reset();
+        g_path.dbgLeft = 200;
         g_path.id = atoi(args.argv[1]);
         g_path.from = { (float)atof(args.argv[2]), (float)atof(args.argv[3]), (float)atof(args.argv[4]) };
         g_path.goal = { (float)atof(args.argv[5]), (float)atof(args.argv[6]), (float)atof(args.argv[7]) };
