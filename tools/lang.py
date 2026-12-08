@@ -56,51 +56,59 @@ TOKENS = {
     "Solo_KeyPeek": ("봇 시점 보기", "Bot's view"),
     "Solo_KeyReport": ("버그 리포트 저장", "Save bug report"),
     # the pause menu's Guide button (ingamemainmenu_solo.res) and its page (the plugin writes resource/solo/solo_guide.res:
-    # SoloGuideRes): a topic per button on the left, its text on the right. The keys named are the defaults.
+    # SoloGuideRes): a topic per button on the left, its text on the right. The Korean text is the author's own (GLaDOS
+    # talking to the two robots); the English follows it.
     "Solo_GuideButton": ("가이드", "Guide"),
     "Solo_GuideTitle": ("가이드", "Guide"),
-    "Solo_GuidePing": ("봇에게 지시하기", "Directing the bot"),
-    "Solo_GuideDescPing": ("핑 키를 누르고 있으면 라디얼 메뉴가 열립니다. 가리킨 곳에 맞는 행동을 골라 봇에게 지시합니다. 이동, 버튼 누르기, 큐브 집기, 포털 쏘기, 포털 들어가기 같은 것들입니다.\\n\\n"
-                           "핑 키를 짧게 누르면 봇이 그곳을 바라봅니다. 반사 큐브를 들고 있으면 레이저를 그쪽으로 꺾습니다.",
-                           "Hold the ping key to open the radial menu and pick what the bot does at the spot you point at, such as move, press a button, pick up a cube, shoot a portal or go through one.\\n\\n"
-                           "Tap the ping key and the bot looks there. Holding a reflection cube, it turns the laser that way."),
-    "Solo_GuideStop": ("봇 정지", "Stopping the bot"),
-    "Solo_GuideDescStop": ("B를 누르면 봇이 하던 일을 멈춥니다.\\n\\n"
-                           "행동을 쌓는 중에는 짧게 누르면 마지막 행동을 빼고, 길게 누르면 쌓은 행동을 모두 지웁니다. 쌓은 행동을 실행하는 중에는 실행만 멈추고 행동은 남습니다.",
-                           "Press B and the bot stops what it is doing.\\n\\n"
-                           "While stacking, a tap takes the last action off and holding it clears the stack. While a stack runs, it stops the run and keeps the actions."),
+    "Solo_GuideCredit": ("Made by 0xKodan", "Made by 0xKodan"),
+    "Solo_GuidePing": ("파트너 지시하기", "Directing your partner"),
+    "Solo_GuideDescPing": (
+        "네 파트너는 고장났어. 스스로 판단하는 회로가 나갔거든. 원래도 쓰인 적 없는 회로긴 했지만. 핑 키를 꾹 누르면 라디얼 메뉴가 열려. "
+        "그 고철... 그러니까, 네 파트너가 해줬으면 하는 일을 선택해서 명령해라.",
+        "Your partner is broken. Its independent judgment circuit is gone. Not that it was ever used. Hold the ping key and "
+        "the radial menu opens. Pick what you want that scrap heap... I mean, your partner, to do, and give the order."),
+    "Solo_GuideStop": ("파트너 정지하기", "Stopping your partner"),
+    "Solo_GuideDescStop": (
+        "가끔은 가만히 있는 게 도움이 될 때도 있지. 네 파트너가 이상한 짓을 시작하면 B를 눌러서 멈출 수 있다. 아니면, 행동 쌓기 상태에서 "
+        "마지막으로 쌓은 지시 한 개를 취소하거나, 꾹 눌러서 한 번에 모두 버릴 수도 있지. 키는 키 설정에서 변경할 수도 있다. "
+        "행동 쌓기에 대해서는 다음 가이드에서 자세히 설명해주겠다.",
+        "Sometimes standing still is the most helpful thing. When your partner starts doing something strange, press B to "
+        "stop it. Or, while stacking, cancel the last order you stacked, or hold it to throw them all away at once. The key "
+        "can be changed in the key settings. I will explain stacking in detail in the next guide."),
     "Solo_GuideStack": ("행동 쌓기", "Stacking actions"),
-    "Solo_GuideDescStack": ("N을 누르면 행동 쌓기가 시작되어, 그 뒤로 핑으로 지시한 행동이 바로 실행되지 않고 차례로 쌓입니다. 다시 N을 누르면 봇이 쌓은 순서대로 하나씩 실행합니다.\\n\\n"
-                            "Alt를 누른 채 핑하면 쌓지 않고 바로 실행합니다.\\n\\n"
-                            "실행이 끝난 뒤 행동을 남길지는 설정에서 고릅니다. Alt+N으로 실행하면 그 설정을 반대로 적용합니다.",
-                            "Press N to start stacking: actions you ping from then on wait in a list instead of running at once. Press N again and the bot does them one by one, in order.\\n\\n"
-                            "Hold Alt while pinging to have it done at once.\\n\\n"
-                            "Whether the actions stay after a run is set in the options. Alt+N runs the stack the other way."),
-    "Solo_GuideCountdown": ("카운트다운", "Countdown"),
-    "Solo_GuideDescCountdown": ("행동을 쌓는 중에 라디얼 메뉴에서 카운트다운을 고르면 대기가 쌓입니다. 카운트다운을 가리킨 채 휠을 굴리면 1~9초로 바꿀 수 있습니다.\\n\\n"
-                                "대기 뒤에 버튼, 레버, 포털을 쌓으면 봇이 0이 되는 순간에 실행해서, 직접 같이 누르거나 쏠 수 있습니다.\\n\\n"
-                                "카운트다운은 행동 쌓기에서만 동작합니다.",
-                                "While stacking, pick Countdown in the radial menu to stack a wait. Scroll the wheel while pointing at it to set 1 to 9 seconds.\\n\\n"
-                                "Stack a button, lever or portal after it and the bot acts on zero, so you can press or shoot at the same moment.\\n\\n"
-                                "Countdown works only while stacking."),
+    "Solo_GuideDescStack": (
+        "하나하나 지시하는 게 힘들면, 지시를 쌓아 놓고 한 번에 실행시킬 수도 있어. N을 누르면 행동 쌓기가 시작되고, 그 때부터는 지시가 "
+        "행동 쌓기 창에 들어간다. 지시를 충분히 쌓았다면 N을 눌러서 실행해. 마찬가지로 키는 키 설정에서 변경할 수 있어. 앞으로 자주 쓰게 될 거다.",
+        "If giving orders one at a time is too hard for you, you can stack them up and run them all at once. Press N to "
+        "start stacking; from then on your orders go into the stack box. When you have stacked enough, press N to run them. "
+        "This key can be changed in the key settings too. You will be using it a lot."),
     "Solo_GuideSwap": ("스왑", "Swapping"),
-    "Solo_GuideDescSwap": ("H를 누르면 두 캐릭터의 위치, 시점, 포털을 맞바꿉니다. 조작하는 사람은 그대로이고, 봇이 서 있던 자리에서 이어서 플레이합니다.\\n\\n"
-                           "봇에게 맡기기 어려운 일이 있을 때 쓰세요.",
-                           "Press H to trade places with the bot: position, view and portals swap. You keep playing from where the bot stood.\\n\\n"
-                           "Use it when something is hard to leave to the bot."),
+    "Solo_GuideDescSwap": (
+        "지시해야할 곳이 보이지 않거나, 봇이 지시를 잘 따르지 못하면 H를 눌러서 네 정신을 파트너의 육체와 맞바꿀 수 있다. 하지만... "
+        "혼자 다 하는 건 팀워크라고 할 수 없지. 보정 코스와 허브를 제외한 모든 맵에서 스왑을 한 번이라도 사용하면, 맵에 들어가면 왼쪽 위에 보이는 "
+        "배지가 소멸될거야. 배지에 관해서는 다음 가이드에서 자세히 설명해주지.",
+        "If you cannot see where to point, or the bot fails to follow orders, press H to swap your mind into your partner's "
+        "body. But... doing everything yourself is not teamwork. Swap even once on any map except the Calibration Course and the hub, "
+        "and the badge you see in the upper left when the map starts will fizzle. I will explain badges in the next guide."),
     "Solo_GuideBadge": ("노스왑 배지", "No-swap badge"),
-    "Solo_GuideDescBadge": ("한 번도 스왑하지 않고 맵을 끝내면 노스왑 배지를 받습니다. 처음 스왑하는 순간 화면의 배지가 사라집니다.\\n\\n"
-                            "가장 이상적인 플레이는 스왑 없이 봇에게 지시만으로 푸는 것입니다.",
-                            "Finish a map without swapping once to earn the no-swap badge. The badge on screen fizzles at the first swap.\\n\\n"
-                            "The ideal run solves the map by directing the bot alone."),
-    "Solo_GuidePeek": ("봇 시점 보기", "Bot's view"),
-    "Solo_GuideDescPeek": ("Tab을 누르고 있는 동안 봇이 보는 화면을 함께 봅니다.",
-                           "Hold Tab to see what the bot sees."),
+    "Solo_GuideDescBadge": (
+        "한 번도 스왑하지 않고 맵을 끝까지 완료하면, 노스왑 배지를 지급해준다. 노스왑 배지는 허브의 레벨 선택 패널에서 확인할 수 있고, "
+        "보유하지 않았다면 윤곽선으로 표시 될거야. 얻는 게 그렇게 어렵진 않으니, 다 모으는 걸 목표로 하는 걸 추천하지.",
+        "Finish a map without swapping once and you are issued a no-swap badge. You can check them on the level select "
+        "panels in the hub; the ones you do not have show as outlines. They are not that hard to get, so I recommend you aim "
+        "to collect them all."),
+    "Solo_GuidePeek": ("봇 시점 보기", "Partner's view"),
+    "Solo_GuideDescPeek": (
+        "네 파트너가 네 지시를 잘 따르고 있는지 확인하고 싶다면, Tab을 누르면 돼. 누르고 있는 동안, 오른쪽 아래에 네 파트너가 보는 장면이 "
+        "똑같이 보이지. 이상한 짓을 할 수도 있으니 항상 감시하라고.",
+        "If you want to check that your partner is following your orders, press Tab. While you hold it, the lower right "
+        "shows exactly what your partner sees. It might do something strange, so always keep an eye on it."),
     "Solo_GuideReport": ("버그 리포트", "Bug reports"),
-    "Solo_GuideDescReport": ("봇이 이상하게 움직이면 그 자리에서 F8을 누르세요. 상황이 게임 폴더 안 portal2 폴더의 solo_report.txt에 저장됩니다.\\n\\n"
-                             "키는 설정 > 키보드/마우스의 '홀로 플레이' 항목에서 바꿀 수 있습니다.",
-                             "If the bot acts strangely, press F8 right there. The situation is saved to solo_report.txt in the game's portal2 folder.\\n\\n"
-                             "The keys can be changed under 'Play Solo' in Options > Keyboard/Mouse."),
+    "Solo_GuideDescReport": (
+        "네 파트너가 이상하면... 음, 그러니까, 평소보다 더 이상하면, F8을 눌러서 버그 리포트를 전송해라. 내가 직접 확인하고, 네 파트너를 "
+        "조금 고쳐볼 것을 고려해볼 것을 고민해보지.",
+        "If your partner acts strange... well, I mean, stranger than usual, press F8 to send a bug report. I will look at it "
+        "myself, and think about considering fixing your partner a little."),
     # the game's own token (pause menu > Go to Calibration Course, its confirmation): entering calibration resets the
     # whole Play Solo run (solo/progress.nut SoloProgressNewRun). AddFile puts a token already loaded over the game's.
     "Portal2UI_GoToCalibrationConfMsg": (

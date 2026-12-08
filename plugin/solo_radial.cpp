@@ -761,7 +761,6 @@ static const SoloGuideTopic g_guide[] = {
     { "ping", "#Solo_GuidePing", "#Solo_GuideDescPing" },
     { "stop", "#Solo_GuideStop", "#Solo_GuideDescStop" },
     { "stack", "#Solo_GuideStack", "#Solo_GuideDescStack" },
-    { "countdown", "#Solo_GuideCountdown", "#Solo_GuideDescCountdown" },
     { "swap", "#Solo_GuideSwap", "#Solo_GuideDescSwap" },
     { "badge", "#Solo_GuideBadge", "#Solo_GuideDescBadge" },
     { "peek", "#Solo_GuidePeek", "#Solo_GuideDescPeek" },
@@ -774,13 +773,24 @@ static bool SoloGuideRes() {
     auto name = [](int k) { return k == 0 ? std::string("BtnEditBindings") : std::string("BtnSoloGuide_") + g_guide[k].id; };
     std::string r = "\"Resource/UI/BaseModUI/KeyboardMouse.res\"\n{\n";
     char buf[768];
+    // the frame's "tall" counts about 50 layout units (the pause menu: 4 for buttons down to ypos 125); the frame
+    // grows upward from a fixed bottom, so a taller one pushes the top off the screen. One row more than the buttons
+    // need: the credit goes under them.
+    const int frameTall = (25 * n + 45 + 25 + 49) / 50;
     _snprintf_s(buf, sizeof(buf), _TRUNCATE,
         "\t\"KeyboardMouse\"\n\t{\n\t\t\"ControlName\"\t\"Frame\"\n\t\t\"fieldName\"\t\"KeyboardMouse\"\n\t\t\"xpos\"\t\"0\"\n"
         "\t\t\"ypos\"\t\"0\"\n\t\t\"wide\"\t\"10\"\n\t\t\"tall\"\t\"%d\"\n\t\t\"autoResize\"\t\"0\"\n\t\t\"visible\"\t\"1\"\n"
         "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n",
-        // the frame's "tall" counts about 50 layout units (the pause menu: 4 for buttons down to ypos 125); the frame
-        // grows upward from a fixed bottom, so a taller one pushes the top off the screen
-        (25 * n + 45 + 49) / 50);
+        frameTall);
+    r += buf;
+    // the author's credit under the topic buttons
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+        "\t\"LblSoloGuideCredit\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloGuideCredit\"\n"
+        "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"%d\"\n\t\t\"wide\"\t\"170\"\n\t\t\"tall\"\t\"20\"\n"
+        "\t\t\"visible\"\t\"1\"\n\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n"
+        "\t\t\"Font\"\t\"VideoSettingsDescription\"\n\t\t\"labelText\"\t\"#Solo_GuideCredit\"\n\t\t\"textAlignment\"\t\"west\"\n"
+        "\t\t\"fgcolor_override\"\t\"110 110 110 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n",
+        frameTall * 50 - 30);
     r += buf;
     for (int k = 0; k < n; k++) {
         const std::string me = name(k), up = name((k + n - 1) % n), down = name((k + 1) % n);
@@ -806,7 +816,7 @@ static bool SoloGuideRes() {
             "\t\t\"Font\"\t\"VideoSettingsDescription\"\n\t\t\"labelText\"\t\"%s\"\n\t\t\"textAlignment\"\t\"north-west\"\n"
             "\t\t\"wrap\"\t\"1\"\n\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n"
             "\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n",
-            me.c_str(), me.c_str(), 25 * n - 15, k == 0 ? 1 : 0, g_guide[k].desc);
+            me.c_str(), me.c_str(), frameTall * 50 - 70, k == 0 ? 1 : 0, g_guide[k].desc);   // (down to the frame's foot)
         r += buf;
     }
     r += kSoloOptionsResHidden;
