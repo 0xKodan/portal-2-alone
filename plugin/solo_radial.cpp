@@ -347,8 +347,9 @@ static void MpStatsShutdown() {
 // the last maps in the log (ReportScan; "[SOLO] mapspawn on" starts one, a map loaded again right after itself stays
 // one entry). Once the end line is in the log (GameFrame tries again), ReportWrite keeps for each of those maps only
 // the mod's own lines ("[SOLO...") and script errors (compile errors, AN ERROR HAS OCCURED blocks), with Windows user
-// names in paths masked. Nothing is written until the window's Save (ReportSave): then the picked map's lines and the
-// player's note go into a text file on the Desktop and into portal2/solo_report.txt.
+// names in paths masked. Nothing is written or sent until the window's Save (ReportBuild, ReportNoticeFrame): then the
+// picked map's lines and the player's note go to the report server and into portal2/solo_report.txt (and onto the
+// Desktop if sending fails).
 // Answers with: script SoloReportWritten(<1 found | 0 cut without the end line>, <lines of the newest map>)
 static char g_reportId[32] = {0};
 static bool g_reportBusy = false;      // F8 pressed: the log is not cut into maps yet
@@ -359,7 +360,6 @@ static const int SOLO_REPORT_MAPS = 8;
 struct ReportMap { std::string map; size_t start, stop; std::vector<std::string> lines; };
 static std::vector<ReportMap> g_reportMaps;   // newest first
 static void ReportDialogOpen();
-static bool ReportSave(const std::string& note);
 static int g_reportTries = 0;                     // GameFrame retries while the end line is not in the log yet
 static const int SOLO_REPORT_TRIES = 90;          // every 4 ticks: about 6 s at 60 ticks/s
 static const long SOLO_REPORT_TAIL = 32L << 20;   // read at most the log's last 32 MB
@@ -3479,12 +3479,14 @@ static VPANEL FindPanel(VPANEL p, const char* name, int depth) {
     return 0;
 }
 
+#include "solo_report_upload.h"
+
 // ---- bug report window (F8) ----
 // F8 opens the report window at once: the pause menu (gameui_activate), then its keyboard/mouse dialog on
 // resource/solo/solo_report.res (InGameMainMenu's OnCommand "KeyboardMouse", as the Guide page opens it; PatchKbmTitle
 // swaps the .res). Page 1: a button for each of the last maps (g_reportMaps); one closes the dialog and opens it again
 // on page 2, a vgui TextEntry (TxtSoloReport) for the player's own words and Save. Only Save writes anything
-// (ReportSave); the dialog's Done / Esc leave without a report.
+// (sends it: ReportNoticeFrame); the dialog's Done / Esc leave without a report.
 // vtables (client.dll, checked in the disassembly):
 //   vgui::Panel::OnCommand(const char*) = +0x110 (InGameMainMenu: its OnKeyCodePressed calls it with "ReturnToGame");
 //   InGameMainMenu +0x220 the active control (a button: its "KeyboardMouse" branch calls it, no null check)
@@ -3528,12 +3530,16 @@ static std::wstring ReportDesktopFile(const SYSTEMTIME& t, bool& onDesktop) {
     return std::wstring(dir) + L"\\" + wname;
 }
 
-// Save: the picked map's lines with the player's note at the top, on the Desktop and as portal2/solo_report.txt
-static bool ReportSave(const std::string& note) {
-    if (g_reportMaps.empty()) { Log("report: no map to save"); return false; }
+// The report: the picked map's lines with the player's note at the top ("" with no map). Save sends it to the report
+// server (solo_report_upload.h) and keeps a copy as portal2/solo_report.txt; it goes on the Desktop only when sending
+// fails (ReportSaveDesktop), so the player still has it.
+static SYSTEMTIME g_reportTime;       // when the report was built: the Desktop file's name
+static std::string ReportBuild(const std::string& note) {
+    if (g_reportMaps.empty()) { Log("report: no map to save"); return std::string(); }
     const int pick = g_reportPick < (int)g_reportMaps.size() ? g_reportPick : 0;
     const ReportMap& m = g_reportMaps[pick];
-    SYSTEMTIME t; GetLocalTime(&t);
+    SYSTEMTIME& t = g_reportTime;
+    GetLocalTime(&t);
     char buf[256];
     _snprintf_s(buf, sizeof(buf), _TRUNCATE, "Portal 2 Alone bug report - %04d-%02d-%02d %02d:%02d:%02d\nMap: %s%s\n",
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, m.map.c_str(), pick == 0 ? "" : " (not the map F8 was pressed on)");
@@ -3550,16 +3556,20 @@ static bool ReportSave(const std::string& note) {
     GameDirFile("solo_report.txt", path, sizeof(path));
     FILE* f = nullptr;
     if (fopen_s(&f, path, "wb") == 0 && f) { fwrite(out.data(), 1, out.size(), f); fclose(f); }
+    char msg[200];
+    _snprintf_s(msg, sizeof(msg), _TRUNCATE, "report: built - map %s, %d lines, note %d bytes, %d bytes in all",
+        m.map.c_str(), (int)m.lines.size(), (int)clean.size(), (int)out.size());
+    Log(msg);
+    return out;
+}
+static bool ReportSaveDesktop(const std::string& out) {
     bool onDesktop = false;
-    const std::wstring file = ReportDesktopFile(t, onDesktop);
+    const std::wstring file = ReportDesktopFile(g_reportTime, onDesktop);
     HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     DWORD wrote = 0;
     const bool ok = h != INVALID_HANDLE_VALUE && WriteFile(h, out.data(), (DWORD)out.size(), &wrote, nullptr) && wrote == out.size();
     if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
-    char msg[200];
-    _snprintf_s(msg, sizeof(msg), _TRUNCATE, "report: saved %s - map %s, %d lines, note %d bytes%s", ok ? (onDesktop ? "on the Desktop" : "in the game folder") : "NOWHERE (could not write)",
-        m.map.c_str(), (int)m.lines.size(), (int)clean.size(), "");
-    Log(msg);
+    Log(ok ? (onDesktop ? "report: saved on the Desktop" : "report: saved in the game folder") : "report: saved NOWHERE (could not write)");
     return ok;
 }
 
@@ -3901,16 +3911,32 @@ static void ReportCloseFrame() {
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("report: fault closing the window"); g_reportCloseStep = 0; }
 }
 
-// Save shows the game's own wait screen ("Saving the report...") and then its message box ("Report saved" or "Report
-// not saved") over the pause menu, so the player sees that it worked; OK goes back to the game. BaseModUI calls (sigs
-// UiGameDataGet .. UiConfirmOpenSite): CUIGameData::Get()->OpenWaitScreen / CloseWaitScreen, and
+// Save shows the game's own wait screen ("Sending the report...") while the report goes to the server
+// (solo_report_upload.h, on its own thread), then its message box over the pause menu: "Report sent" with the server's
+// report number, "Report not sent" (saved on the Desktop instead) or "Report not saved"; OK goes back to the game.
+// BaseModUI calls (sigs UiGameDataGet .. UiConfirmOpenSite): CUIGameData::Get()->OpenWaitScreen / CloseWaitScreen, and
 // CBaseModPanel::GetSingleton().OpenWindow(WT_GENERICCONFIRMATION = 0xC, pause menu, true, null)->SetUsageData(data).
-// GenericConfirmation::Data_t (0x30 bytes, its constructor zeroes them): +0 title, +4 message, +0xC OK button on,
-// +0x10 OK callback (void(*)(), called after the box closed), +0x14 OK button text (null: "OK").
-// Without those (a sig missing) the file is still written and the window just closes as before.
-static int g_noticeStep = 0;          // 1 close the dialog, 2 wait screen, 3 save, 4 message box
+// GenericConfirmation::Data_t (0x30 bytes, its constructor zeroes them; SetUsageData copies it): +0 title, +4 message,
+// +8 message as wide text (used instead of +4 when set: a label built from it as is), +0xC OK button on, +0x10 OK
+// callback (void(*)(), called after the box closed), +0x14 OK button text (null: "OK").
+// Without those (a sig missing) the report is still sent and the window just closes as before.
+static int g_noticeStep = 0;          // 1 close the dialog, 2 wait screen, 3 build and send, 5 sending, 4 message box
 static DWORD g_noticeAt = 0;
-static bool g_noticeOk = false;
+static int g_noticeResult = 2;        // 0 sent, 1 not sent (saved on the Desktop), 2 not saved anywhere
+static int g_noticeId = 0;            // the server's report number
+static std::string g_noticeText;      // the report while it is sent
+static const DWORD SOLO_REPORT_SEND_WAIT = 40000;   // ms; WinHTTP gives up by itself within about 30 s
+
+// localize.dll's Find (ILocalize slot 10, as LoadLocalization): a token's text, null when unknown
+static const wchar_t* LocFind(const char* token) {
+    HMODULE lm = GetModuleHandleA("localize.dll");
+    CreateInterfaceFn ci = lm ? (CreateInterfaceFn)GetProcAddress(lm, "CreateInterface") : nullptr;
+    void* loc = ci ? ci("Localize_001", nullptr) : nullptr;
+    if (!loc) return nullptr;
+    typedef wchar_t*(__thiscall * FindFn)(void*, const char*);
+    __try { return reinterpret_cast<FindFn>((*reinterpret_cast<void***>(loc))[10])(loc, token); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
 static void* UiGameData() {
     typedef void* (*Fn)();
     char* f = Sig(SIG_UiGameDataGet);
@@ -3942,7 +3968,7 @@ static void ReportNoticeStart() {
     g_noticeStep = 1;
     g_noticeAt = GetTickCount();
 }
-static void ReportNoticeBox(bool ok) {
+static void ReportNoticeBox(int result) {
     char* site = Sig(SIG_UiConfirmOpenSite);
     typedef void* (*SingletonFn)();
     typedef void* (__thiscall * OpenFn)(void*, const int*, void*, bool, void*);
@@ -3957,11 +3983,61 @@ static void ReportNoticeBox(bool ok) {
     if (!box) { Log("report: no message box"); ReportNoticeOkPressed(); return; }
     static char data[0x30];
     memset(data, 0, sizeof(data));
-    *reinterpret_cast<const char**>(data + 0x0) = ok ? "#Solo_ReportSavedTitle" : "#Solo_ReportFailTitle";
-    *reinterpret_cast<const char**>(data + 0x4) = ok ? "#Solo_ReportSavedMsg" : "#Solo_ReportFailMsg";
+    static const char* const kTitle[] = { "#Solo_ReportSentTitle", "#Solo_ReportSendFailTitle", "#Solo_ReportFailTitle" };
+    static const char* const kMsg[] = { "#Solo_ReportSentMsg", "#Solo_ReportSendFailMsg", "#Solo_ReportFailMsg" };
+    if (result < 0 || result > 2) result = 2;
+    *reinterpret_cast<const char**>(data + 0x0) = kTitle[result];
+    *reinterpret_cast<const char**>(data + 0x4) = kMsg[result];
+    // sent: the message and the report number under it ("Report number #142"), as wide text (+8)
+    static std::wstring sent;
+    const wchar_t* msg = result == 0 && g_noticeId > 0 ? LocFind("Solo_ReportSentMsg") : nullptr;
+    const wchar_t* num = msg ? LocFind("Solo_ReportSentNum") : nullptr;
+    if (num) {
+        wchar_t id[16];
+        _snwprintf_s(id, 16, _TRUNCATE, L"#%d", g_noticeId);
+        std::wstring n(num);
+        const size_t at = n.find(L"%id%");
+        if (at != std::wstring::npos) n.replace(at, 4, id); else n += std::wstring(L" ") + id;
+        sent = std::wstring(msg) + L"\n" + n;
+        *reinterpret_cast<const wchar_t**>(data + 0x8) = sent.c_str();
+    }
     data[0xC] = 1;
     *reinterpret_cast<void(**)()>(data + 0x10) = &ReportNoticeOkPressed;
     reinterpret_cast<SetFn>(Sig(SIG_UiConfirmSetData))(box, data);
+}
+// steps 3 and 5: build the report and send it, then wait for the server (true: still waiting). Sets g_noticeResult.
+// (Its own function: ReportNoticeFrame's __try cannot hold the strings.)
+static bool ReportNoticeSend(DWORD now) {
+    if (g_noticeStep == 3) {
+        // the log cut into maps (ReportWrite) and a moment on the screen first
+        if (g_reportBusy || now - g_noticeAt < 800) return true;
+        g_noticeText = ReportBuild(g_reportNote);
+        g_noticeId = 0;
+        if (g_noticeText.empty()) g_noticeResult = 2;
+        else if (ReportUploadStart(g_noticeText, g_langEn ? "en" : "ko")) {
+            Log("report: sending");
+            g_noticeStep = 5;
+            g_noticeAt = now;
+            return true;
+        } else {
+            Log("report: could not start sending");
+            g_noticeResult = ReportSaveDesktop(g_noticeText) ? 1 : 2;
+        }
+    } else {
+        int status = 0, id = 0;
+        const bool done = ReportUploadPoll(&status, &id) != 0;
+        const bool late = !done && now - g_noticeAt > SOLO_REPORT_SEND_WAIT;
+        if (!done && !late) return true;
+        char m[160];
+        if (late) _snprintf_s(m, sizeof(m), _TRUNCATE, "report: no answer from the server in %d s", (int)(SOLO_REPORT_SEND_WAIT / 1000));
+        else _snprintf_s(m, sizeof(m), _TRUNCATE, "report: server answered %d (report #%d, error %u, %d ms)", status, id,
+            (unsigned)g_uploadErr, (int)(now - g_noticeAt));
+        Log(m);
+        if (done && status == 200) { g_noticeResult = 0; g_noticeId = id; }
+        else g_noticeResult = ReportSaveDesktop(g_noticeText) ? 1 : 2;
+    }
+    g_noticeText.clear();
+    return false;
 }
 static void ReportNoticeFrame() {
     const DWORD now = GetTickCount();
@@ -3989,15 +4065,13 @@ static void ReportNoticeFrame() {
             ReportMenuHide(true);
             if (FindPanelSafe(GameUiPanel(), "LblSoloReportInfo", 10) && now - g_noticeAt < 2000) return;
             void* ui = ReportNoticeReady() ? UiGameData() : nullptr;
-            if (ui) reinterpret_cast<OpenWaitFn>(Sig(SIG_UiOpenWaitScreen))(ui, "#Solo_ReportSaving", 0.0f, nullptr);
+            if (ui) reinterpret_cast<OpenWaitFn>(Sig(SIG_UiOpenWaitScreen))(ui, "#Solo_ReportSending", 0.0f, nullptr);
             else Log("report: no wait screen (a BaseModUI sig is missing)");
             g_noticeStep = 3;
             g_noticeAt = now;
-        } else if (g_noticeStep == 3) {
+        } else if (g_noticeStep == 3 || g_noticeStep == 5) {
             ReportMenuHide(true);
-            // the log cut into maps (ReportWrite) and a moment on the screen first
-            if (g_reportBusy || now - g_noticeAt < 800) return;
-            g_noticeOk = ReportSave(g_reportNote);
+            if (ReportNoticeSend(now)) return;
             void* ui = ReportNoticeReady() ? UiGameData() : nullptr;
             if (!ui) { g_noticeStep = 0; ReportNoticeOkPressed(); return; }
             reinterpret_cast<CloseWaitFn>(Sig(SIG_UiCloseWaitScreen))(ui, nullptr, nullptr);
@@ -4017,7 +4091,7 @@ static void ReportNoticeFrame() {
                 Log(ws ? "report: wait screen closed" : "report: the wait screen is not the class expected - left up");
             }
             g_noticeStep = 0;
-            ReportNoticeBox(g_noticeOk);
+            ReportNoticeBox(g_noticeResult);
         }
     } __except (ReportFaultFilter(GetExceptionInformation())) {
         char m[160]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: fault in the save notice (step %d, code %08X at client.dll+%X)",
@@ -4167,6 +4241,15 @@ static void ReportUiTest(const CCommand& args) {
         return;
     }
     if (_stricmp(args.argv[1], "testdir") == 0) { g_reportNoDesktop = true; Log("report test: files go to the game folder"); return; }
+    // "url <url>": send to another server (a local "wrangler dev"); the console splits the url at each ':', so the
+    // pieces are joined back without spaces
+    if (_stricmp(args.argv[1], "url") == 0 && args.argc >= 3) {
+        std::string u;
+        for (int i = 2; i < args.argc; i++) u += args.argv[i];
+        g_reportUploadUrl = std::wstring(u.begin(), u.end());
+        Log(("report test: sending to " + u).c_str());
+        return;
+    }
     VPANEL box = ReportUiBox();
     if (!box) { Log("report test: no window"); return; }
     g_reportCmdAt = 0;
@@ -5468,7 +5551,7 @@ public:
         if (_stricmp(args.argv[0], "solo_progress_get") == 0) { ProgressGet(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_binds_check") == 0) { SoloBindsCheck(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_report_write") == 0 && args.argc >= 2) { ReportRequest(args.argv[1]); return PLUGIN_STOP; }
-        // tests: solo_report_ui testdir | map <n> | text <words...> | text hex <utf-8 hex> | ime <utf-8 hex> | send | close
+        // tests: solo_report_ui testdir | url <url> | map <n> | text <words...> | text hex <utf-8 hex> | ime <utf-8 hex> | send | close
         // - the report window without real keys
         if (_stricmp(args.argv[0], "solo_report_ui") == 0 && args.argc >= 2) { ReportUiTest(args); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_after") == 0) { AfterAdd(args); return PLUGIN_STOP; }
