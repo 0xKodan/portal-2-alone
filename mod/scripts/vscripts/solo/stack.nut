@@ -539,7 +539,7 @@ Solo.tickFns.append(SoloStackTick)
 	} else {
 		lines.append(SoloL("행동 쌓기", "Stacking"))
 		foreach (i, it in SoloStack.items) lines.append((i + 1) + ". " + SoloStackName(it))
-		lines.append(SoloL("N: 실행   B: 취소", "N: Run   B: Cancel"))
+		lines.append(SoloL("N: 실행   B: 실행 취소", "N: Run   B: Undo"))
 	}
 	local msg = ""
 	foreach (i, l in lines) msg += (i > 0 ? "\n" : "") + l
