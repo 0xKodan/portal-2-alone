@@ -7,10 +7,10 @@
 		"xpos"					"0"
 		"ypos"					"0"
 		"wide"					"5"
-		"tall"					"3"
+		"tall"					"4"
 		"?online"
 		{
-			"tall"				"3"
+			"tall"				"4"
 		}
 		"?challenge"
 		{
