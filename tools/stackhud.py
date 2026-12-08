@@ -190,7 +190,7 @@ ART_ICONS = {
     "follow_art": "cmd_follow",             # follow the human (the ping menu's wait wedge outside stack mode): a walking
                                             # pair, the bot ghosted grey behind the human (made with Codex)
     "follow_stop_art": "cmd_follow_stop",   # stop following (the same wedge while the bot follows): follow_art
-                                            # ghosted (0.42 of its ink) under a bold X
+                                            # with its arrow (the way on) turned into an X
     "bot_die_art": "cmd_bot_die",           # the bot dies (bot_die: goo / a deadly pit's menu): the chamber signs'
                                             # goo pictogram (materials/signage/signage_overlay_toxic), its frame cut off
 }
