@@ -217,3 +217,51 @@
 	d.asked = false
 }
 Solo.tickFns.append(SoloDriveTick)
+
+// ---- facing while walking ----
+// The walk input is split along the usercmd's own view (SoloBotDriveWish, pitch 998), so where the head looks does not
+// change the move: turning it is only for looks. A single "setang" every 0.3 s turned it in visible snaps, so the walk
+// only names the yaw it wants (SoloBotFaceYaw, every tick) and this tick turns the head there a little per tick - eased
+// toward the end, capped at SOLO_LOOK_RATE. Not inside a funnel (the beam moves the body along the real view, so that
+// one turns at once, SoloBotDriveWish) nor while a shot or a laser owns the view. A turn made at once somewhere else
+// (an aim, the face-off before a jump, a swap) is picked up from the real eye angles, so the head never turns back.
+::SOLO_LOOK_RATE <- 540.0     // deg/s at most
+::SOLO_LOOK_EASE <- 14.0      // 1/s: the part of the remaining turn taken per second, before the cap
+::SOLO_LOOK_HOLD <- 0.25      // s: a wanted yaw not renewed for this long is dropped (the walk is over)
+::SoloLook <- { want = null, wantT = -100.0, cur = null, sentT = -100.0, lastT = -100.0 }
+
+::SoloBotFaceYaw <- function(yaw) {
+	local l = SoloLook
+	l.want = yaw; l.wantT = Time()
+}
+// b - a in (-180, 180]
+::SoloYawDiff <- function(a, b) {
+	local d = b - a
+	while (d > 180.0) d -= 360.0
+	while (d <= -180.0) d += 360.0
+	return d
+}
+::SoloLookTick <- function(t) {
+	local l = SoloLook, dt = t - l.lastT
+	l.lastT = t
+	if (l.want == null) return
+	local bot = Solo.bot
+	if (!Solo.ready || bot == null || !bot.IsValid() || t - l.wantT > SOLO_LOOK_HOLD || SoloBot.act != null ||
+		SoloLaserHoldsView() || SoloBotInFunnel()) { l.want = null; l.cur = null; return }
+	if (dt <= 0.0 || dt > 0.1) dt = 0.015
+	// start from the real view after a pause or when something else turned the head (the eye tracker lags a tick or
+	// two behind a setang: at most ~16 deg at the cap)
+	local eye = SoloEyeAngles("bot").y
+	if (l.cur == null || t - l.sentT > 0.1 || fabs(SoloYawDiff(l.cur, eye)) > 25.0) l.cur = eye
+	local diff = SoloYawDiff(l.cur, l.want)
+	if (fabs(diff) < 0.5) return
+	local k = SOLO_LOOK_EASE * dt
+	local step = diff * (k > 1.0 ? 1.0 : k), cap = SOLO_LOOK_RATE * dt
+	if (step > cap) step = cap
+	else if (step < -cap) step = -cap
+	if (fabs(step) < 0.5) step = diff > 0 ? (diff < 0.5 ? diff : 0.5) : (diff > -0.5 ? diff : -0.5)
+	l.cur += step
+	l.sentT = t
+	SoloServerCmd(format("cmd2 setang 0 %.2f 0", l.cur))   // (not SoloBotCmd: that ends this turn)
+}
+Solo.tickFns.append(SoloLookTick)
