@@ -3677,15 +3677,16 @@ static bool SoloReportRes() {
          "\t\t\"maxchars\"\t\"1000\"\n\t\t\"unicode\"\t\"1\"\n"
          "\t\t\"fgcolor_override\"\t\"255 255 255 255\"\n\t\t\"bgcolor_override\"\t\"40 40 40 255\"\n\t}\n";
     char buf[640];
-    const char* btn[2][3] = { { "BtnEditBindings", "#Solo_ReportSave", "SoloReportSend" },
-                              { "BtnSoloReportClose", "#Solo_ReportClose", "SoloReportClose" } };
-    for (int k = 0; k < 2; k++) {
+    // one button: the report itself is already saved at F8, so leaving by the dialog's own Done (or Esc) is
+    // "without a note" (a second "close" button only said the same thing again)
+    const char* btn[1][3] = { { "BtnEditBindings", "#Solo_ReportSave", "SoloReportSend" } };
+    for (int k = 0; k < 1; k++) {
         _snprintf_s(buf, sizeof(buf), _TRUNCATE,
             "\t\"%s\"\n\t{\n\t\t\"ControlName\"\t\"BaseModHybridButton\"\n\t\t\"fieldName\"\t\"%s\"\n"
             "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"%d\"\n\t\t\"wide\"\t\"240\"\n\t\t\"tall\"\t\"20\"\n\t\t\"visible\"\t\"1\"\n\t\t\"enabled\"\t\"1\"\n"
             "\t\t\"tabPosition\"\t\"0\"\n\t\t\"wrap\"\t\"1\"\n\t\t\"navUp\"\t\"%s\"\n\t\t\"navDown\"\t\"%s\"\n"
             "\t\t\"labelText\"\t\"%s\"\n\t\t\"style\"\t\"DefaultButton\"\n\t\t\"command\"\t\"%s\"\n\t}\n",
-            btn[k][0], btn[k][0], 165 + 25 * k, btn[1 - k][0], btn[1 - k][0], btn[k][1], btn[k][2]);
+            btn[k][0], btn[k][0], 165 + 25 * k, btn[k][0], btn[k][0], btn[k][1], btn[k][2]);
         r += buf;
     }
     r += kSoloOptionsResHidden;
