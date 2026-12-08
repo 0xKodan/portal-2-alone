@@ -2437,14 +2437,14 @@ static void ShowPing(void* target, const float* pos, const float* normal, int pi
     if (command && strcmp(command, "button_press") == 0) icon = "icon_floor_put";
     if (command && strcmp(command, "move_here") == 0 && g_pingOwn && g_menuOnFloorButton) icon = "icon_floor_stand";
     if (command && strcmp(command, "look") == 0 && g_botHands == 2) icon = "icon_laser_cube";
-    // bot_die: the icon alone, no floor mark under it (the "command_target_ping" particle, drawn only while the icon
-    // branch's `mov bl, 1` (SIG_PingMarkFlag) holds; made `mov bl, 0` for this call)
+    // bot_die and follow: the icon alone, no floor mark under it (the "command_target_ping" particle, drawn only while
+    // the icon branch's `mov bl, 1` (SIG_PingMarkFlag) holds; made `mov bl, 0` for this call) - follow is no place
     bool noMark = false;
-    if (command && strcmp(command, "bot_die") == 0) {
+    if (command && (strcmp(command, "bot_die") == 0 || strcmp(command, "follow") == 0)) {
         static const unsigned char markOff[] = { 0xB3, 0x00 };
         char* site = g_pingMarkFlag;
         if (site && HudBytes(site, kPingMarkOn, sizeof(kPingMarkOn)) && HudWrite(site, markOff, sizeof(markOff))) noMark = true;
-        else Log("radial: ping floor mark flag not found - bot_die keeps its mark");
+        else Log("radial: ping floor mark flag not found - the ping keeps its mark");
     }
     // (no restoring object: __try below rules out unwinding - each way out puts the byte back)
     if (icon && g_lookIconPush) {
