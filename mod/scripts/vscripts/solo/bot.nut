@@ -874,8 +874,11 @@
 			SoloBotPartialDoor(from, dest, partial, function() : (dest) { SoloBotGoToThen(dest, null, null) }, function() : (partial, dest) {
 				local last = partial[partial.len() - 1].pos
 				if ((last - Solo.bot.GetOrigin()).Length() < 40) { SoloHud(SoloBriefMsg("no_path", "봇: 길이 막혀 있음 (닫힌 문일 수 있음)"), 1.8); return }
-				SoloHud(SoloBriefMsg("no_path_near", "경로를 못 찾음 - 가장 가까운 곳까지 이동"), 1.5)
+				SoloHud("경로를 못 찾음 - 가장 가까운 곳까지 이동", 1.5)
 				SoloBotFollow(partial, dest, null)
+				// the chat line waits for the walk's end: said only if the bot did not come within reach of the ping
+				// after all (SoloBotMoveDone)
+				if (SoloBot.move != null) SoloBot.move.nearOnly <- true
 			})
 		}
 	})
@@ -1136,6 +1139,10 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	SoloBotMoveDone(false, msg)
 }
 
+// A move on a partial path (no full way found) that ends this close to the ping counts as there: no "could not find a
+// way" chat line
+::SOLO_NEAR_PING_RADIUS <- 72.0
+::SOLO_NEAR_PING_DZ <- 48.0
 ::SoloBotMoveDone <- function(ok, msg) {
 	local m = SoloBot.move
 	SoloBot.move = null
@@ -1146,6 +1153,11 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local flying = (!SoloOnGround(Solo.bot) && (::SoloBotFlung != 0.0 || v.z > 150)) || (fast && Time() - ::SoloBotThrowT < 5.0)
 	if (!flying && (m == null || !("viaPortal" in m) || !m.viaPortal)) SoloBotBrake()
 	if (msg != "") SoloHud(msg, 1.2)
+	if (m != null && "nearOnly" in m && "goal" in m && m.goal != null) {
+		local o = Solo.bot.GetOrigin(), d = SoloFlat(o - m.goal).Length()
+		if (d > SOLO_NEAR_PING_RADIUS || fabs(o.z - m.goal.z) > SOLO_NEAR_PING_DZ) SoloBrief("no_path_near")
+		else SoloLog("no full path, but the walk ended " + d + "u from the ping - no chat")
+	}
 	if (m != null && m.onDone != null) m.onDone(ok)
 }
 

@@ -61,7 +61,7 @@ Solo.tickFns.append(SoloChatNameTick)
 ::SOLO_CHAT_LINES <- {
 	wait_door = "문이 열리면 마저 이동할게요.",
 	wait_platform = "발판이 올라오면 마저 이동할게요.",
-	no_path_near = "그곳으로 가는 길을 찾지 못했어요. 가장 가까운 곳으로 갈게요.",
+	no_path_near = "그곳까지 가는 길이 없어서 갈 수 있는 가장 가까운 곳까지 왔어요.",
 	no_path = "그곳으로 가는 길을 찾지 못했어요.",
 	player_blocking = "길을 막고 계세요!",
 	blocked = "가는 길이 막혀서 멈췄어요.",
@@ -94,7 +94,7 @@ Solo.tickFns.append(SoloChatNameTick)
 ::SOLO_CHAT_LINES_EN <- {
 	wait_door = "I'll keep going once the door opens.",
 	wait_platform = "I'll keep going once the platform comes up.",
-	no_path_near = "I can't find a way there. I'll get as close as I can.",
+	no_path_near = "I couldn't find a way there, so I got as close as I could.",
 	no_path = "I can't find a way there.",
 	player_blocking = "You're in my way!",
 	blocked = "Something's in my way, so I stopped.",
