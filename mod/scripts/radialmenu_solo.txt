@@ -3,6 +3,8 @@
 // portals too (NorthWest / NorthEast), to put the other colour or move a portal onto that spot
 // The North "countdown" wedge: "follow" outside stack mode (its icon here, the plugin sends it as follow: follow.nut),
 // a wait while stacking (the plugin shows its seconds)
+// Its own name, not the game's: the game's scripts/RadialMenu.txt stays for single player and ordinary co-op games, and
+// the plugin has client.dll read this one only while solo play is on (RadialFileSolo).
 "RadialMenu"
 {
 	//--------------------------------------------------------------

@@ -1,7 +1,7 @@
 // Bot chat briefings: the bot (always split-screen slot 2) says short status lines in the chat.
 // "cmd2 say" makes the second split-screen player speak, so the line carries its name and team colour.
 
-// The game language: "ko" or "en". The plugin sets it at ServerActivate (after this file ran at level init) from the
+// The game language: "ko" or "en". The plugin sets it once solo play is on (solo_session, after this file ran) from the
 // localization file that won (resource/solo/solo_<language>.txt: Korean for korean/koreana, English for the rest).
 // Text the scripts make themselves (chat, instructor hints, the stack's text fallback) picks its language with SoloL.
 ::SoloLang <- "ko"

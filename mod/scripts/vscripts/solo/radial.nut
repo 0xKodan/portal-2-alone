@@ -2,7 +2,7 @@
 // The solo_radial server plugin forwards two client commands here (see plugin/solo_radial.cpp):
 //   CoopPingTool ( a,b )                       - every ping; b = 2 portalable surface / 1 not. Ignored.
 //   signify <cmd> <entindex> <f> <x y z> <nx ny nz>
-//       cmd = the radial choice, same names as scripts/radialmenu.txt:
+//       cmd = the radial choice, same names as scripts/radialmenu_solo.txt:
 //       look, move_here, portal_place_floor, portal_place_wall, portal_enter, portal_exit, countdown, follow,
 //       box_pickup, box_putdown, button_press, button_tall_press, lever_pull ...
 
@@ -249,7 +249,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 // Which bot portal should a generic "place a portal here" ping use?
 // An unused slot first; otherwise move the one placed longest ago.
 ::SoloLastSlotFired <- -1
-// The ping menu's two portal wedges (mod/scripts/radialmenu.txt): "portal_place_wall" = the bot's portal 1,
+// The ping menu's two portal wedges (mod/scripts/radialmenu_solo.txt): "portal_place_wall" = the bot's portal 1,
 // "portal_place_floor" = portal 2 (the game's own command names, borrowed - wall / floor no longer matters)
 ::SoloSigSlot <- function(sig) {
 	if (sig.cmd == "portal_place_wall") return 0
@@ -356,7 +356,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	if (sig.cmd != "look" && sig.cmd.find("portal") != 0) SoloUse.reach = null   // a button ping re-arms below
 	if (sig.cmd != "look" && sig.cmd.find("portal_place") != 0) SoloBot.lookAfterMove = null
 	if (sig.cmd != "look" && sig.cmd != "box_putdown" && sig.cmd.find("portal_place") != 0) SoloFireClearResume()
-	if (sig.cmd == "lever_pull") {   // the lever's own ping menu (radialmenu.txt "Entity.SoloLever", the plugin)
+	if (sig.cmd == "lever_pull") {   // the lever's own ping menu (radialmenu_solo.txt "Entity.SoloLever", the plugin)
 		local lever = SoloSigLever(sig)
 		if (lever == null) { SoloHud("가리킨 레버를 찾지 못함", 1.2); return }
 		SoloBotPullLever(lever)
@@ -372,7 +372,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		return
 	}
 	switch (sig.cmd) {
-	case "bot_die":   // goo or a deadly pit's ping menu (radialmenu.txt "World.SoloHazard", the plugin)
+	case "bot_die":   // goo or a deadly pit's ping menu (radialmenu_solo.txt "World.SoloHazard", the plugin)
 		SoloBotDie(sig.pos)
 		break
 	case "catapult_ride":

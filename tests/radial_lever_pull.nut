@@ -1,4 +1,4 @@
-// mp_coop_teambts: the lever's own ping menu (radialmenu.txt "Entity.SoloLever") sends "lever_pull" - the bot must pull
+// mp_coop_teambts: the lever's own ping menu (radialmenu_solo.txt "Entity.SoloLever") sends "lever_pull" - the bot must pull
 // lever 2. The same ping, shown as the bot's (solo_pingshow -> the server's AddLocator -> the plugin's PartnerPing ->
 // ShowPing), must draw the lever icon over the lever: a screenshot (rlp_icon) with the human facing it.
 ::RLP <- { stage = 0, until = 0.0, pulled = false }
