@@ -187,8 +187,10 @@ ART_ICONS = {
     "lever_pull_art": "cmd_lever",          # pull the lever (lever_pull): its stick swung over, the old place ghosted
     "funnel_ride_art": "cmd_funnel_ride",   # ride the excursion funnel: floating up through its rings (its chamber sign)
     "laser_cube_art": "cmd_laser_cube",     # look while the bot carries a reflection cube: the cube bends the laser
-    "follow_art": "cmd_follow",             # follow the human (the ping menu's wait wedge outside stack mode): the
-                                            # game's move_here figure ahead, the bot ghosted grey behind it, an arrow
+    "follow_art": "cmd_follow",             # follow the human (the ping menu's wait wedge outside stack mode): a walking
+                                            # pair, the bot ghosted grey behind the human (made with Codex)
+    "follow_stop_art": "cmd_follow_stop",   # stop following (the same wedge while the bot follows): follow_art
+                                            # ghosted (0.42 of its ink) under a bold X
     "bot_die_art": "cmd_bot_die",           # the bot dies (bot_die: goo / a deadly pit's menu): the chamber signs'
                                             # goo pictogram (materials/signage/signage_overlay_toxic), its frame cut off
 }
