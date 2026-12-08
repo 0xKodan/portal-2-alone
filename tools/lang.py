@@ -47,19 +47,14 @@ TOKENS = {
                           "What happens to the stacked actions once a run finishes."),
     "Solo_DescAchievements": ("홀로 플레이 중에도 도전과제를 얻을 수 있게 합니다.\\n\\n바꾼 설정은 다음 맵부터 적용됩니다.",
                               "Lets achievements unlock while playing solo.\\n\\nA change takes effect from the next map."),
-    "Solo_OptDemo": ("버그 제보용 데모", "Demo for bug reports"),
-    "Solo_OptRecord": ("녹화", "Record"),
-    "Solo_OptNoRecord": ("녹화 안함", "Don't record"),
-    "Solo_DescDemo": ("맵을 플레이하는 동안 자동으로 데모를 녹화합니다. 녹화된 데모는 로컬에 저장되며, 버그 리포트에 "
-                      "사용됩니다. 이미 녹화중인 데모가 있다면 설정에 관계 없이 녹화되지 않습니다.",
-                      "Records a demo automatically while you play a map. The demo is saved locally and used for bug "
-                      "reports. If a demo is already being recorded, nothing is recorded whatever this is set to."),
     # the bug report window (F8: the plugin writes resource/solo/solo_report.res, SoloReportRes)
     "Solo_ReportTitle": ("버그 리포트", "Bug report"),
-    "Solo_ReportInfo": ("무슨 일이 있었는지, 파트너가 원래 무엇을 해야 했는지 적어 주세요. "
-                        "저장을 누르면 적은 내용이 리포트와 함께 바탕 화면에 zip 파일로 저장됩니다.",
-                        "Tell us what happened and what your partner should have done. "
-                        "Save puts your note and the report in a zip file on your desktop."),
+    "Solo_ReportPickInfo": ("최근 진행한 10개의 맵 중 문제가 발생했던 맵을 선택해 주세요.",
+                            "Pick the map where the problem happened, from the last 10 maps you played."),
+    "Solo_ReportInfo": ("무슨 문제가 있었는지 구체적으로 적어 주세요. 적은 내용과 선택한 맵의 로그가 바탕 화면에 "
+                        "텍스트 파일로 저장됩니다. 개인정보는 적지 마세요.",
+                        "Tell us what went wrong, in as much detail as you can. Your note and the log of the map you "
+                        "picked are saved as a text file on your desktop. Leave out any personal information."),
     "Solo_ReportSave": ("저장", "Save"),
     # Options > Keyboard/Mouse > Edit keys: the mod's category (scripts/kb_act.lst in pak02_dir.vpk)
     "Solo_KeysTitle": ("홀로 플레이", "Play Solo"),
