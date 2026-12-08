@@ -57,7 +57,7 @@ Only keys that were unbound in your config are used. To undo the binds, enter `e
 | N | Action stack: press once to queue the following pings, press again to run them in order |
 | B | Stop the bot (also clears the stack) |
 | TAB | Hold to see the bot's view (split screen) |
-| F8 | Bug report: writes `portal2/solo_report.txt` (only the mod's own log lines from the current map, nothing else from your console). Press it right after a bug and attach the file to your report |
+| F8 | Bug report: saves `portal2/solo_report.zip` with the mod's own log lines from the current map (nothing else from your console) and a demo of the map so far, then opens a window where you can describe what happened. Press it right after a bug and attach the zip to your report. The demo can be turned off in Options > Play Solo |
 
 ## No-swap badge
 The badge sits in the upper left corner of the HUD on every course map. The first swap fizzles it and leaves a dashed outline.

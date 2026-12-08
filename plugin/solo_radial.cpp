@@ -77,6 +77,9 @@ static void* g_vgui = nullptr;
 static DWORD g_soloStartTick = 0;
 
 static void SettingsCommand(const char* cmd);
+static void ReportDialogCommand(const char* cmd, unsigned int from);
+static void DemoStop();
+static bool SettingOn(const char* key);
 static void AchCheatsApply();
 static bool g_soloPageOpened = false;   // the Play Solo page was opened once this session (SoloOptionsDescribe has work)
 static void SoloOptionsDescribe(unsigned int from);
@@ -112,6 +115,8 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
         SoloGuideOpen(cmd);     // becomes "KeyboardMouse" for the pause menu (InGameMainMenu opens the dialog itself)
     } else if (cmd && strncmp(cmd, "SoloSet:", 8) == 0) {
         SettingsCommand(cmd + 8);
+    } else if (cmd && strncmp(cmd, "SoloReport", 10) == 0) {
+        ReportDialogCommand(cmd, from);   // the bug report window's buttons
     }
     // a control of the Play Solo page was moved to ("OnHybridButtonNavigatedTo", sent from the control) or used: its
     // description on the right
@@ -339,7 +344,13 @@ static void MpStatsShutdown() {
 // with only the last map session (from the last "[SOLO] mapspawn on"): the mod's own lines ("[SOLO...") and script
 // errors (compile errors, AN ERROR HAS OCCURED blocks), with Windows user names in paths masked.
 // Answers with: script SoloReportWritten(<1 found | 0 written without the end line>, <lines kept>)
+// Then (ReportMaybeDone, once the demo is in too) solo_report.zip and the report window: see "bug report window" below.
 static char g_reportId[32] = {0};
+static bool g_reportBusy = false;      // F8 pressed: the zip and the window come once the file and the demo are in
+static bool g_reportTxtWait = false;   // ... solo_report.txt is not written yet
+static bool g_reportDemoWait = false;  // ... the demo is not moved to solo_report.dem yet (DemoFrame)
+static void ReportMaybeDone();
+static void DemoCut();
 static int g_reportTries = 0;                     // GameFrame retries while the end line is not in the log yet
 static const int SOLO_REPORT_TRIES = 90;          // every 4 ticks: about 6 s at 60 ticks/s
 static const long SOLO_REPORT_TAIL = 32L << 20;   // read at most the log's last 32 MB
@@ -430,6 +441,8 @@ static bool ReportWrite(bool force) {
     _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloReportWritten\" in getroottable()) SoloReportWritten(%d, %d)\n", found ? 1 : 0, count);
     ServerCommand(line);
     g_reportId[0] = 0;
+    g_reportTxtWait = false;
+    ReportMaybeDone();
     return true;
 }
 
@@ -439,6 +452,9 @@ static void ReportRequest(const char* id) {
     g_reportId[n] = 0;
     g_reportTries = 0;
     if (n == 0) return;
+    g_reportBusy = true;
+    g_reportTxtWait = true;
+    DemoCut();            // the demo ends at the key press (a new one starts right after)
     ReportWrite(false);   // usually not yet: the log gets the lines a moment later - GameFrame tries again
 }
 
@@ -474,6 +490,8 @@ static SoloSetting g_settings[] = {
     { "stackend", "#Solo_OptStackEnd", "#Solo_DescStackEnd", { "keep", "clear" }, { "#Solo_OptStackKeep", "#Solo_OptStackClear" }, 2, 0, true },
     // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
     { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
+    // a demo of each map kept for the bug report (on by default: DemoStart, ReportRequest)
+    { "demo", "#Solo_OptDemo", "#Solo_DescDemo", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 1, true },
     // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone;
     // 1: the first set, 2: the now key (ALT) added, 3: the stop key held (+solo_stop)
     { "binds", "", "", { "0", "1", "2", "3" }, { "", "", "", "" }, 4, 0, false },
@@ -548,6 +566,7 @@ static void SettingsCommand(const char* cmd) {
     char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "settings: %s = %s", s->key, s->values[s->value]); Log(m);
     SettingsPush();
     if (_stricmp(s->key, "achievements") == 0) AchCheatsApply();
+    if (_stricmp(s->key, "demo") == 0 && !SettingOn("demo")) DemoStop();   // (turned on: from the next map)
 }
 
 // The default key binds (cfg/solo_binds_default.cfg) go in once, on the first map with this version: from then on the
@@ -914,7 +933,12 @@ typedef void(__thiscall* FrameTitleFn)(void* self, const char* title, int a, int
 static FrameTitleFn g_frameTitleOrig = nullptr;
 static char* g_kbmTitleCall = nullptr;   // the call's E8
 static DWORD g_soloOptsPending = 0;      // the Options button was pressed (tick): the next keyboard/mouse dialog is ours
-static bool g_soloOptsGuide = false;     // ... as the Guide page (the pause menu's button) rather than the settings
+static int g_soloOptsKind = 0;           // ... as: 0 the settings page, 1 the Guide page (the pause menu's button),
+                                         // 2 the bug report window (F8: ReportDialogFrame)
+static const char* const kSoloPageRes[] = { "resource/solo/solo_options.res", "resource/solo/solo_guide.res", "resource/solo/solo_report.res" };
+static const char* const kSoloPageTitle[] = { "#Solo_OptionsTitle", "#Solo_GuideTitle", "#Solo_ReportTitle" };
+static const char* const kSoloPageLog[] = { "options: the keyboard/mouse dialog opens as the Play Solo page",
+    "options: the keyboard/mouse dialog opens as the Guide page", "options: the keyboard/mouse dialog opens as the bug report window" };
 
 static void __fastcall HookKbmTitle(char* self, void* /*edx*/, const char* title, int a, int b, int c, int d, int e) {
     if (g_soloOptsPending && GetTickCount() - g_soloOptsPending < 5000) {
@@ -922,11 +946,11 @@ static void __fastcall HookKbmTitle(char* self, void* /*edx*/, const char* title
         __try {
             char* res = self + 0x22e;
             if (_stricmp(res, "Resource/UI/BaseModUI/KeyboardMouse.res") == 0) {
-                strcpy_s(res, 64, g_soloOptsGuide ? "resource/solo/solo_guide.res" : "resource/solo/solo_options.res");
-                title = g_soloOptsGuide ? "#Solo_GuideTitle" : "#Solo_OptionsTitle";
+                const int k = g_soloOptsKind >= 0 && g_soloOptsKind <= 2 ? g_soloOptsKind : 0;
+                strcpy_s(res, 64, kSoloPageRes[k]);
+                title = kSoloPageTitle[k];
                 g_soloPageOpened = true;
-                Log(g_soloOptsGuide ? "options: the keyboard/mouse dialog opens as the Guide page"
-                                    : "options: the keyboard/mouse dialog opens as the Play Solo page");
+                Log(kSoloPageLog[k]);
             } else Log("options: the dialog's .res name is not where expected - left as it is");
         } __except (EXCEPTION_EXECUTE_HANDLER) { Log("options: fault reading the dialog's .res name"); }
     }
@@ -1021,7 +1045,7 @@ static void SoloOptionsOpen(char* cmd) {
     PatchKbmTitle();
     if (!g_kbmTitleCall || !SoloOptionsRes()) return;   // no page: the button does nothing
     g_soloOptsPending = GetTickCount();
-    g_soloOptsGuide = false;
+    g_soloOptsKind = 0;
     strcpy_s(cmd, strlen("SoloOptionsPage") + 1, "KeyboardMouse");
 }
 
@@ -1032,7 +1056,7 @@ static void SoloGuideOpen(char* cmd) {
     PatchKbmTitle();
     if (!g_kbmTitleCall || !SoloGuideRes()) return;
     g_soloOptsPending = GetTickCount();
-    g_soloOptsGuide = true;
+    g_soloOptsKind = 1;
     strcpy_s(cmd, strlen("SoloGuidePage") + 1, "KeyboardMouse");
 }
 
@@ -3421,6 +3445,477 @@ static VPANEL FindPanel(VPANEL p, const char* name, int depth) {
     for (int i = 0; i < c && i < 400; i++) { VPANEL r = FindPanel(PanelChild(p, i), name, depth - 1); if (r) return r; }
     return 0;
 }
+
+// ---- bug report window and demo (F8) ----
+// Demo: while Options > Play Solo > "Demo for bug reports" is on, each map is recorded from the moment both players are
+// in (solo/main.nut SoloOnReady sends solo_demo_start) to solo_current.dem ("record solo_current"). F8 (ReportRequest)
+// sends "stop", the file becomes portal2/solo_report.dem and a new recording starts, so the report's demo runs from the
+// map's start to the key press. A demo the player records on their own is left alone: "record" then refuses ("Already
+// recording"), no solo_current.dem appears (DemoFrame looks for 10 s) and the mod sends no "stop".
+// Once solo_report.txt and the demo are in, both go into portal2/solo_report.zip (stored, no compression) and the report
+// window opens: the pause menu (gameui_activate), then its keyboard/mouse dialog on resource/solo/solo_report.res
+// (InGameMainMenu's OnCommand "KeyboardMouse", as the Guide page opens it; PatchKbmTitle swaps the .res), with a vgui
+// TextEntry (TxtSoloReport) for the player's own words. "Save" puts them at the top of solo_report.txt and writes the
+// zip again; closing without a note keeps the report as it is.
+// vtables (client.dll, checked in the disassembly):
+//   vgui::Panel::OnCommand(const char*) = +0x110 (InGameMainMenu: its OnKeyCodePressed calls it with "ReturnToGame");
+//   InGameMainMenu +0x220 the active control (a button: its "KeyboardMouse" branch calls it, no null check)
+//   vgui::TextEntry: +0x2DC SetText(const char*), +0x2E0 SetText(const wchar_t*), +0x2E4 GetText(wchar_t*, int bytes),
+//   +0x2E8 GetText(char*, int bytes) (OnCreateDragData calls it with a 256-byte buffer), +0x388
+//   SetMultiline, +0x390 SetVerticalScrollbar, +0x394 SetCatchEnterKey, +0x3B0 SetWrap (the bool setters after
+//   SetDisabledBgColor in the SDK's order; InsertChar and RecalculateLineBreaks read the multiline flag), +0x370 SetFont
+//   (stores +0x1D8, which ApplySchemeSettings fills with the scheme's "Default" only while it is 0)
+//   vgui::Label::GetFont() = +0x314 (its TextImage's)
+//   KeyboardMouse::OnCommand("Back") closes the dialog (back to the pause menu)
+//   IPanel (VGUI_Panel009): 15 IsVisible, 48 RequestFocus(VPANEL, int), 55 GetPanel(VPANEL, module), 66 GetModuleName
+static void DumpPanels(VPANEL p, int depth, int maxDepth);
+static bool g_demoOurs = false;       // our "record solo_current" is running
+static DWORD g_demoCheckAt = 0;       // "record" sent (tick): did the file appear?
+static DWORD g_demoCutAt = 0;         // F8: "stop" sent (tick): move the file once the engine closed it
+static int g_reportDialogStep = 0;
+static int g_reportCloseStep = 0;     // closing: 1 the dialog, 2 the pause menu (ReportCloseFrame)
+static DWORD g_reportCloseAt = 0;    // 0 nothing, 1 pause menu asked for, 2 the dialog asked for
+static DWORD g_reportDialogAt = 0;
+static DWORD g_reportCmdAt = 0;       // the window's last button (one press can pass the hook more than once)
+
+// <Portal 2>\<dir>\<file>
+static void Portal2File(const char* dir, const char* file, char* out, size_t size) {
+    GameDirFile(file, out, size);                     // ...\Portal 2\portal2\<file>
+    if (_stricmp(dir, "portal2") == 0) return;
+    char* s = strrchr(out, '\\');
+    if (!s) return;
+    *s = 0;
+    s = strrchr(out, '\\');
+    if (!s) return;
+    *s = 0;
+    std::string p = std::string(out) + "\\" + dir + "\\" + file;
+    strcpy_s(out, size, p.c_str());
+}
+// the engine writes a demo to the first writable game path: the game folder, or update/ (searched first)
+static bool DemoFind(const char* file, char* out, size_t size) {
+    const char* dirs[] = { "portal2", "update" };
+    for (const char* d : dirs) {
+        Portal2File(d, file, out, size);
+        if (GetFileAttributesA(out) != INVALID_FILE_ATTRIBUTES) return true;
+    }
+    return false;
+}
+
+static void DemoStart() {
+    if (!SettingOn("demo") || !g_serverActive || g_demoOurs || g_demoCheckAt) return;
+    char p[MAX_PATH + 64];
+    const char* dirs[] = { "portal2", "update" };
+    for (const char* d : dirs) { Portal2File(d, "solo_current.dem", p, sizeof(p)); DeleteFileA(p); }
+    ServerCommand("record solo_current\n");
+    g_demoCheckAt = GetTickCount() | 1;
+}
+static void DemoStop() {
+    if (g_demoOurs) { ServerCommand("stop\n"); Log("demo: stopped"); }
+    g_demoOurs = false;
+    g_demoCheckAt = 0;
+}
+// F8: the demo so far becomes the report's (DemoFrame moves it); an older solo_report.dem never goes with a new report
+static void DemoCut() {
+    char p[MAX_PATH + 64];
+    GameDirFile("solo_report.dem", p, sizeof(p));
+    DeleteFileA(p);
+    if (!g_demoOurs) return;
+    ServerCommand("stop\n");
+    g_demoOurs = false;
+    g_demoCutAt = GetTickCount() | 1;
+    g_reportDemoWait = true;
+}
+static void DemoFrame() {
+    const DWORD now = GetTickCount();
+    // (the engine may start the recording a few seconds after "record": look until 10 s)
+    if (g_demoCheckAt && now - g_demoCheckAt > 500 && ((now - g_demoCheckAt) / 100) % 5 == 0) {
+        char p[MAX_PATH + 64];
+        g_demoOurs = DemoFind("solo_current.dem", p, sizeof(p));
+        if (g_demoOurs) { g_demoCheckAt = 0; Log("demo: recording solo_current.dem"); }
+        else if (now - g_demoCheckAt > 10000) {
+            g_demoCheckAt = 0;
+            Log("demo: no solo_current.dem (a demo of the player's own is being recorded?) - left alone");
+        }
+    }
+    if (g_demoCutAt && now - g_demoCutAt > 500) {
+        g_demoCutAt = 0;
+        char from[MAX_PATH + 64], to[MAX_PATH + 64];
+        GameDirFile("solo_report.dem", to, sizeof(to));
+        const bool ok = DemoFind("solo_current.dem", from, sizeof(from)) &&
+                        MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED);
+        Log(ok ? "demo: kept as solo_report.dem" : "demo: solo_current.dem could not be moved - no demo in this report");
+        g_reportDemoWait = false;
+        DemoStart();
+        ReportMaybeDone();
+    }
+}
+
+// ---- solo_report.zip: solo_report.txt and solo_report.dem, stored ----
+static unsigned Crc32(const unsigned char* p, size_t n) {
+    static unsigned table[256];
+    static bool made = false;
+    if (!made) {
+        for (unsigned i = 0; i < 256; i++) {
+            unsigned c = i;
+            for (int k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            table[i] = c;
+        }
+        made = true;
+    }
+    unsigned c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; i++) c = table[(c ^ p[i]) & 0xFF] ^ (c >> 8);
+    return c ^ 0xFFFFFFFFu;
+}
+static bool ReadWhole(const char* path, std::string& out) {
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "rb") != 0 || !f) return false;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    out.resize(size > 0 ? (size_t)size : 0);
+    if (!out.empty()) out.resize(fread(&out[0], 1, out.size(), f));
+    fclose(f);
+    return true;
+}
+static void Put16(std::string& b, unsigned v) { b += (char)(v & 0xFF); b += (char)((v >> 8) & 0xFF); }
+static void Put32(std::string& b, unsigned v) { Put16(b, v & 0xFFFF); Put16(b, v >> 16); }
+static void ReportBundle() {
+    const char* names[] = { "solo_report.txt", "solo_report.dem" };
+    SYSTEMTIME t; GetLocalTime(&t);
+    const unsigned dosTime = (t.wHour << 11) | (t.wMinute << 5) | (t.wSecond / 2);
+    const unsigned dosDate = ((t.wYear - 1980) << 9) | (t.wMonth << 5) | t.wDay;
+    char zipPath[MAX_PATH + 64];
+    GameDirFile("solo_report.zip", zipPath, sizeof(zipPath));
+    FILE* o = nullptr;
+    if (fopen_s(&o, zipPath, "wb") != 0 || !o) { Log("report: could not write solo_report.zip"); return; }
+    std::string central;
+    unsigned offset = 0;
+    int count = 0;
+    for (const char* name : names) {
+        char path[MAX_PATH + 64];
+        GameDirFile(name, path, sizeof(path));
+        std::string data;
+        if (!ReadWhole(path, data)) continue;
+        const unsigned crc = Crc32(reinterpret_cast<const unsigned char*>(data.data()), data.size());
+        const unsigned size = (unsigned)data.size(), nameLen = (unsigned)strlen(name);
+        std::string h;
+        Put32(h, 0x04034b50); Put16(h, 20); Put16(h, 0); Put16(h, 0); Put16(h, dosTime); Put16(h, dosDate);
+        Put32(h, crc); Put32(h, size); Put32(h, size); Put16(h, nameLen); Put16(h, 0);
+        h += name;
+        fwrite(h.data(), 1, h.size(), o);
+        fwrite(data.data(), 1, data.size(), o);
+        Put32(central, 0x02014b50); Put16(central, 20); Put16(central, 20); Put16(central, 0); Put16(central, 0);
+        Put16(central, dosTime); Put16(central, dosDate); Put32(central, crc); Put32(central, size); Put32(central, size);
+        Put16(central, nameLen); Put16(central, 0); Put16(central, 0); Put16(central, 0); Put16(central, 0);
+        Put32(central, 0); Put32(central, offset);
+        central += name;
+        offset += (unsigned)h.size() + size;
+        count++;
+    }
+    std::string end;
+    Put32(end, 0x06054b50); Put16(end, 0); Put16(end, 0); Put16(end, count); Put16(end, count);
+    Put32(end, (unsigned)central.size()); Put32(end, offset); Put16(end, 0);
+    fwrite(central.data(), 1, central.size(), o);
+    fwrite(end.data(), 1, end.size(), o);
+    fclose(o);
+    char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: solo_report.zip written (%d file(s))", count); Log(m);
+}
+
+// ---- the window ----
+static bool SoloReportRes() {
+    std::string r = "\"Resource/UI/BaseModUI/KeyboardMouse.res\"\n{\n";
+    r += "\t\"KeyboardMouse\"\n\t{\n\t\t\"ControlName\"\t\"Frame\"\n\t\t\"fieldName\"\t\"KeyboardMouse\"\n\t\t\"xpos\"\t\"0\"\n"
+         "\t\t\"ypos\"\t\"0\"\n\t\t\"wide\"\t\"10\"\n\t\t\"tall\"\t\"5\"\n\t\t\"autoResize\"\t\"0\"\n\t\t\"visible\"\t\"1\"\n"
+         "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n";
+    r += "\t\"LblSoloReportInfo\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloReportInfo\"\n"
+         "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"25\"\n\t\t\"wide\"\t\"490\"\n\t\t\"tall\"\t\"35\"\n\t\t\"visible\"\t\"1\"\n"
+         "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"Font\"\t\"VideoSettingsDescription\"\n"
+         "\t\t\"labelText\"\t\"#Solo_ReportInfo\"\n\t\t\"textAlignment\"\t\"north-west\"\n\t\t\"wrap\"\t\"1\"\n"
+         "\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n";
+    r += "\t\"TxtSoloReport\"\n\t{\n\t\t\"ControlName\"\t\"TextEntry\"\n\t\t\"fieldName\"\t\"TxtSoloReport\"\n"
+         "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"65\"\n\t\t\"wide\"\t\"490\"\n\t\t\"tall\"\t\"90\"\n\t\t\"visible\"\t\"1\"\n"
+         "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"1\"\n\t\t\"textHidden\"\t\"0\"\n\t\t\"editable\"\t\"1\"\n"
+         "\t\t\"maxchars\"\t\"1000\"\n\t\t\"unicode\"\t\"1\"\n\t\t\"font\"\t\"VideoSettingsDescription\"\n"
+         "\t\t\"fgcolor_override\"\t\"255 255 255 255\"\n\t\t\"bgcolor_override\"\t\"40 40 40 255\"\n\t}\n";
+    char buf[640];
+    const char* btn[2][3] = { { "BtnEditBindings", "#Solo_ReportSave", "SoloReportSend" },
+                              { "BtnSoloReportClose", "#Solo_ReportClose", "SoloReportClose" } };
+    for (int k = 0; k < 2; k++) {
+        _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+            "\t\"%s\"\n\t{\n\t\t\"ControlName\"\t\"BaseModHybridButton\"\n\t\t\"fieldName\"\t\"%s\"\n"
+            "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"%d\"\n\t\t\"wide\"\t\"240\"\n\t\t\"tall\"\t\"20\"\n\t\t\"visible\"\t\"1\"\n\t\t\"enabled\"\t\"1\"\n"
+            "\t\t\"tabPosition\"\t\"0\"\n\t\t\"wrap\"\t\"1\"\n\t\t\"navUp\"\t\"%s\"\n\t\t\"navDown\"\t\"%s\"\n"
+            "\t\t\"labelText\"\t\"%s\"\n\t\t\"style\"\t\"DefaultButton\"\n\t\t\"command\"\t\"%s\"\n\t}\n",
+            btn[k][0], btn[k][0], 165 + 25 * k, btn[1 - k][0], btn[1 - k][0], btn[k][1], btn[k][2]);
+        r += buf;
+    }
+    r += kSoloOptionsResHidden;
+    r += "}\n";
+    return SoloWriteRes("solo_report.res", r);
+}
+
+// the C++ object behind a panel, if its class (RTTI name, e.g. ".?AVTextEntry@vgui@@") is the one asked for
+static void* PanelObject(VPANEL p, const char* rtti) {
+    void* obj = nullptr;
+    __try {
+        const char* module = IPanelCall<const char*>(66, p);
+        obj = module ? IPanelCall<void*, VPANEL, const char*>(55, p, module) : nullptr;
+        if (!obj) return nullptr;
+        void** vt = *reinterpret_cast<void***>(obj);
+        char* locator = reinterpret_cast<char*>(vt[-1]);          // RTTI Complete Object Locator
+        char* type = *reinterpret_cast<char**>(locator + 12);       // its TypeDescriptor: the name at +8
+        if (strcmp(type + 8, rtti) != 0) return nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+    return obj;
+}
+template <typename R, typename... A> static R VCallR(void* obj, int off, A... a) {
+    typedef R(__thiscall * Fn)(void*, A...);
+    return reinterpret_cast<Fn>((*reinterpret_cast<void***>(obj))[off / 4])(obj, a...);
+}
+template <typename... A> static void VCall(void* obj, int off, A... a) {
+    typedef void(__thiscall * Fn)(void*, A...);
+    reinterpret_cast<Fn>((*reinterpret_cast<void***>(obj))[off / 4])(obj, a...);
+}
+// BaseModUI's windows (the pause menu and its dialogs) sit under the GameUI panel (VEngineVGui GetPanel(PANEL_GAMEUIDLL = 1))
+static VPANEL GameUiPanel() {
+    typedef VPANEL(__thiscall * Fn)(void*, int);
+    return reinterpret_cast<Fn>((*reinterpret_cast<void***>(g_enginevgui))[1])(g_enginevgui, 1);
+}
+// FindPanel that survives a bad panel on the way (skips it)
+static VPANEL FindPanelSafe(VPANEL p, const char* name, int depth) {
+    if (!p) return 0;
+    const char* n = nullptr;
+    int c = 0;
+    __try { n = PanelName(p); c = PanelChildCount(p); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    if (n && strcmp(n, name) == 0) return p;
+    if (depth <= 0) return 0;
+    for (int i = 0; i < c && i < 400; i++) {
+        VPANEL ch = 0;
+        __try { ch = PanelChild(p, i); } __except (EXCEPTION_EXECUTE_HANDLER) { continue; }
+        VPANEL r = FindPanelSafe(ch, name, depth - 1);
+        if (r) return r;
+    }
+    return 0;
+}
+
+static void ReportDialogOpen() {
+    PatchKbmTitle();
+    if (!g_kbmTitleCall || !IPanelOk() || !SoloReportRes()) { Log("report: no window (the dialog hook or vgui is missing)"); return; }
+    ServerCommand("gameui_activate\n");
+    g_reportDialogStep = 1;
+    g_reportDialogAt = GetTickCount();
+}
+static unsigned g_faultCode = 0, g_faultAddr = 0;
+static int ReportFaultFilter(EXCEPTION_POINTERS* e) {
+    g_faultCode = e->ExceptionRecord->ExceptionCode;
+    g_faultAddr = (unsigned)(size_t)e->ExceptionRecord->ExceptionAddress - (unsigned)(size_t)GetModuleHandleA("client.dll");
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+static void ReportDialogFrame() {
+    if (!g_reportDialogStep) return;
+    if (GetTickCount() - g_reportDialogAt > 5000) {
+        Log(g_reportDialogStep == 1 ? "report: the pause menu did not come up - no window" : "report: the window's text box did not come up");
+        __try { DumpPanels(GameUiPanel(), 0, 3); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+        g_reportDialogStep = 0;
+        return;
+    }
+    __try {
+        if (g_reportDialogStep == 1 || g_reportDialogStep > 10) {
+            g_reportDialogStep = 1;
+            VPANEL m = FindPanelSafe(GameUiPanel(), "InGameMainMenu", 8);
+            if (!m) return;
+            g_reportDialogStep = 11;
+            if (!IPanelCall<bool>(15, m)) { g_reportDialogStep = 1; return; }
+            g_reportDialogStep = 12;
+            void* menu = PanelObject(m, ".?AVInGameMainMenu@BaseModUI@@");
+            g_reportDialogStep = 13;
+            if (!menu) { Log("report: InGameMainMenu is not the class expected - no window"); g_reportDialogStep = 0; return; }
+            g_soloOptsPending = GetTickCount();
+            g_soloOptsKind = 2;
+            // its OnCommand("KeyboardMouse") works on the menu's active control (+0x220, the button that was used): a
+            // command from here has none, so the Guide button stands in for it
+            void** active = reinterpret_cast<void**>(static_cast<char*>(menu) + 0x220);
+            if (!*active) {
+                VPANEL gb = FindPanelSafe(m, "BtnSoloGuide", 3);
+                if (!gb) { g_reportDialogStep = 1; return; }   // (the menu's controls load a moment after it appears)
+                void* btn = PanelObject(gb, ".?AVBaseModHybridButton@BaseModUI@@");
+                if (!btn) { Log("report: the pause menu's Guide button is not the class expected - no window"); g_reportDialogStep = 0; return; }
+                *active = btn;
+            }
+            Log("report: pause menu up - opening the window");
+            VCall<const char*>(menu, 0x110, "KeyboardMouse");   // OnCommand: opens the dialog over the pause menu
+            g_reportDialogStep = 2;
+        } else {
+            VPANEL t = FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10);
+            if (!t) return;
+            void* te = PanelObject(t, ".?AVTextEntry@vgui@@");
+            if (te) {
+                // its scheme font ("Default") is missing from the menus' scheme, so it would draw nothing: the
+                // info label's font (Label::GetFont, +0x314) goes in (TextEntry::SetFont, +0x370)
+                VPANEL lp = FindPanelSafe(IPanelCall<VPANEL>(20, t), "LblSoloReportInfo", 1);
+                void* lbl = lp ? PanelObject(lp, ".?AVLabel@vgui@@") : nullptr;
+                const unsigned font = lbl ? VCallR<unsigned>(lbl, 0x314) : 0;
+                if (font) VCall<unsigned>(te, 0x370, font);
+                else Log("report: no font for the text box");
+                VCall<bool>(te, 0x388, true);   // SetMultiline
+                VCall<bool>(te, 0x3B0, true);   // SetWrap
+                VCall<bool>(te, 0x390, true);   // SetVerticalScrollbar
+                VCall<bool>(te, 0x394, true);   // SetCatchEnterKey: Enter is a new line
+                IPanelCall<void, VPANEL, int>(48, t, 0);   // RequestFocus: type right away
+                Log("report: window open");
+            } else Log("report: the text box is not a TextEntry - window open without setup");
+            g_reportDialogStep = 0;
+        }
+    } __except (ReportFaultFilter(GetExceptionInformation())) {
+        char m[160]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: fault opening the window (step %d, code %08X at client.dll+%X)",
+            g_reportDialogStep, g_faultCode, g_faultAddr); Log(m);
+        g_reportDialogStep = 0;
+    }
+}
+
+// the player's words go at the top of solo_report.txt (after the header), then the zip is written again
+static void ReportAddNote(const std::string& note) {
+    char path[MAX_PATH + 64];
+    GameDirFile("solo_report.txt", path, sizeof(path));
+    std::string text;
+    if (!ReadWhole(path, text)) { Log("report: solo_report.txt is gone - the note is not kept"); return; }
+    size_t at = text.find("\n\n");
+    at = at == std::string::npos ? 0 : at + 2;
+    std::string clean;
+    for (char c : note) if (c != '\r') clean += c;
+    text.insert(at, "Player's note\n-------------\n" + clean + "\n-------------\n\n");
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "wb") != 0 || !f) { Log("report: could not write the note"); return; }
+    fwrite(text.data(), 1, text.size(), f);
+    fclose(f);
+    char m[80]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: player's note added (%d bytes)", (int)clean.size()); Log(m);
+    ReportBundle();
+}
+// the text box's text (UTF-8) next to the window's button; returns the TextEntry (null: none found)
+static void* ReportNoteText(unsigned int from, char* text, int size) {
+    text[0] = 0;
+    void* te = nullptr;
+    __try {
+        VPANEL frame = IPanelCall<VPANEL>(20, (VPANEL)from);   // the button's parent: the dialog
+        VPANEL t = frame ? FindPanel(frame, "TxtSoloReport", 2) : 0;
+        te = t ? PanelObject(t, ".?AVTextEntry@vgui@@") : nullptr;
+        if (te) {
+            // GetText(wchar_t*, int bytes) (+0x2E4), then UTF-8 here (the char* one goes through the engine's own
+            // conversion)
+            static wchar_t wide[2048];
+            wide[0] = 0;
+            VCall<wchar_t*, int>(te, 0x2E4, wide, (int)sizeof(wide));
+            wide[2047] = 0;
+            WideCharToMultiByte(CP_UTF8, 0, wide, -1, text, size, nullptr, nullptr);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("report: fault reading the note"); text[0] = 0; }
+    text[size - 1] = 0;
+    return te;
+}
+// a button of the window: SoloReportSend (keep the text) / SoloReportClose; both leave the menu
+static void ReportDialogCommand(const char* cmd, unsigned int from) {
+    if (GetTickCount() - g_reportCmdAt < 500) return;
+    g_reportCmdAt = GetTickCount();
+    if (strcmp(cmd, "SoloReportSend") == 0 && IPanelOk()) {
+        static char text[4096];
+        void* te = ReportNoteText(from, text, (int)sizeof(text));
+        std::string note(text);
+        while (!note.empty() && (note.back() == ' ' || note.back() == '\n' || note.back() == '\r')) note.pop_back();
+        if (!note.empty()) ReportAddNote(note);
+        else Log(te ? "report: saved without a note (empty)" : "report: no text box found - saved without a note");
+    } else Log("report: window closed without a note");
+    g_reportCloseStep = 1;   // ReportCloseFrame: the dialog, then the pause menu
+    g_reportCloseAt = GetTickCount();
+}
+
+// after a button: the dialog's own "Back" (KeyboardMouse::OnCommand), then the pause menu's "ReturnToGame" a frame
+// later (InGameMainMenu::OnCommand: hides the game UI and unpauses) - from GameFrame, not inside the button's message
+static void ReportCloseFrame() {
+    if (!g_reportCloseStep) return;
+    if (GetTickCount() - g_reportCloseAt > 3000) { Log("report: the window did not close"); g_reportCloseStep = 0; return; }
+    __try {
+        if (g_reportCloseStep == 1) {
+            VPANEL t = FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10);
+            VPANEL frame = t ? IPanelCall<VPANEL>(20, t) : 0;
+            void* dlg = frame ? PanelObject(frame, ".?AVKeyboardMouse@BaseModUI@@") : nullptr;
+            if (dlg) VCall<const char*>(dlg, 0x110, "Back");
+            g_reportCloseStep = 2;
+        } else {
+            VPANEL m = FindPanelSafe(GameUiPanel(), "InGameMainMenu", 8);
+            if (m && FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10)) return;   // (the dialog still on its way out)
+            void* menu = m ? PanelObject(m, ".?AVInGameMainMenu@BaseModUI@@") : nullptr;
+            if (menu) VCall<const char*>(menu, 0x110, "ReturnToGame");
+            Log(menu ? "report: window closed, back to the game" : "report: window closed (no pause menu)");
+            g_reportCloseStep = 0;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("report: fault closing the window"); g_reportCloseStep = 0; }
+}
+
+// tests (solo_report_ui): type into the window's text box (TextEntry::SetText(const wchar_t*), +0x2E0, as typed keys
+// arrive) or press a button
+static void ReportUiText(const char* text) {
+    __try {
+        VPANEL t = IPanelOk() ? FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10) : 0;
+        void* te = t ? PanelObject(t, ".?AVTextEntry@vgui@@") : nullptr;
+        static wchar_t wide[1024];
+        wide[0] = 0;
+        MultiByteToWideChar(CP_UTF8, 0, text, -1, wide, 1024);
+        if (te) VCall<const wchar_t*>(te, 0x2E0, wide);
+        char m[160]; int n = _snprintf_s(m, sizeof(m), _TRUNCATE, "report test: %s, bytes", te ? "text set" : "no text box");
+        for (int i = 0; text[i] && i < 12 && n > 0 && n < 150; i++) n += _snprintf_s(m + n, sizeof(m) - n, _TRUNCATE, " %02X", (unsigned char)text[i]);
+        Log(m);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("report test: fault"); }
+}
+static VPANEL ReportUiBox() {
+    __try { return IPanelOk() ? FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10) : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+static void ReportUiTest(const CCommand& args) {
+    if (_stricmp(args.argv[1], "text") == 0) {
+        std::string s;
+        for (int i = 2; i < args.argc; i++) { if (i > 2) s += ' '; s += args.argv[i]; }
+        // "hex <utf-8 bytes>": the console splits non-ASCII text into single bytes, so Korean comes this way
+        if (args.argc >= 4 && _stricmp(args.argv[2], "hex") == 0) {
+            const std::string h = args.argv[3];
+            s.clear();
+            for (size_t i = 0; i + 1 < h.size(); i += 2) s += (char)strtol(h.substr(i, 2).c_str(), nullptr, 16);
+        }
+        ReportUiText(s.c_str());
+        return;
+    }
+    VPANEL box = ReportUiBox();
+    if (!box) { Log("report test: no window"); return; }
+    g_reportCmdAt = 0;
+    ReportDialogCommand(_stricmp(args.argv[1], "send") == 0 ? "SoloReportSend" : "SoloReportClose", box);
+}
+
+// tests: solo_after <ms> <command...> - a console command after real milliseconds (the engine's "wait" is off, and
+// the pause menu may stop the script clock)
+struct AfterCmd { DWORD at; std::string cmd; };
+static std::vector<AfterCmd> g_afterCmds;
+static void AfterFrame() {
+    const DWORD now = GetTickCount();
+    for (size_t i = 0; i < g_afterCmds.size();) {
+        if ((int)(now - g_afterCmds[i].at) >= 0) {
+            std::string c = g_afterCmds[i].cmd + "\n";
+            g_afterCmds.erase(g_afterCmds.begin() + i);
+            ServerCommand(c.c_str());
+        } else i++;
+    }
+}
+static void AfterAdd(const CCommand& args) {
+    if (args.argc < 3) return;
+    AfterCmd a;
+    a.at = GetTickCount() + (DWORD)atoi(args.argv[1]);
+    for (int i = 2; i < args.argc; i++) { if (i > 2) a.cmd += ' '; a.cmd += args.argv[i]; }
+    g_afterCmds.push_back(a);
+}
+
+static void ReportMaybeDone() {
+    if (!g_reportBusy || g_reportTxtWait || g_reportDemoWait) return;
+    g_reportBusy = false;
+    ReportBundle();
+    ReportDialogOpen();
+}
 static void DumpPanels(VPANEL p, int depth, int maxDepth) {
     const char* n = PanelName(p);
     char line[200];
@@ -4389,8 +4884,8 @@ public:
         AchCheatsApply();
         SettingsPush();   // Options > Play Solo (solo/settings.nut)
     }
-    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
-    virtual void LevelShutdown() { MpStatsShutdown(); g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
+    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); DemoFrame(); ReportDialogFrame(); ReportCloseFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void LevelShutdown() { MpStatsShutdown(); DemoStop(); g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -4689,6 +5184,10 @@ public:
         if (_stricmp(args.argv[0], "solo_progress_get") == 0) { ProgressGet(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_binds_check") == 0) { SoloBindsCheck(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_report_write") == 0 && args.argc >= 2) { ReportRequest(args.argv[1]); return PLUGIN_STOP; }
+        if (_stricmp(args.argv[0], "solo_demo_start") == 0) { DemoStart(); return PLUGIN_STOP; }
+        // tests: solo_report_ui text <words...> | text hex <utf-8 hex> | send | close - the report window without real keys
+        if (_stricmp(args.argv[0], "solo_report_ui") == 0 && args.argc >= 2) { ReportUiTest(args); return PLUGIN_STOP; }
+        if (_stricmp(args.argv[0], "solo_after") == 0) { AfterAdd(args); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_waitwheel") == 0) { WaitWheelState(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_perf_begin") == 0) { g_perfMax = g_perfSum = 0; g_perfN = g_perfSlow = 0; g_perfOn = true; return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_perf_end") == 0) {

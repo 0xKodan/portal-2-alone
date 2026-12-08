@@ -47,6 +47,19 @@ TOKENS = {
                           "What happens to the stacked actions once a run finishes."),
     "Solo_DescAchievements": ("홀로 플레이 중에도 도전과제를 얻을 수 있게 합니다.\\n\\n바꾼 설정은 다음 맵부터 적용됩니다.",
                               "Lets achievements unlock while playing solo.\\n\\nA change takes effect from the next map."),
+    "Solo_OptDemo": ("버그 리포트용 데모 녹화", "Demo for bug reports"),
+    "Solo_DescDemo": ("맵을 플레이하는 동안 데모를 녹화해 두었다가 F8로 버그 리포트를 만들 때 함께 저장합니다. "
+                      "직접 데모를 녹화하는 중이면 건드리지 않습니다.\\n\\n켠 설정은 다음 맵부터 적용됩니다.",
+                      "Records a demo while you play a map and saves it with the bug report when you press F8. "
+                      "A demo you are recording yourself is left alone.\\n\\nTurning it on takes effect from the next map."),
+    # the bug report window (F8: the plugin writes resource/solo/solo_report.res, SoloReportRes)
+    "Solo_ReportTitle": ("버그 리포트", "Bug report"),
+    "Solo_ReportInfo": ("무슨 일이 있었는지, 파트너가 원래 무엇을 해야 했는지 적어 주세요. "
+                        "적은 내용은 리포트와 함께 portal2 폴더의 solo_report.zip에 저장됩니다.",
+                        "Tell us what happened and what your partner should have done. "
+                        "Your note is saved with the report in solo_report.zip in the portal2 folder."),
+    "Solo_ReportSave": ("설명과 함께 저장", "Save with this note"),
+    "Solo_ReportClose": ("설명 없이 닫기", "Close without a note"),
     # Options > Keyboard/Mouse > Edit keys: the mod's category (scripts/kb_act.lst in pak02_dir.vpk)
     "Solo_KeysTitle": ("홀로 플레이", "Play Solo"),
     "Solo_KeyStop": ("봇 정지", "Bot: stop"),
