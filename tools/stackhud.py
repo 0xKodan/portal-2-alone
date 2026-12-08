@@ -6,6 +6,7 @@ The element is stretched over the bottom of the screen (no background of its own
 show is a child here, hidden, and the plugin switches them by name (solo_stackhud, plugin/solo_radial.cpp):
   SkBg SkTitle SkTitleRun SkCd1..9 SkEmpty SkWheelBg SkWheel (the ping menu's wait: "the wheel sets the seconds") SkHintCd SkHintCdN SkHintRun SkHintKey SkHintKeyB SkHintCancel
   SkRunKey SkRunKeyB SkRunCancel (the cancel key while running)
+  Shb00..  the B key's hold fill behind its hint, growing left to right (not Sk*: the box refresh leaves it alone)
   SkU*: the taller box for a second icon row (SkUBg SkUTitle SkUTitleRun SkUCd1..9 SkUWheelBg SkUWheel), grown upwards
   Sk<slot>_<type>   one ping icon per slot and type (the game's own radial menu icons, vgui/hud/commands/*): grey,
                     stacked / still to come
@@ -66,6 +67,10 @@ BOX_H2 = BOX_H + STEP
 BOX_Y2 = PANEL_TALL - 5 - BOX_H2
 ROW_TITLE2 = BOX_Y2 + 5
 ROW_ICONS_UP = ROW_ICONS - STEP
+# the B key's hold fill (the hint row): steps, its full width (the key cap and "Undo" with a little room), colour
+HOLD_STEPS = 20
+HOLD_W = 80
+HOLD_FILL = "205 208 214 85"
 
 
 def entry(name, kind, x, y, w, h, **kv):
@@ -287,6 +292,12 @@ def main():
     out.append(image("SkHintKey", kx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
     out.append(label("SkHintKeyB", kx, ROW_HINT, 15, 13, "B", align="center", color="20 20 22 255", z=3))
     out.append(label("SkHintCancel", kx + 18, ROW_HINT, 60, 13, "#Solo_StackCancel", color="210 214 220 255", z=2))
+    # B held while stacking (empties the stack at SOLO_STOP_HOLD_SECS): a light grey fill grows left to right behind
+    # the key and its text, one panel per step (the plugin shows one at a time: solo_stackhold, HoldFrame). Not named
+    # Sk*: the script's box refresh ("Sk*=0") would hide it in the middle of the hold.
+    for i in range(HOLD_STEPS):
+        w = max(1, round(HOLD_W * (i + 1) / HOLD_STEPS))
+        out.append(image("Shb%02d" % i, kx - 3, ROW_HINT - 3, w, 19, fill=HOLD_FILL, z=1))
     # while running only the stop key, at the start of the row (stops the run, the stack stays)
     out.append(image("SkRunKey", hx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
     out.append(label("SkRunKeyB", hx, ROW_HINT, 15, 13, "B", align="center", color="20 20 22 255", z=3))

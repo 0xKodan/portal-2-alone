@@ -10,22 +10,35 @@
 // goes on either way. Otherwise the key stops at once as it is pressed (a running stack: the run stops).
 ::SOLO_STOP_HOLD_SECS <- 0.5
 ::SoloStopHeld <- null   // stacking with the key down: the time it went down
+// While held the box's hint fills left to right (the plugin: solo_stackhold, HoldFrame, the same 0.5 s).
 ::SoloStopDown <- function() {
 	if (!SoloRequireReady()) return
-	if (SoloStack.on && SoloStack.run == null) { ::SoloStopHeld = Time(); return }
-	::SoloStopHeld = null
+	if (SoloStack.on && SoloStack.run == null) {
+		::SoloStopHeld = Time()
+		SoloServerCmd("cmd1 solo_stackhold 1")
+		return
+	}
+	SoloStopHoldEnd()
 	SoloCmd_Stop()
+}
+::SoloStopHoldEnd <- function() {
+	if (::SoloStopHeld == null) return
+	::SoloStopHeld = null
+	SoloServerCmd("cmd1 solo_stackhold 0")
 }
 ::SoloStopUp <- function() {
 	if (::SoloStopHeld == null) return
-	::SoloStopHeld = null
+	SoloStopHoldEnd()
 	if (SoloStack.on && SoloStack.run == null) SoloStackPop()
 }
-// held long enough: everything goes, before the key is let go (stack.nut SoloStackTick)
+// held long enough: everything goes, before the key is let go; no longer stacking (N ran it): the hold just ends
+// (stack.nut SoloStackTick)
 ::SoloStopHoldTick <- function() {
-	if (::SoloStopHeld == null || Time() - ::SoloStopHeld < SOLO_STOP_HOLD_SECS) return
-	::SoloStopHeld = null
-	if (SoloStack.on && SoloStack.run == null) SoloStackClear("모두 지움")
+	if (::SoloStopHeld == null) return
+	local stacking = SoloStack.on && SoloStack.run == null
+	if (stacking && Time() - ::SoloStopHeld < SOLO_STOP_HOLD_SECS) return
+	SoloStopHoldEnd()
+	if (stacking) SoloStackClear("모두 지움")
 }
 
 // the key as a plain press (an old "solo_stop" bind): stacking, a tap

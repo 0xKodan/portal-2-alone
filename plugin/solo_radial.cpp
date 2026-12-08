@@ -3266,6 +3266,40 @@ static void BadgeFrame() {
     if (f != g_badgeShown) BadgeShow(f);
 }
 
+// The stop key held while stacking (solo_stackhold 1 / 0: commands.nut SoloStopDown / SoloStopUp): the hint's fill grows
+// left to right over kStackHoldMs (the script's SOLO_STOP_HOLD_SECS), one Shb panel per step (tools/stackhud.py), and
+// stays full until the script ends it (the stack emptied, or the key let go).
+static constexpr ULONGLONG kStackHoldMs = 500;
+static int g_holdSteps = 0;        // Shb panels counted on the element (0: not yet)
+static int g_holdShown = -1;       // the step up now (-1 none)
+static bool g_holdOn = false;
+static ULONGLONG g_holdT0 = 0;
+static void HoldShow(int step) {   // one step, or none (-1)
+    __try {
+        VPANEL p = StatsPanel();
+        if (!p) return;
+        if (!g_holdSteps) {
+            int c = PanelChildCount(p);
+            for (int i = 0; i < c; i++) { const char* n = PanelName(PanelChild(p, i)); if (n && strncmp(n, "Shb", 3) == 0) g_holdSteps++; }
+        }
+        if (step >= g_holdSteps) step = g_holdSteps - 1;
+        SetByName(p, "Shb*=0");
+        if (step >= 0) { char spec[16]; _snprintf_s(spec, sizeof(spec), _TRUNCATE, "Shb%02d=1", step); SetByName(p, spec); }
+        g_holdShown = step;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hold: fault"); }
+}
+static void HoldSet(bool on) {
+    g_holdSteps = 0;   // (counted again: the HUD is rebuilt per map load)
+    g_holdOn = on;
+    g_holdT0 = GetTickCount64();
+    HoldShow(on ? 0 : -1);
+}
+static void HoldFrame() {
+    if (!g_holdOn) return;
+    int f = (int)((GetTickCount64() - g_holdT0) * (g_holdSteps ? g_holdSteps : 1) / kStackHoldMs);
+    if (f != g_holdShown) HoldShow(f);
+}
+
 // solo_stackhud <on 0|1> <name>=<0|1> ...
 static bool StackHud(const CCommand& args) {
     if (!IPanelOk()) { Log("stack hud: no IPanel / engine vgui"); return false; }
@@ -4103,8 +4137,8 @@ public:
         AchCheatsApply();
         SettingsPush();   // Options > Play Solo (solo/settings.nut)
     }
-    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
-    virtual void LevelShutdown() { g_serverActive = false; g_nowHeld = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
+    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void LevelShutdown() { g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -4384,6 +4418,7 @@ public:
             ServerCommand(line);
             return PLUGIN_STOP;
         }
+        if (_stricmp(args.argv[0], "solo_stackhold") == 0 && args.argc >= 2) { HoldSet(atoi(args.argv[1]) != 0); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_vguidump") == 0) {
             if (!IPanelOk()) { Log("vguidump: no IPanel"); return PLUGIN_STOP; }
             __try { DumpPanels(ClientRoot(), 0, args.argc > 1 ? atoi(args.argv[1]) : 3); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("vguidump: fault"); }

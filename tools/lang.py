@@ -25,7 +25,7 @@ TOKENS = {
     "Solo_StackWheel": ("휠을 사용해 대기 시간 조절", "Scroll to adjust wait time"),
     "Solo_StackEmpty": ("핑으로 행동을 추가", "Ping to add actions"),
     "Solo_StackRun": ("실행", "Run"),
-    "Solo_StackCancel": ("취소", "Cancel"),
+    "Solo_StackCancel": ("실행 취소", "Undo"),
     "Solo_StackStop": ("정지", "Stop"),
     "Solo_Swaps": ("스왑:", "Swaps:"),
     "Solo_LessonCountdown": ("카운트다운으로 동시 작동·포털 발사 지시",
