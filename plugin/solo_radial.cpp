@@ -3729,6 +3729,13 @@ static void ReportDialogFrame() {
             // the pause menu only carries the dialog: hidden as soon as it shows, so only the blurred game is seen
             // until the dialog is up (the dialog hides it too, and its Done / Esc shows it again)
             if (IPanelCall<bool>(15, m)) { PanelSetVisible(m, false); g_reportMenuSeen = true; }
+            else if (!g_reportMenuSeen && GetTickCount() - g_reportDialogAt > 400) {
+                // the menu was left hidden (it keeps its own visibility while the game UI is away): shown, so the
+                // game takes it as up, and hidden again next frame like any other time
+                PanelSetVisible(m, true);
+                g_reportDialogAt = GetTickCount() - 200;   // (no endless loop: the 5 s limit still counts from here)
+                Log("report: the pause menu was left hidden - shown again");
+            }
             if (!g_reportMenuSeen) { g_reportDialogStep = 1; return; }
             g_reportDialogStep = 12;
             void* menu = PanelObject(m, ".?AVInGameMainMenu@BaseModUI@@");
@@ -3897,7 +3904,8 @@ static bool ReportNoticeReady() {
 }
 // The pause menu stays hidden from Save to the game (BaseModUI shows it again whenever a window over it closes: the
 // report dialog, the wait screen, the box), so only the blurred game shows between them. It is shown again once the
-// game is back (g_noticeShowMenuAt), ready for the next Esc.
+// game is back (g_noticeShowMenuAt), ready for the next Esc: until it really is visible again (the menu keeps its own
+// visibility across the game UI going away and across maps, so one left hidden would make every Esc an empty screen).
 static DWORD g_noticeShowMenuAt = 0;
 static void* ReportMenuHide(bool hide) {
     VPANEL m = FindPanelSafe(GameUiPanel(), "InGameMainMenu", 8);
@@ -3939,9 +3947,13 @@ static void ReportNoticeBox(bool ok) {
 }
 static void ReportNoticeFrame() {
     const DWORD now = GetTickCount();
-    if (g_noticeShowMenuAt && (int)(now - g_noticeShowMenuAt) >= 0) {
-        g_noticeShowMenuAt = 0;
-        __try { ReportMenuHide(false); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    if (g_noticeShowMenuAt && (int)(now - g_noticeShowMenuAt) >= 0 && !g_noticeStep && !g_reportDialogStep) {
+        __try {
+            VPANEL m = FindPanelSafe(GameUiPanel(), "InGameMainMenu", 8);
+            if (!m) { g_noticeShowMenuAt = 0; Log("report: no pause menu to show again"); }
+            else if (IPanelCall<bool>(15, m)) { g_noticeShowMenuAt = 0; Log("report: pause menu visible again"); }
+            else PanelSetVisible(m, true);   // checked again next frame
+        } __except (EXCEPTION_EXECUTE_HANDLER) { g_noticeShowMenuAt = 0; }
     }
     if (!g_noticeStep) return;
     typedef void(__thiscall * OpenWaitFn)(void*, const char*, float, void*);
@@ -3976,12 +3988,12 @@ static void ReportNoticeFrame() {
         } else {
             // CloseWaitScreen only marks the wait screen: it closes itself in its own think (vfunc +0x3F8, Close) once
             // its message has been up long enough. A box opened before that hides it for good, and the next F8's
-            // pause menu brings it back, stuck. So the box waits for it to go; after 3 s it is closed here (the same
-            // Close it would call).
+            // pause menu brings it back, stuck. So the box waits for it to go; if it is still up a moment later it is
+            // closed here (the same Close it would call).
             ReportMenuHide(true);
             VPANEL w = FindPanelSafe(GameUiPanel(), "GenericWaitScreen", 8);
             if (w && IPanelCall<bool>(15, w)) {
-                if (now - g_noticeAt < 3000) return;
+                if (now - g_noticeAt < 150) return;   // (in the last test it never closed by itself: 3 s, then closed here)
                 void* ws = PanelObject(w, ".?AVGenericWaitScreen@BaseModUI@@");
                 if (ws) VCall(ws, 0x3F8);
                 Log(ws ? "report: the wait screen did not close - closed it" : "report: the wait screen did not close");
