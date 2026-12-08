@@ -1861,7 +1861,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		}
 		SoloBotVel(Vector(want.x, want.y, v.z))
 		// face the way we actually move (quicker on a leap: a jump taken looking off to the side reads as a shove)
-		if (SoloBot.act == null && t - SoloBot.lastFaceT > (leap ? 0.1 : 0.3)) {
+		if (SoloBot.act == null && (leap || !SoloLaserHoldsView()) && t - SoloBot.lastFaceT > (leap ? 0.1 : 0.3)) {
 			SoloBot.lastFaceT = t
 			SoloBotCmd(format("setang 0 %.2f 0", SoloVecAng(leap ? SoloFlat(want) : dir)[1]))
 		}
@@ -1983,7 +1983,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 
 	// look where we're going (cosmetic + so the bot's view isn't stale), unless aiming
-	if (SoloBot.act == null && !("keepFacing" in m) && t - SoloBot.lastFaceT > 0.3) {
+	if (SoloBot.act == null && !("keepFacing" in m) && !SoloLaserHoldsView() && t - SoloBot.lastFaceT > 0.3) {
 		SoloBot.lastFaceT = t
 		local a = SoloVecAng(d)
 		SoloBotCmd(format("setang 0 %.2f 0", a[1]))

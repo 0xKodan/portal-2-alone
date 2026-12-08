@@ -1177,29 +1177,19 @@ Solo.tickFns.append(SoloLaserTick)
 	return false
 }
 
-// After a turn or a slide, measure again as soon as the held cube has come to rest (it trails the view) instead of
-// after a fixed wait: every step waited 0.8 s and an aim of 6-8 steps took 6-10 s (mp_coop_laser_crusher). Rest = the
-// view at the asked angles (pitch null: any) and the cube moving under SOLO_LASER_STILL_U a tick for 4 ticks in a row.
-::SOLO_LASER_STILL_U <- 0.15
-::SOLO_LASER_SETTLE_MIN <- 0.12
-::SOLO_LASER_SETTLE_MAX <- 1.0
+// After a turn or a slide, measure again as soon as the view is at the asked angles. A held cube in co-op does not
+// touch the world and sits at the hold point the moment the view gets there (user 2026-12-08), so there is nothing
+// else to wait for: the old fixed 0.8 s per step made a 6-8 step aim take 6-10 s (mp_coop_laser_crusher). The eye
+// tracker reads a tick late, so the view has to read right on 2 ticks in a row.
+::SOLO_LASER_VIEW_MAX <- 0.5
 ::SoloLaserSettleThen <- function(job, pitch, yaw, fn) {
-	local cube = job.cube
-	local st = { t0 = Time(), last = cube.IsValid() ? cube.GetCenter() : Vector(0, 0, 0), still = 0, poll = null }
-	st.poll = function() : (job, cube, pitch, yaw, fn, st) {
+	local st = { t0 = Time(), ok = 0, poll = null }
+	st.poll = function() : (job, pitch, yaw, fn, st) {
 		if (SoloUse.laser != job) return
-		local el = Time() - st.t0
-		if (!cube.IsValid()) { fn(); return }
-		local c = cube.GetCenter(), moved = (c - st.last).Length()
-		st.last = c
-		local eyeOk = true
-		if (pitch != null) {
-			local eye = SoloEyeAngles("bot")
-			eyeOk = fabs(eye.x - pitch) < 1.5 && fabs(SoloYawWrap(eye.y - yaw)) < 1.5
-		}
-		st.still = (eyeOk && moved < SOLO_LASER_STILL_U) ? st.still + 1 : 0
-		if ((el >= SOLO_LASER_SETTLE_MIN && st.still >= 4) || el >= SOLO_LASER_SETTLE_MAX) {
-			SoloLog(format("laser aim: cube at rest after %.2fs%s", el, st.still >= 4 ? "" : " (timed out)"))
+		local el = Time() - st.t0, eye = SoloEyeAngles("bot")
+		st.ok = (fabs(eye.x - pitch) < 1.5 && fabs(SoloYawWrap(eye.y - yaw)) < 1.5) ? st.ok + 1 : 0
+		if (st.ok >= 2 || el >= SOLO_LASER_VIEW_MAX) {
+			SoloLog(format("laser aim: view set after %.2fs%s", el, st.ok >= 2 ? "" : " (timed out)"))
 			fn()
 			return
 		}
@@ -1207,10 +1197,16 @@ Solo.tickFns.append(SoloLaserTick)
 	}
 	SoloLater(0.0, st.poll)
 }
-// setang the bot, then probe the beams once the cube is at rest
+// setang the bot, then probe the beams once the view is there
 ::SoloLaserTurnThenProbe <- function(job, pitch, yaw) {
 	SoloBotCmd(format("setang %.2f %.2f 0", pitch, yaw))
 	SoloLaserSettleThen(job, pitch, yaw, function() : (job) { if (SoloUse.laser == job) SoloLaserProbe(job) })
+}
+
+// the walk to a laser reach spot keeps the aim's view: the move's own "look where we go" turns stay off
+::SoloLaserHoldsView <- function() {
+	local job = SoloUse.laser
+	return job != null && ("view" in job) && job.view != null
 }
 
 ::SoloLaserClosest <- function(beam, pos) {
@@ -1563,9 +1559,14 @@ Solo.tickFns.append(SoloLaserTick)
 		SoloVecStr(sp.floor), SoloVecStr(sp.point), sp.yaw, sp.pitch))
 	SoloHud("봇: 레이저를 굴절시킬 자리로 이동", 1.2)
 	job.reaching <- true
+	// turn to the spot's view right away and keep it on the way (the walk's input is in world directions, and the held
+	// cube does not touch the world), so the measure can start the moment the bot arrives
+	job.view <- { pitch = sp.pitch, yaw = sp.yaw }
+	SoloBotCmd(format("setang %.2f %.2f 0", sp.pitch, sp.yaw))
 	SoloBotGoToThen(sp.floor, null, function(ok) : (job, spots, i, sp) {
 		if (SoloUse.laser != job) return
 		job.reaching = false
+		job.view = null
 		if (!ok && SoloFlat(Solo.bot.GetOrigin() - sp.floor).Length() > 32.0) {
 			SoloLog("laser aim: could not reach " + SoloVecStr(sp.floor) + " - try the next spot")
 			SoloLaserReachFrom(job, spots, i + 1)
@@ -1794,16 +1795,24 @@ Solo.tickFns.append(SoloLaserTick)
 	// bent beam's own height is matched from there
 	local zOff = fabs(nowZ - wantedZ) > zTol && fabs(pitch - eye.x) > 1.0
 	if (job.steep && out == null) zOff = false
-	if (fabs(yawError) >= (job.snapYaw != null ? SOLO_LASER_SNAP_TOL : 1.0) || zOff) {
-		// the held cube trails the view: measure again once it is at rest (a fixed 0.4 s read it mid-swing and the
-		// corrections overshot back and forth)
+	local yawOff = fabs(yawError) >= (job.snapYaw != null ? SOLO_LASER_SNAP_TOL : 1.0)
+	// Where the cube will be once the view is turned: it sits at the hold point, so it swings around the eye by the
+	// yaw change (and its reach across the floor goes with the pitch's cosine). A small heading fix is then made on
+	// the way during the slide instead of on a step of its own.
+	local eyeP = Solo.bot.EyePosition(), rel = SoloFlat(c - eyeP), ry = yawError / SOLO_DEG
+	local reachK = cos(pitch / SOLO_DEG) / cos(eye.x / SOLO_DEG)
+	local relR = Vector(rel.x * cos(ry) - rel.y * sin(ry), rel.x * sin(ry) + rel.y * cos(ry), 0) * reachK
+	local shift = SoloFlat(point - eyeP) - relR
+	local turnOnSlide = yawOff && !zOff && fabs(yawError) <= 10.0 && shift.Length() >= 5.0 && shift.Length() <= 160.0
+	if (zOff || (yawOff && !turnOnSlide)) {
 		SoloLaserTurnThenProbe(job, pitch, eye.y + yawError)
 		return
 	}
+	if (turnOnSlide) SoloLog(format("laser aim: turn %.1f degrees on the slide", yawError))
 
 	// aimed right but stopped short (a wall or panel between the cube and the target: mp_coop_fan, the bent beam ran
 	// straight at the receiver and ended at a wall 330u on): sliding the cube cannot get past that, another spot can
-	if (out != null) {
+	if (out != null && !yawOff) {
 		local g = SoloLaserReachGoal(job), od = SoloFlat(out.delta), ol = od.Length()
 		if (ol > 1.0) {
 			local u = od * (1.0 / ol), gv = SoloFlat(g - out.start), along = SoloDot(gv, u)
@@ -1819,7 +1828,7 @@ Solo.tickFns.append(SoloLaserTick)
 			}
 		}
 	}
-	local origin = Solo.bot.GetOrigin(), shift = SoloFlat(point - c)
+	local origin = Solo.bot.GetOrigin()
 	if (shift.Length() < 5.0 || shift.Length() > 160.0) {
 		if (!reflected && shift.Length() > 160.0 && SoloLaserTryReach(job, c)) return
 		SoloLaserFinish(SoloBriefMsg("laser_no_reach", reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음"))
@@ -1857,6 +1866,7 @@ Solo.tickFns.append(SoloLaserTick)
 		}
 	}
 	local slidePitch = pitch, slideYaw = eye.y + yawError
+	SoloBotCmd(format("setang %.2f %.2f 0", slidePitch, slideYaw))   // (held on the way: keepFacing)
 	SoloBotFollow([{ pos = floor, type = "walk", portal = null, arrive = 4.0 }], floor, function(ok) : (job, slidePitch, slideYaw, floor) {
 		if (SoloUse.laser != job) return
 		// stopped a few units short (pressed against a wall, mp_coop_fan: 4u): the beam may well be bent right from
