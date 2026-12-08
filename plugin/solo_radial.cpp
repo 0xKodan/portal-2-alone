@@ -378,8 +378,8 @@ static SoloSetting g_settings[] = {
     // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
     { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
     // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone;
-    // 1: the first set, 2: the now key (ALT) added
-    { "binds", "", "", { "0", "1", "2" }, { "", "", "" }, 3, 0, false },
+    // 1: the first set, 2: the now key (ALT) added, 3: the stop key held (+solo_stop)
+    { "binds", "", "", { "0", "1", "2", "3" }, { "", "", "", "" }, 4, 0, false },
 };
 static const int SOLO_SETTING_COUNT = sizeof(g_settings) / sizeof(g_settings[0]);
 static bool g_serverActive = false;   // a map is running (ServerActivate .. LevelShutdown): the scripts can take a push
@@ -456,14 +456,40 @@ static void SettingsCommand(const char* cmd) {
 // The default key binds (cfg/solo_binds_default.cfg) go in once, on the first map with this version: from then on the
 // keys are the player's, set in Options > Keyboard/Mouse > Edit keys (the "Play Solo" category, scripts/kb_act.lst) and
 // kept by the game in config.cfg. host_writeconfig puts them there right away (not only at a clean quit).
+// The stop key went from a plain bind (solo_stop) to a held one (+solo_stop: a tap and a hold do different things while
+// stacking): whatever key the player has it on (config.cfg) is moved over, so a key they changed stays theirs.
+static void SoloMoveStopBind() {
+    char path[MAX_PATH + 64];
+    GameDirFile("cfg\\config.cfg", path, sizeof(path));
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "rb") != 0 || !f) { Log("settings: no config.cfg for the stop key"); return; }
+    char line[256];
+    int moved = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char key[64] = {0}, cmd[64] = {0};
+        // bind "<key>" "<command>" (the first player's; "cmd2 bind" lines are the second's)
+        if (sscanf_s(line, "bind \"%63[^\"]\" \"%63[^\"]\"", key, (unsigned)sizeof(key), cmd, (unsigned)sizeof(cmd)) != 2) continue;
+        if (_stricmp(cmd, "solo_stop") != 0 || strpbrk(key, "\";")) continue;
+        char b[128];
+        _snprintf_s(b, sizeof(b), _TRUNCATE, "bind \"%s\" \"+solo_stop\"\n", key);
+        ServerCommand(b);
+        moved++;
+    }
+    fclose(f);
+    char m[80]; _snprintf_s(m, sizeof(m), _TRUNCATE, "settings: stop key moved to +solo_stop (%d key(s))", moved); Log(m);
+}
+
 static void SoloBindsCheck() {
     SoloSetting* s = SettingFind("binds");
-    if (!s || s->value == 2) return;
-    // a player who had the first set gets only the key added since (the rest are theirs now)
+    if (!s || s->value == 3) return;
+    // a player who had an earlier set gets only what changed since (the rest are theirs now)
     if (s->value == 0) ServerCommand("exec solo_binds_default\n");
-    else ServerCommand("bind \"ALT\" \"+solo_now\"\n");
+    else {
+        if (s->value < 2) ServerCommand("bind \"ALT\" \"+solo_now\"\n");
+        SoloMoveStopBind();
+    }
     ServerCommand("host_writeconfig\n");
-    s->value = 2;
+    s->value = 3;
     SettingsSave();
     Log("settings: default key binds set (once)");
 }

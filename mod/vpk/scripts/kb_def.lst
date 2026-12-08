@@ -36,7 +36,7 @@
 "`"				"toggleconsole"
 "y"				"messagemode"
 "u"				"messagemode2"
-"b"				"solo_stop"
+"b"				"+solo_stop"
 "n"				"solo_stack"
 "ALT"				"+solo_now"
 "h"				"solo_swap"
