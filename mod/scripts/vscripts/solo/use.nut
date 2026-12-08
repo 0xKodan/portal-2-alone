@@ -665,18 +665,25 @@ Solo.tickFns.append(SoloUseChaseTick)
 // In a room with levers (two pulled together; the stack itself is taught in mp_coop_race_2, mapfix): a four-step hint while the human is near a lever, following the action
 // stack - N (on) -> countdown ping (a wait) -> look ping at a lever -> N (run). Over once a stack has
 // run; a cleared stack starts it over.
-::SoloLeverHint <- { levers = null, shown = "", done = false, next = 0.0 }
+::SoloLeverHint <- { levers = null, shown = "", done = false, next = 0.0, team = 0, wasDead = false, reshowAt = 0.0 }
 ::SOLO_LEVER_HINT_DIST <- 128.0
 ::SOLO_LEVER_HINTS <- {   // [caption ([Korean, English]), key binding]
 	on = [["행동 쌓기", "Stack Actions"], "solo_stack"],
-	cd = [["카운트다운 핑: 기다리기 (휠로 1~9초)", "Hold and select Countdown to add a wait"], "+mouse_menu"],
-	lever = [["레버를 보고 핑: 레버 당기기", "Ping the lever to pull it"], "+mouse_menu"],
+	cd = [["길게 누른 채 카운트다운으로 대기 추가", "Hold and select Countdown to add a wait"], "+mouse_menu"],
+	lever = [["레버를 보고 당기기 지시 추가", "Ping the lever to pull it"], "+mouse_menu"],
 	run = [["행동 실행", "Run Actions"], "solo_stack"]
 }
 ::SoloLeverHintTick <- function(t) {
 	local h = SoloLeverHint
 	if (!Solo.ready || t < h.next) return
 	h.next = t + 0.3
+	if (Solo.human == null || !Solo.human.IsValid()) return
+	if (Solo.human.GetHealth() <= 0) { h.wasDead = true; h.shown = ""; return }
+	if (h.wasDead) { h.wasDead = false; h.reshowAt = t + 0.2 }
+	local team = Solo.human.GetTeam()
+	if (h.team != 0 && team != h.team) { h.shown = ""; h.reshowAt = t + 0.2 }
+	h.team = team
+	if (t < h.reshowAt) return
 	if (h.levers == null) { h.levers = []; foreach (c in SoloCountdownTargets()) if (c.lever) h.levers.append(c.ent) }
 	if (h.levers.len() == 0) return
 	if (SoloStack.run != null && SoloStack.run.items.len() > 0) h.done = true
