@@ -27,7 +27,7 @@
 "blank"			"=========================="
 "blank"			"#Solo_KeysTitle"
 "blank"			"=========================="
-"solo_stop"				"#Solo_KeyStop"
+"+solo_stop"				"#Solo_KeyStop"
 "solo_stack"				"#Solo_KeyStack"
 "+solo_now"				"#Solo_KeyNow"
 "solo_swap"				"#Solo_KeySwap"

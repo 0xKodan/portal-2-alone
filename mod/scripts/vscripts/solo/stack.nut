@@ -10,7 +10,8 @@
 // zero; followed by a portal ping it fires at zero (so the human can act on zero at the same moment).
 // When the run is over the stack stays (unless Options > Play Solo says to clear it: settings.nut): back in stack mode with the same actions (the stack key runs them again, pings
 // add to them). The stop key (B) while it runs stops the run only (the bot stops, the stack stays, back in stack mode);
-// not running, B empties the stack and leaves stack mode. The bot dying stops the run the same way (unless the action
+// stacking, a tap on B takes the last action off (none left: stack mode ends) and holding it empties the stack and
+// leaves stack mode, the bot going on (commands.nut SoloStopDown). The bot dying stops the run the same way (unless the action
 // was the stacked "die"). Outside stack mode a countdown ping does nothing
 // (radial.nut): it is only a wait on the stack.
 
@@ -170,10 +171,18 @@
 	SoloStackRehand(SoloStack.items)
 	SoloStackShow(true)
 }
-// B: running -> stop the run (the stack stays); not running -> empty the stack
+// B outside stacking: running -> stop the run (the stack stays) (stacking: SoloStackPop / SoloStackClear, commands.nut)
 ::SoloStackStop <- function() {
 	if (SoloStack.run != null) SoloStackHalt("정지")
 	else SoloStackClear("취소")
+}
+// a tap on B while stacking: the last action off the stack; with none left stack mode ends
+::SoloStackPop <- function() {
+	local items = SoloStack.items
+	if (items.len() == 0) { SoloStackClear("행동 없음 - 쌓기 모드 끝"); return }
+	local it = items.pop()
+	SoloLog("stack: - " + it.cmd + " (" + items.len() + " left)")
+	SoloStackShow(true)
 }
 
 ::SoloStackStart <- function() {
@@ -274,6 +283,7 @@
 
 ::SoloStackTick <- function(t) {
 	if (!Solo.ready) return
+	SoloStopHoldTick()   // B held while stacking (commands.nut)
 	local r = SoloStack.run
 	SoloStackShow(false)
 	if (r == null) return

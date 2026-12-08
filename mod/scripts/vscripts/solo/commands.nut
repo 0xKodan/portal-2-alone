@@ -5,8 +5,33 @@
 	return true
 }
 
+// The stop key (+solo_stop: cfg/solo_binds.cfg). Stacking (stack mode, not running): a tap takes the last action off
+// the stack (none left: stack mode ends), held SOLO_STOP_HOLD_SECS it empties the stack and ends stack mode; the bot
+// goes on either way. Otherwise the key stops at once as it is pressed (a running stack: the run stops).
+::SOLO_STOP_HOLD_SECS <- 0.5
+::SoloStopHeld <- null   // stacking with the key down: the time it went down
+::SoloStopDown <- function() {
+	if (!SoloRequireReady()) return
+	if (SoloStack.on && SoloStack.run == null) { ::SoloStopHeld = Time(); return }
+	::SoloStopHeld = null
+	SoloCmd_Stop()
+}
+::SoloStopUp <- function() {
+	if (::SoloStopHeld == null) return
+	::SoloStopHeld = null
+	if (SoloStack.on && SoloStack.run == null) SoloStackPop()
+}
+// held long enough: everything goes, before the key is let go (stack.nut SoloStackTick)
+::SoloStopHoldTick <- function() {
+	if (::SoloStopHeld == null || Time() - ::SoloStopHeld < SOLO_STOP_HOLD_SECS) return
+	::SoloStopHeld = null
+	if (SoloStack.on && SoloStack.run == null) SoloStackClear("모두 지움")
+}
+
+// the key as a plain press (an old "solo_stop" bind): stacking, a tap
 ::SoloCmd_Stop <- function() {
 	if (!SoloRequireReady()) return
+	if (SoloStack.on && SoloStack.run == null) { SoloStackPop(); return }
 	SoloBotStop()
 	SoloUse.reach = null
 	SoloStackStop()   // running: the run stops, the stack stays; not running: the stack is emptied
