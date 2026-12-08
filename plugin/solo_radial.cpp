@@ -3500,7 +3500,6 @@ static void DumpPanels(VPANEL p, int depth, int maxDepth);
 static void ReportImeHook();
 static int g_reportDialogStep = 0;
 static int g_reportPage = 1;          // 1 the maps, 2 the note
-static bool g_reportReopen = false;   // closing page 1 to open page 2
 static int g_reportCloseStep = 0;     // closing: 1 the dialog, 2 the pause menu (ReportCloseFrame)
 static DWORD g_reportCloseAt = 0;
 static DWORD g_reportDialogAt = 0;
@@ -3592,57 +3591,61 @@ static std::string ReportMapLabel(const std::string& map) {
 }
 
 // ---- the window ----
-static std::string ReportResButton(const char* name, int ypos, int wide, const char* up, const char* down,
+static std::string ReportResButton(const char* name, int ypos, int wide, bool visible, const char* up, const char* down,
                                    const std::string& label, const char* cmd) {
     std::string b = std::string("\t\"") + name + "\"\n\t{\n\t\t\"ControlName\"\t\"BaseModHybridButton\"\n\t\t\"fieldName\"\t\"" + name + "\"\n";
     char buf[200];
-    _snprintf_s(buf, sizeof(buf), _TRUNCATE, "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"%d\"\n\t\t\"wide\"\t\"%d\"\n\t\t\"tall\"\t\"20\"\n", ypos, wide);
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE, "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"%d\"\n\t\t\"wide\"\t\"%d\"\n\t\t\"tall\"\t\"20\"\n\t\t\"visible\"\t\"%d\"\n",
+        ypos, wide, visible ? 1 : 0);
     b += buf;
-    b += "\t\t\"visible\"\t\"1\"\n\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"wrap\"\t\"1\"\n";
+    b += "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"wrap\"\t\"1\"\n";
     b += std::string("\t\t\"navUp\"\t\"") + up + "\"\n\t\t\"navDown\"\t\"" + down + "\"\n";
     b += "\t\t\"labelText\"\t\"" + label + "\"\n\t\t\"style\"\t\"DefaultButton\"\n";
     b += std::string("\t\t\"command\"\t\"") + cmd + "\"\n\t}\n";
     return b;
 }
-// page 1 (the maps) or 2 (the note): g_reportPage
+static std::string ReportResLabel(const char* name, int tall, bool visible, const char* text) {
+    char buf[700];
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+        "\t\"%s\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"%s\"\n"
+        "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"25\"\n\t\t\"wide\"\t\"478\"\n\t\t\"tall\"\t\"%d\"\n\t\t\"visible\"\t\"%d\"\n"
+        "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"Font\"\t\"VideoSettingsDescription\"\n"
+        "\t\t\"labelText\"\t\"%s\"\n\t\t\"textAlignment\"\t\"north-west\"\n\t\t\"wrap\"\t\"1\"\n"
+        "\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n",
+        name, name, tall, visible ? 1 : 0, text);
+    return buf;
+}
+// Both pages are in the one dialog: page 1 (LblSoloReportInfo and a button per map) shows first; a map's button hides
+// it and shows page 2 (LblSoloReportNote, TxtSoloReport, BtnSoloReportSave: ReportShowNotePage), so the dialog never
+// closes in between.
 static bool SoloReportRes() {
     std::string r = "\"Resource/UI/BaseModUI/KeyboardMouse.res\"\n{\n";
     r += "\t\"KeyboardMouse\"\n\t{\n\t\t\"ControlName\"\t\"Frame\"\n\t\t\"fieldName\"\t\"KeyboardMouse\"\n\t\t\"xpos\"\t\"0\"\n"
          "\t\t\"ypos\"\t\"0\"\n\t\t\"wide\"\t\"10\"\n\t\t\"tall\"\t\"5\"\n\t\t\"autoResize\"\t\"0\"\n\t\t\"visible\"\t\"1\"\n"
          "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n";
-    const bool maps = g_reportPage == 1;
-    char buf[640];
-    _snprintf_s(buf, sizeof(buf), _TRUNCATE,
-        "\t\"LblSoloReportInfo\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloReportInfo\"\n"
-        "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"25\"\n\t\t\"wide\"\t\"478\"\n\t\t\"tall\"\t\"%d\"\n\t\t\"visible\"\t\"1\"\n"
-        "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"Font\"\t\"VideoSettingsDescription\"\n"
-        "\t\t\"labelText\"\t\"%s\"\n\t\t\"textAlignment\"\t\"north-west\"\n\t\t\"wrap\"\t\"1\"\n"
-        "\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n",
-        maps ? 20 : 35, maps ? "#Solo_ReportPickInfo" : "#Solo_ReportInfo");
-    r += buf;
-    if (maps) {
-        // a button per map; the first keeps the name the dialog's code looks for (BtnEditBindings)
-        const int n = (int)g_reportMaps.size();
-        std::vector<std::string> names;
-        for (int i = 0; i < n; i++) {
-            _snprintf_s(buf, sizeof(buf), _TRUNCATE, i == 0 ? "BtnEditBindings" : "BtnSoloReportMap%d", i);
-            names.push_back(buf);
-        }
-        for (int i = 0; i < n; i++) {
-            char cmd[32]; _snprintf_s(cmd, sizeof(cmd), _TRUNCATE, "SoloReportMap%d", i);
-            std::string label = ReportMapLabel(g_reportMaps[i].map);
-            for (char& c : label) if (c == '"') c = '\'';
-            r += ReportResButton(names[i].c_str(), 50 + 22 * i, 478, names[(i + n - 1) % n].c_str(), names[(i + 1) % n].c_str(),
-                                 label, cmd);
-        }
-    } else {
-        r += "\t\"TxtSoloReport\"\n\t{\n\t\t\"ControlName\"\t\"TextEntry\"\n\t\t\"fieldName\"\t\"TxtSoloReport\"\n"
-             "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"65\"\n\t\t\"wide\"\t\"478\"\n\t\t\"tall\"\t\"90\"\n\t\t\"visible\"\t\"1\"\n"
-             "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"1\"\n\t\t\"textHidden\"\t\"0\"\n\t\t\"editable\"\t\"1\"\n"
-             "\t\t\"maxchars\"\t\"1000\"\n\t\t\"unicode\"\t\"1\"\n"
-             "\t\t\"fgcolor_override\"\t\"255 255 255 255\"\n\t\t\"bgcolor_override\"\t\"40 40 40 255\"\n\t}\n";
-        r += ReportResButton("BtnEditBindings", 165, 240, "BtnEditBindings", "BtnEditBindings", "#Solo_ReportSave", "SoloReportSend");
+    r += ReportResLabel("LblSoloReportInfo", 20, true, "#Solo_ReportPickInfo");
+    r += ReportResLabel("LblSoloReportNote", 35, false, "#Solo_ReportInfo");
+    // a button per map; the first keeps the name the dialog's code looks for (BtnEditBindings)
+    char buf[64];
+    const int n = (int)g_reportMaps.size();
+    std::vector<std::string> names;
+    for (int i = 0; i < n; i++) {
+        _snprintf_s(buf, sizeof(buf), _TRUNCATE, i == 0 ? "BtnEditBindings" : "BtnSoloReportMap%d", i);
+        names.push_back(buf);
     }
+    for (int i = 0; i < n; i++) {
+        char cmd[32]; _snprintf_s(cmd, sizeof(cmd), _TRUNCATE, "SoloReportMap%d", i);
+        std::string label = ReportMapLabel(g_reportMaps[i].map);
+        for (char& c : label) if (c == '"') c = '\'';
+        r += ReportResButton(names[i].c_str(), 50 + 22 * i, 478, true, names[(i + n - 1) % n].c_str(), names[(i + 1) % n].c_str(),
+                             label, cmd);
+    }
+    r += "\t\"TxtSoloReport\"\n\t{\n\t\t\"ControlName\"\t\"TextEntry\"\n\t\t\"fieldName\"\t\"TxtSoloReport\"\n"
+         "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"65\"\n\t\t\"wide\"\t\"478\"\n\t\t\"tall\"\t\"90\"\n\t\t\"visible\"\t\"0\"\n"
+         "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"1\"\n\t\t\"textHidden\"\t\"0\"\n\t\t\"editable\"\t\"1\"\n"
+         "\t\t\"maxchars\"\t\"1000\"\n\t\t\"unicode\"\t\"1\"\n"
+         "\t\t\"fgcolor_override\"\t\"255 255 255 255\"\n\t\t\"bgcolor_override\"\t\"40 40 40 255\"\n\t}\n";
+    r += ReportResButton("BtnSoloReportSave", 165, 240, false, "BtnSoloReportSave", "BtnSoloReportSave", "#Solo_ReportSave", "SoloReportSend");
     r += kSoloOptionsResHidden;
     r += "}\n";
     return SoloWriteRes("solo_report.res", r);
@@ -3692,9 +3695,11 @@ static VPANEL FindPanelSafe(VPANEL p, const char* name, int depth) {
     return 0;
 }
 
+static void* ReportMenuHide(bool hide);
+static bool g_reportMenuSeen = false;   // F8: the pause menu came up (and was hidden at once)
 static void ReportDialogOpen() {
     g_reportPage = 1;
-    g_reportReopen = false;
+    g_reportMenuSeen = false;
     PatchKbmTitle();
     if (!g_kbmTitleCall || !IPanelOk() || !SoloReportRes()) { Log("report: no window (the dialog hook or vgui is missing)"); return; }
     ServerCommand("gameui_activate\n");
@@ -3721,7 +3726,10 @@ static void ReportDialogFrame() {
             VPANEL m = FindPanelSafe(GameUiPanel(), "InGameMainMenu", 8);
             if (!m) return;
             g_reportDialogStep = 11;
-            if (!IPanelCall<bool>(15, m)) { g_reportDialogStep = 1; return; }
+            // the pause menu only carries the dialog: hidden as soon as it shows, so only the blurred game is seen
+            // until the dialog is up (the dialog hides it too, and its Done / Esc shows it again)
+            if (IPanelCall<bool>(15, m)) { PanelSetVisible(m, false); g_reportMenuSeen = true; }
+            if (!g_reportMenuSeen) { g_reportDialogStep = 1; return; }
             g_reportDialogStep = 12;
             void* menu = PanelObject(m, ".?AVInGameMainMenu@BaseModUI@@");
             g_reportDialogStep = 13;
@@ -3741,19 +3749,43 @@ static void ReportDialogFrame() {
             Log("report: pause menu up - opening the window");
             VCall<const char*>(menu, 0x110, "KeyboardMouse");   // OnCommand: opens the dialog over the pause menu
             g_reportDialogStep = 2;
-        } else if (g_reportPage == 1) {
+        } else {
             VPANEL b = FindPanelSafe(GameUiPanel(), "LblSoloReportInfo", 10);
-            if (!b) return;
+            if (!b) { ReportMenuHide(true); return; }
             Log("report: window open (maps)");
             g_reportDialogStep = 0;
-        } else {
-            VPANEL t = FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10);
-            if (!t) return;
+        }
+    } __except (ReportFaultFilter(GetExceptionInformation())) {
+        char m[160]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: fault opening the window (step %d, code %08X at client.dll+%X)",
+            g_reportDialogStep, g_faultCode, g_faultAddr); Log(m);
+        g_reportDialogStep = 0;
+    }
+}
+
+// a map's button: page 1 hides, page 2 shows (the same dialog), and the text box gets set up and the focus
+static void ReportShowNotePage(unsigned int from) {
+    __try {
+        VPANEL frame = from ? IPanelCall<VPANEL>(20, (VPANEL)from) : 0;   // the button's dialog
+        if (!frame) { Log("report: no dialog for the note page"); return; }
+        const int n = (int)g_reportMaps.size();
+        for (int i = 0; i < n; i++) {
+            char name[40]; _snprintf_s(name, sizeof(name), _TRUNCATE, i == 0 ? "BtnEditBindings" : "BtnSoloReportMap%d", i);
+            VPANEL b = FindPanel(frame, name, 1);
+            if (b) PanelSetVisible(b, false);
+        }
+        const char* hide[] = { "LblSoloReportInfo" };
+        const char* show[] = { "LblSoloReportNote", "TxtSoloReport", "BtnSoloReportSave" };
+        for (const char* h : hide) { VPANEL c = FindPanel(frame, h, 1); if (c) PanelSetVisible(c, false); }
+        for (const char* sh : show) { VPANEL c = FindPanel(frame, sh, 1); if (c) PanelSetVisible(c, true); }
+        g_reportPage = 2;
+        {
+            VPANEL t = FindPanel(frame, "TxtSoloReport", 1);
+            if (!t) { Log("report: no text box on the note page"); return; }
             void* te = PanelObject(t, ".?AVTextEntry@vgui@@");
             if (te) {
                 // its scheme font ("Default") is missing from the menus' scheme, so it would draw nothing: the
                 // info label's font (Label::GetFont, +0x314) goes in (TextEntry::SetFont, +0x370)
-                VPANEL lp = FindPanelSafe(IPanelCall<VPANEL>(20, t), "LblSoloReportInfo", 1);
+                VPANEL lp = FindPanel(frame, "LblSoloReportNote", 1);
                 void* lbl = lp ? PanelObject(lp, ".?AVLabel@vgui@@") : nullptr;
                 const unsigned font = lbl ? VCallR<unsigned>(lbl, 0x314) : 0;
                 if (font) VCall<unsigned>(te, 0x370, font);
@@ -3764,14 +3796,12 @@ static void ReportDialogFrame() {
                 VCall<bool>(te, 0x394, true);   // SetCatchEnterKey: Enter is a new line
                 IPanelCall<void, VPANEL, int>(48, t, 0);   // RequestFocus: type right away
                 ReportImeHook();
-                Log("report: window open (note)");
-            } else Log("report: the text box is not a TextEntry - window open without setup");
-            g_reportDialogStep = 0;
+                Log("report: note page");
+            } else Log("report: the text box is not a TextEntry - note page without setup");
         }
     } __except (ReportFaultFilter(GetExceptionInformation())) {
-        char m[160]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: fault opening the window (step %d, code %08X at client.dll+%X)",
-            g_reportDialogStep, g_faultCode, g_faultAddr); Log(m);
-        g_reportDialogStep = 0;
+        char m[160]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: fault showing the note page (code %08X at client.dll+%X)",
+            g_faultCode, g_faultAddr); Log(m);
     }
 }
 
@@ -3805,10 +3835,7 @@ static void ReportDialogCommand(const char* cmd, unsigned int from) {
         g_reportPick = atoi(cmd + 13);
         char m[160]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: map %d picked (%s)", g_reportPick,
             g_reportPick < (int)g_reportMaps.size() ? g_reportMaps[g_reportPick].map.c_str() : "?"); Log(m);
-        g_reportPage = 2;
-        g_reportReopen = true;   // ReportCloseFrame: the dialog closes, then opens again on page 2
-        g_reportCloseStep = 1;
-        g_reportCloseAt = GetTickCount();
+        ReportShowNotePage(from);
         return;
     }
     if (strcmp(cmd, "SoloReportSend") == 0 && IPanelOk()) {
@@ -3840,12 +3867,6 @@ static void ReportCloseFrame() {
         } else {
             VPANEL m = FindPanelSafe(GameUiPanel(), "InGameMainMenu", 8);
             if (m && FindPanelSafe(GameUiPanel(), "LblSoloReportInfo", 10)) return;   // (the dialog still on its way out)
-            if (g_reportReopen) {   // page 1 closed: the same dialog again on page 2 (ReportDialogFrame)
-                g_reportReopen = false;
-                g_reportCloseStep = 0;
-                if (SoloReportRes()) { g_reportDialogStep = 1; g_reportDialogAt = GetTickCount(); }
-                return;
-            }
             void* menu = m ? PanelObject(m, ".?AVInGameMainMenu@BaseModUI@@") : nullptr;
             if (menu) VCall<const char*>(menu, 0x110, "ReturnToGame");
             Log(menu ? "report: window closed, back to the game" : "report: window closed (no pause menu)");
