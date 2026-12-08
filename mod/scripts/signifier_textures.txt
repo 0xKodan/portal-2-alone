@@ -319,5 +319,14 @@
 				"width"		"128"
 				"height"	"128"
 		}
+		// "stop following" (the same wedge while the bot follows: follow_stop), shown the same way
+		"icon_follow_stop"
+		{
+				"file"		"vgui/solo/cmd_follow_stop"
+				"x"			"0"
+				"y"			"0"
+				"width"		"128"
+				"height"	"128"
+		}
 	}
 }

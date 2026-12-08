@@ -1,6 +1,8 @@
 // Follow ping: the ping menu's wait wedge outside stack mode (a wait means nothing there) is "follow" - the plugin sends
 // it as that command and draws its own icon (solo_radial.cpp SignifyFunnelRadial, cmd_follow). The bot walks after the
 // human until another order: any other ping (radial.nut SoloRadialDo) or the stop key (commands.nut SoloCmd_Stop).
+// While it follows the same wedge is "stop following" (follow_stop, its icon crossed out: the plugin hears of the state
+// from SoloFollowTick, solo_follow 1/0): the bot stops where it is.
 // Each leg is an ordinary move order to the floor under the human (SoloBotCommandMove: doors, exit lifts and all),
 // planned again as the human moves on; close enough, in plain sight, the bot stops short so it does not walk into them.
 ::SOLO_FOLLOW_NEAR <- 96.0      // stop this close to the human (flat), in sight, on the same level
@@ -26,8 +28,19 @@
 	SoloLog("follow: off (" + why + ")")
 }
 
+::SoloFollowStop <- function() {
+	SoloFollowCancel("follow_stop ping")
+	SoloBotStop()
+	SoloUse.reach = null
+	SoloHud("봇: 따라가기 그만", 1.0)
+}
+
+::SoloFollowSent <- -1   // the state the plugin has (the ping menu's icon)
 ::SoloFollowTick <- function(t) {
-	if (!SoloFollow.on || !Solo.ready) return
+	if (!Solo.ready) return
+	local on = SoloFollow.on ? 1 : 0
+	if (on != ::SoloFollowSent) { ::SoloFollowSent = on; SoloServerCmd("cmd1 solo_follow " + on) }
+	if (!SoloFollow.on) return
 	local h = Solo.human, b = Solo.bot
 	if (h == null || b == null || !h.IsValid() || !b.IsValid()) return
 	local ho = h.GetOrigin(), bo = b.GetOrigin()

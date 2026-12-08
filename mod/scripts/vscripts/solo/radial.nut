@@ -346,6 +346,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	// (follow.nut); a countdown here anyway (an old plugin) does nothing
 	if (sig.cmd == "countdown") { ::SoloRadialWaitSecs = 0; SoloLog("countdown ping outside the stack: ignored"); return }
 	if (sig.cmd == "follow") { ::SoloRadialWaitSecs = 0; SoloFollowStart(); return }
+	if (sig.cmd == "follow_stop") { ::SoloRadialWaitSecs = 0; SoloFollowStop(); return }
 	SoloRadialDo(sig)
 }
 ::SoloRadialDo <- function(sig) {
