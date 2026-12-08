@@ -3874,9 +3874,22 @@ static bool ReportNoticeReady() {
     return Sig(SIG_UiGameDataGet) && Sig(SIG_UiOpenWaitScreen) && Sig(SIG_UiCloseWaitScreen) && Sig(SIG_UiConfirmSetData) &&
            Sig(SIG_UiConfirmOpenSite);
 }
-static void ReportNoticeOkPressed() {   // the message box's OK: back to the game
-    g_reportCloseStep = 2;
-    g_reportCloseAt = GetTickCount();
+// The pause menu stays hidden from Save to the game (BaseModUI shows it again whenever a window over it closes: the
+// report dialog, the wait screen, the box), so only the blurred game shows between them. It is shown again once the
+// game is back (g_noticeShowMenuAt), ready for the next Esc.
+static DWORD g_noticeShowMenuAt = 0;
+static void* ReportMenuHide(bool hide) {
+    VPANEL m = FindPanelSafe(GameUiPanel(), "InGameMainMenu", 8);
+    if (m && IPanelCall<bool>(15, m) == hide) PanelSetVisible(m, !hide);
+    return m ? PanelObject(m, ".?AVInGameMainMenu@BaseModUI@@") : nullptr;
+}
+static void ReportNoticeOkPressed() {   // the message box's OK (right after it closed): back to the game at once
+    __try {
+        void* menu = ReportMenuHide(true);
+        if (menu) VCall<const char*>(menu, 0x110, "ReturnToGame");
+        Log(menu ? "report: back to the game" : "report: no pause menu to leave");
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("report: fault going back to the game"); }
+    g_noticeShowMenuAt = GetTickCount() + 600;
 }
 static void ReportNoticeStart() {
     g_noticeStep = 1;
@@ -3904,8 +3917,12 @@ static void ReportNoticeBox(bool ok) {
     reinterpret_cast<SetFn>(Sig(SIG_UiConfirmSetData))(box, data);
 }
 static void ReportNoticeFrame() {
-    if (!g_noticeStep) return;
     const DWORD now = GetTickCount();
+    if (g_noticeShowMenuAt && (int)(now - g_noticeShowMenuAt) >= 0) {
+        g_noticeShowMenuAt = 0;
+        __try { ReportMenuHide(false); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    }
+    if (!g_noticeStep) return;
     typedef void(__thiscall * OpenWaitFn)(void*, const char*, float, void*);
     typedef void(__thiscall * CloseWaitFn)(void*, void*, const char*);
     __try {
@@ -3914,9 +3931,11 @@ static void ReportNoticeFrame() {
             VPANEL frame = t ? IPanelCall<VPANEL>(20, t) : 0;
             void* dlg = frame ? PanelObject(frame, ".?AVKeyboardMouse@BaseModUI@@") : nullptr;
             if (dlg) VCall<const char*>(dlg, 0x110, "Back");
+            ReportMenuHide(true);
             g_noticeStep = 2;
             g_noticeAt = now;
         } else if (g_noticeStep == 2) {
+            ReportMenuHide(true);
             if (FindPanelSafe(GameUiPanel(), "LblSoloReportInfo", 10) && now - g_noticeAt < 2000) return;
             void* ui = ReportNoticeReady() ? UiGameData() : nullptr;
             if (ui) reinterpret_cast<OpenWaitFn>(Sig(SIG_UiOpenWaitScreen))(ui, "#Solo_ReportSaving", 0.0f, nullptr);
@@ -3924,6 +3943,7 @@ static void ReportNoticeFrame() {
             g_noticeStep = 3;
             g_noticeAt = now;
         } else if (g_noticeStep == 3) {
+            ReportMenuHide(true);
             // the log cut into maps (ReportWrite) and a moment on the screen first
             if (g_reportBusy || now - g_noticeAt < 800) return;
             g_noticeOk = ReportSave(g_reportNote);
@@ -3932,7 +3952,9 @@ static void ReportNoticeFrame() {
             reinterpret_cast<CloseWaitFn>(Sig(SIG_UiCloseWaitScreen))(ui, nullptr, nullptr);
             g_noticeStep = 4;
             g_noticeAt = now;
-        } else if (now - g_noticeAt >= 300) {   // the wait screen has gone
+        } else {
+            ReportMenuHide(true);
+            if (now - g_noticeAt < 100) return;   // the wait screen has gone
             g_noticeStep = 0;
             ReportNoticeBox(g_noticeOk);
         }
