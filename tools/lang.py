@@ -56,6 +56,12 @@ TOKENS = {
                         "Tell us what went wrong, in as much detail as you can. Your note and the log of the map you "
                         "picked are saved as a text file on your desktop. Leave out any personal information."),
     "Solo_ReportSave": ("저장", "Save"),
+    # the save notice (the game's wait screen and message box: ReportNoticeFrame)
+    "Solo_ReportSaving": ("리포트 저장 중...", "Saving the report..."),
+    "Solo_ReportSavedTitle": ("리포트 저장됨", "Report saved"),
+    "Solo_ReportSavedMsg": ("리포트가 성공적으로 저장되었습니다.", "The report was saved."),
+    "Solo_ReportFailTitle": ("리포트 저장 실패", "Report not saved"),
+    "Solo_ReportFailMsg": ("알 수 없는 오류로 리포트가 저장되지 않았습니다.", "The report could not be saved because of an unknown error."),
     # Options > Keyboard/Mouse > Edit keys: the mod's category (scripts/kb_act.lst in pak02_dir.vpk)
     "Solo_KeysTitle": ("홀로 플레이", "Play Solo"),
     "Solo_KeyStop": ("봇 정지", "Bot: stop"),
