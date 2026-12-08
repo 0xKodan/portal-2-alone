@@ -4004,17 +4004,17 @@ static void ReportNoticeFrame() {
             g_noticeStep = 4;
             g_noticeAt = now;
         } else {
-            // CloseWaitScreen only marks the wait screen: it closes itself in its own think (vfunc +0x3F8, Close) once
-            // its message has been up long enough. A box opened before that hides it for good, and the next F8's
-            // pause menu brings it back, stuck. So the box waits for it to go; if it is still up a moment later it is
-            // closed here (the same Close it would call).
+            // CloseWaitScreen only marks the wait screen: its think then calls NavigateBack (vfunc +0x3F8), which does
+            // nothing on a wait screen with no window to go back to (+0x284 off, as ours is). Left like that, BaseModUI
+            // still counts it as the open wait screen, and the next window brings it back, stuck. So it is closed here
+            // with Frame::Close (+0x350: OnClose, which tells BaseModUI the window is gone).
             ReportMenuHide(true);
             VPANEL w = FindPanelSafe(GameUiPanel(), "GenericWaitScreen", 8);
             if (w && IPanelCall<bool>(15, w)) {
-                if (now - g_noticeAt < 150) return;   // (in the last test it never closed by itself: 3 s, then closed here)
+                if (now - g_noticeAt < 150) return;   // (its own close first, should it have a window to go back to)
                 void* ws = PanelObject(w, ".?AVGenericWaitScreen@BaseModUI@@");
-                if (ws) VCall(ws, 0x3F8);
-                Log(ws ? "report: the wait screen did not close - closed it" : "report: the wait screen did not close");
+                if (ws) VCall(ws, 0x350);
+                Log(ws ? "report: wait screen closed" : "report: the wait screen is not the class expected - left up");
             }
             g_noticeStep = 0;
             ReportNoticeBox(g_noticeOk);
