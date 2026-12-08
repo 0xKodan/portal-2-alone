@@ -109,9 +109,9 @@ TOKENS = {
     "Solo_GuideReport": ("버그 리포트", "Bug reports"),
     "Solo_GuideDescReport": (
         "네 파트너가 이상하면... 음, 그러니까, 평소보다 더 이상하면 F8을 눌러서 버그 리포트를 전송해라. 내가 직접 확인하고, 네 파트너를 "
-        "조금 고쳐볼지 말지를 고려하는 걸 고민해보지.\n\nMade by 0xKodan",
+        "조금 고쳐볼지 말지를 고려하는 걸 고민해보지.\\n\\nMade by 0xKodan",
         "If your partner acts strange... well, stranger than usual, press F8 to file a bug report. I'll look at it "
-        "myself, and give serious thought to considering a minor repair.\n\nMade by 0xKodan"),
+        "myself, and give serious thought to considering a minor repair.\\n\\nMade by 0xKodan"),
     # the game's own token (pause menu > Go to Calibration Course, its confirmation): entering calibration resets the
     # whole Play Solo run (solo/progress.nut SoloProgressNewRun). AddFile puts a token already loaded over the game's.
     "Portal2UI_GoToCalibrationConfMsg": (
