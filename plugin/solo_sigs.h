@@ -86,6 +86,15 @@ enum SoloSigWhere { SIG_CODE, SIG_DATA };
     X(VguiMouseWheeled, "vgui2.dll", "55 8B EC 8B 81 E8 0C 00 00 53 32 DB", 0, SIG_CODE) \
     /* client.dll: the keyboard/mouse dialog's title string (its constructor pushes it: Options > Play Solo, PatchKbmTitle) */ \
     X(KbmTitleString, "client.dll", "00 23 4C 34 44 33 36 30 55 49 5F 4B 65 79 62 6F 61 72 64 4D 6F 75 73 65 00", 1, SIG_DATA) \
+    /* client.dll: BaseModUI's wait screen and message box (the bug report's "saving" and "saved", ReportNoticeFrame): */ \
+    /* CUIGameData::Get, OpenWaitScreen(msg, float min time, KeyValues*), CloseWaitScreen(Panel*, msg), */ \
+    /* GenericConfirmation::SetUsageData(const Data_t&), and a site that opens the message box (window type 0xC): */ \
+    /* the calls to CBaseModPanel::GetSingleton (+7) and OpenWindow(const WINDOW_TYPE&, caller, hidePrevious, KeyValues*) (+14) */ \
+    X(UiGameDataGet, "client.dll", "A1 ?? ?? ?? ?? 85 C0 75 2D 38 05 ?? ?? ?? ?? 75 25 68 50 01 00 00", 0, SIG_CODE) \
+    X(UiOpenWaitScreen, "client.dll", "55 8B EC 83 EC 08 53 56 57 E8 ?? ?? ?? ?? 8B 5D 08 85 C0 74 0F 53 68", 0, SIG_CODE) \
+    X(UiCloseWaitScreen, "client.dll", "55 8B EC 56 57 E8 ?? ?? ?? ?? 8B 7D 0C 85 C0 74 0F 57 68 ?? ?? ?? ?? FF 15 ?? ?? ?? ?? 83 C4 08 8D 45 0C 50 C7 45 0C 1E 00 00 00", 0, SIG_CODE) \
+    X(UiConfirmSetData, "client.dll", "55 8B EC 56 8B F1 57 8B 7D 08 F3 0F 7E 07 66 0F D6 86 3C 08 00 00", 0, SIG_CODE) \
+    X(UiConfirmOpenSite, "client.dll", "C7 45 08 0C 00 00 00 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 8B F0 EB 02 33 F6 6A FF", 0, SIG_CODE) \
     /* client.dll: the pause menu's multiplayer suffix ("Resource/UI/BaseModUI/%s%s.res" with "InGameMainMenu", "_MP"; */ \
     /* PatchPauseMenuRes points it at the mod's own file) */ \
     X(PauseMenuMpString, "client.dll", "00 5F 4D 50 00", 1, SIG_DATA) \

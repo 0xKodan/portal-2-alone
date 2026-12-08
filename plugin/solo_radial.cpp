@@ -352,15 +352,14 @@ static void MpStatsShutdown() {
 // Answers with: script SoloReportWritten(<1 found | 0 cut without the end line>, <lines of the newest map>)
 static char g_reportId[32] = {0};
 static bool g_reportBusy = false;      // F8 pressed: the log is not cut into maps yet
-static bool g_reportNoteWait = false;  // ... Save was pressed first: the file is written then
-static std::string g_reportNote;
+static std::string g_reportNote;      // the note while the save notice runs (ReportNoticeFrame)
 static bool g_reportFound = true;      // the state dump's end line was in the log
 static int g_reportPick = 0;           // the map picked on the window's first page (0: the newest)
 static const int SOLO_REPORT_MAPS = 8;
 struct ReportMap { std::string map; size_t start, stop; std::vector<std::string> lines; };
 static std::vector<ReportMap> g_reportMaps;   // newest first
 static void ReportDialogOpen();
-static void ReportSave(const std::string& note);
+static bool ReportSave(const std::string& note);
 static int g_reportTries = 0;                     // GameFrame retries while the end line is not in the log yet
 static const int SOLO_REPORT_TRIES = 90;          // every 4 ticks: about 6 s at 60 ticks/s
 static const long SOLO_REPORT_TAIL = 32L << 20;   // read at most the log's last 32 MB
@@ -472,7 +471,6 @@ static bool ReportWrite(bool force) {
     ServerCommand(line);
     g_reportId[0] = 0;
     g_reportBusy = false;
-    if (g_reportNoteWait) { g_reportNoteWait = false; ReportSave(g_reportNote); }
     return true;
 }
 
@@ -483,7 +481,6 @@ static void ReportRequest(const char* id) {
     g_reportTries = 0;
     if (n == 0) return;
     g_reportBusy = true;
-    g_reportNoteWait = false;
     g_reportPick = 0;
     {   // the window's list of maps now (the lines come with ReportWrite)
         std::string text;
@@ -3533,8 +3530,8 @@ static std::wstring ReportDesktopFile(const SYSTEMTIME& t, bool& onDesktop) {
 }
 
 // Save: the picked map's lines with the player's note at the top, on the Desktop and as portal2/solo_report.txt
-static void ReportSave(const std::string& note) {
-    if (g_reportMaps.empty()) { Log("report: no map to save"); return; }
+static bool ReportSave(const std::string& note) {
+    if (g_reportMaps.empty()) { Log("report: no map to save"); return false; }
     const int pick = g_reportPick < (int)g_reportMaps.size() ? g_reportPick : 0;
     const ReportMap& m = g_reportMaps[pick];
     SYSTEMTIME t; GetLocalTime(&t);
@@ -3564,6 +3561,7 @@ static void ReportSave(const std::string& note) {
     _snprintf_s(msg, sizeof(msg), _TRUNCATE, "report: saved %s - map %s, %d lines, note %d bytes%s", ok ? (onDesktop ? "on the Desktop" : "in the game folder") : "NOWHERE (could not write)",
         m.map.c_str(), (int)m.lines.size(), (int)clean.size(), "");
     Log(msg);
+    return ok;
 }
 
 // the label on a map's button: "Course 1 - 3   mp_coop_laser_2"
@@ -3798,6 +3796,7 @@ static void* ReportNoteText(unsigned int from, char* text, int size) {
     text[size - 1] = 0;
     return te;
 }
+static void ReportNoticeStart();
 // a button of the window: SoloReportMap<n> (page 1: that map, on to the note), SoloReportSend (page 2: save)
 static void ReportDialogCommand(const char* cmd, unsigned int from) {
     if (GetTickCount() - g_reportCmdAt < 500) return;
@@ -3818,11 +3817,9 @@ static void ReportDialogCommand(const char* cmd, unsigned int from) {
         std::string note(text);
         while (!note.empty() && (note.back() == ' ' || note.back() == '\n' || note.back() == '\r')) note.pop_back();
         if (!te) Log("report: no text box found - saved without a note");
-        if (g_reportBusy) {   // the log is not cut into maps yet: ReportWrite saves then
-            g_reportNote = note;
-            g_reportNoteWait = true;
-            Log("report: saved - the file comes once the log is in");
-        } else ReportSave(note);
+        g_reportNote = note;
+        ReportNoticeStart();   // ReportNoticeFrame: "saving...", the file, then "saved" / "not saved"
+        return;
     } else Log("report: window closed - nothing saved");
     g_reportCloseStep = 1;   // ReportCloseFrame: the dialog, then the pause menu
     g_reportCloseAt = GetTickCount();
@@ -3855,6 +3852,91 @@ static void ReportCloseFrame() {
             g_reportCloseStep = 0;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("report: fault closing the window"); g_reportCloseStep = 0; }
+}
+
+// Save shows the game's own wait screen ("Saving the report...") and then its message box ("Report saved" or "Report
+// not saved") over the pause menu, so the player sees that it worked; OK goes back to the game. BaseModUI calls (sigs
+// UiGameDataGet .. UiConfirmOpenSite): CUIGameData::Get()->OpenWaitScreen / CloseWaitScreen, and
+// CBaseModPanel::GetSingleton().OpenWindow(WT_GENERICCONFIRMATION = 0xC, null, false, null)->SetUsageData(data).
+// GenericConfirmation::Data_t (0x30 bytes, its constructor zeroes them): +0 title, +4 message, +0xC OK button on,
+// +0x10 OK callback (void(*)(), called after the box closed), +0x14 OK button text (null: "OK").
+// Without those (a sig missing) the file is still written and the window just closes as before.
+static int g_noticeStep = 0;          // 1 close the dialog, 2 wait screen, 3 save, 4 message box
+static DWORD g_noticeAt = 0;
+static bool g_noticeOk = false;
+static void* UiGameData() {
+    typedef void* (*Fn)();
+    char* f = Sig(SIG_UiGameDataGet);
+    return f ? reinterpret_cast<Fn>(f)() : nullptr;
+}
+static char* CallTarget(char* call) { return call + 5 + *reinterpret_cast<int*>(call + 1); }   // E8 rel32
+static bool ReportNoticeReady() {
+    return Sig(SIG_UiGameDataGet) && Sig(SIG_UiOpenWaitScreen) && Sig(SIG_UiCloseWaitScreen) && Sig(SIG_UiConfirmSetData) &&
+           Sig(SIG_UiConfirmOpenSite);
+}
+static void ReportNoticeOkPressed() {   // the message box's OK: back to the game
+    g_reportCloseStep = 2;
+    g_reportCloseAt = GetTickCount();
+}
+static void ReportNoticeStart() {
+    g_noticeStep = 1;
+    g_noticeAt = GetTickCount();
+}
+static void ReportNoticeBox(bool ok) {
+    char* site = Sig(SIG_UiConfirmOpenSite);
+    typedef void* (*SingletonFn)();
+    typedef void* (__thiscall * OpenFn)(void*, const int*, void*, bool, void*);
+    typedef void(__thiscall * SetFn)(void*, const void*);
+    void* panel = reinterpret_cast<SingletonFn>(CallTarget(site + 7))();
+    static const int kConfirm = 0xC;
+    void* box = panel ? reinterpret_cast<OpenFn>(CallTarget(site + 14))(panel, &kConfirm, nullptr, false, nullptr) : nullptr;
+    if (!box) { Log("report: no message box"); ReportNoticeOkPressed(); return; }
+    static char data[0x30];
+    memset(data, 0, sizeof(data));
+    *reinterpret_cast<const char**>(data + 0x0) = ok ? "#Solo_ReportSavedTitle" : "#Solo_ReportFailTitle";
+    *reinterpret_cast<const char**>(data + 0x4) = ok ? "#Solo_ReportSavedMsg" : "#Solo_ReportFailMsg";
+    data[0xC] = 1;
+    *reinterpret_cast<void(**)()>(data + 0x10) = &ReportNoticeOkPressed;
+    reinterpret_cast<SetFn>(Sig(SIG_UiConfirmSetData))(box, data);
+}
+static void ReportNoticeFrame() {
+    if (!g_noticeStep) return;
+    const DWORD now = GetTickCount();
+    typedef void(__thiscall * OpenWaitFn)(void*, const char*, float, void*);
+    typedef void(__thiscall * CloseWaitFn)(void*, void*, const char*);
+    __try {
+        if (g_noticeStep == 1) {   // the report dialog goes (back to the pause menu)
+            VPANEL t = FindPanelSafe(GameUiPanel(), "LblSoloReportInfo", 10);
+            VPANEL frame = t ? IPanelCall<VPANEL>(20, t) : 0;
+            void* dlg = frame ? PanelObject(frame, ".?AVKeyboardMouse@BaseModUI@@") : nullptr;
+            if (dlg) VCall<const char*>(dlg, 0x110, "Back");
+            g_noticeStep = 2;
+            g_noticeAt = now;
+        } else if (g_noticeStep == 2) {
+            if (FindPanelSafe(GameUiPanel(), "LblSoloReportInfo", 10) && now - g_noticeAt < 2000) return;
+            void* ui = ReportNoticeReady() ? UiGameData() : nullptr;
+            if (ui) reinterpret_cast<OpenWaitFn>(Sig(SIG_UiOpenWaitScreen))(ui, "#Solo_ReportSaving", 0.0f, nullptr);
+            else Log("report: no wait screen (a BaseModUI sig is missing)");
+            g_noticeStep = 3;
+            g_noticeAt = now;
+        } else if (g_noticeStep == 3) {
+            // the log cut into maps (ReportWrite) and a moment on the screen first
+            if (g_reportBusy || now - g_noticeAt < 800) return;
+            g_noticeOk = ReportSave(g_reportNote);
+            void* ui = ReportNoticeReady() ? UiGameData() : nullptr;
+            if (!ui) { g_noticeStep = 0; ReportNoticeOkPressed(); return; }
+            reinterpret_cast<CloseWaitFn>(Sig(SIG_UiCloseWaitScreen))(ui, nullptr, nullptr);
+            g_noticeStep = 4;
+            g_noticeAt = now;
+        } else if (now - g_noticeAt >= 300) {   // the wait screen has gone
+            g_noticeStep = 0;
+            ReportNoticeBox(g_noticeOk);
+        }
+    } __except (ReportFaultFilter(GetExceptionInformation())) {
+        char m[160]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: fault in the save notice (step %d, code %08X at client.dll+%X)",
+            g_noticeStep, g_faultCode, g_faultAddr); Log(m);
+        g_noticeStep = 0;
+    }
 }
 
 // tests (solo_report_ui): type into the window's text box (TextEntry::SetText(const wchar_t*), +0x2E0, as typed keys
@@ -4999,7 +5081,7 @@ public:
         AchCheatsApply();
         SettingsPush();   // Options > Play Solo (solo/settings.nut)
     }
-    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
     virtual void LevelShutdown() { MpStatsShutdown(); g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
