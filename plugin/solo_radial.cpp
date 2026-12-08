@@ -520,7 +520,7 @@ struct SoloSetting {
     bool shown;                   // false: kept in the file, not on the page (binds)
 };
 static SoloSetting g_settings[] = {
-    { "stackend", "#Solo_OptStackEnd", "#Solo_DescStackEnd", { "keep", "clear" }, { "#Solo_OptStackKeep", "#Solo_OptStackClear" }, 2, 0, true },
+    { "stackend", "#Solo_OptStackEnd", "#Solo_DescStackEnd", { "keep", "clear" }, { "#Solo_OptStackKeep", "#Solo_OptStackClear" }, 2, 1, true },   // default clear
     // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
     { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
     // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone;
