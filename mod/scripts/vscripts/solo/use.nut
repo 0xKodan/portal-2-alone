@@ -1690,6 +1690,18 @@ Solo.tickFns.append(SoloLaserTick)
 		SoloLaserFinish("봇: 레이저를 그쪽으로 굴절")
 		return
 	}
+	// Turning to the target swings the held cube around the bot: a big turn can carry it more than 128u off the beam
+	// (mp_coop_laser_crusher: a 118-degree turn left the cube 137u from the floor beam, and the bot gave up). The beam
+	// point is already known: while that beam is still there, slide the cube back to it instead.
+	if (best == null && job.point != null) {
+		foreach (beam in job.beams) {
+			if (beam.reflector == job.index) continue
+			if ((SoloLaserClosest(beam, job.point) - job.point).Length() > 16.0) continue
+			best = job.point
+			SoloLog("laser aim: the turn swung the cube " + SoloVecStr(c) + " off the beam - slide it back to " + SoloVecStr(best))
+			break
+		}
+	}
 	if (job.attempt >= (job.snapYaw != null ? 12 : 8) || best == null) {
 		SoloLaserFinish(SoloBriefMsg("laser_no_reach", reflected ? "봇: 레이저가 핑 위치에 닿지 않음" : "봇: 큐브에 레이저가 닿지 않음"))
 		return
