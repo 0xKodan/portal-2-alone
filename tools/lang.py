@@ -51,7 +51,7 @@ TOKENS = {
     "Solo_KeysTitle": ("혼자 플레이", "Play Solo"),
     "Solo_KeyStop": ("봇 정지", "Bot: stop"),
     "Solo_KeyStack": ("행동 쌓기 / 실행", "Stack actions / run"),
-    "Solo_KeyNow": ("누른 채 핑: 바로 실행 (쌓기 중)", "Hold + ping: do now (while stacking)"),
+    "Solo_KeyNow": ("쌓지 않고 실행", "Run without stacking"),
     "Solo_KeySwap": ("스왑", "Swap"),
     "Solo_KeyPeek": ("봇 시점 보기", "Bot's view"),
     "Solo_KeyReport": ("버그 리포트 저장", "Save bug report"),
