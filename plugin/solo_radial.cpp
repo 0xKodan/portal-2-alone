@@ -4532,28 +4532,19 @@ static void WaitHintAgain() {
         if (RadialOnWait(g_radialMenu) && RadialMenuOpen(g_radialMenu)) WheelHint(true);
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("wait wheel: hint fault"); }
 }
-// one wheel step on the wait (up +1, down -1): true when it was taken
-static int g_wheelLogs = 0;
-static void WheelLog(const char* where, int a, int b) {
-    if (g_wheelLogs >= 300) return;
-    g_wheelLogs++;
-    int open = -1, onWait = -1;
-    __try {
-        open = g_radialMenu && RadialMenuOpen(g_radialMenu) ? 1 : 0;
-        onWait = RadialOnWait(g_radialMenu) ? 1 : 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) { open = -2; }
-    char line[200];
-    _snprintf_s(line, sizeof(line), _TRUNCATE, "wait wheel: %s %d %d (menu %d open %d wait %d stacking %d secs %d)",
-        where, a, b, g_radialMenu ? 1 : 0, open, onWait, g_stackStacking ? 1 : 0, g_waitSecs);
-    Log(line);
-}
+// one wheel step on the wait (up +1, down -1): true when it was taken. Only a step that changes the seconds is logged
+// (every wheel event used to be, and it filled the bug reports).
 static bool WheelStep(bool up) {
     bool take = false;
     __try {
         take = g_radialMenu && RadialOnWait(g_radialMenu) && RadialMenuOpen(g_radialMenu);
         if (take) {
             int s = g_waitSecs + (up ? 1 : -1);
-            g_waitSecs = s < 1 ? 1 : (s > 9 ? 9 : s);
+            s = s < 1 ? 1 : (s > 9 ? 9 : s);
+            if (s != g_waitSecs) {
+                char m[64]; _snprintf_s(m, sizeof(m), _TRUNCATE, "wait wheel: %d s", s); Log(m);
+            }
+            g_waitSecs = s;
             RadialShowWait(g_radialMenu);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("wait wheel: step fault"); take = false; }
@@ -4563,7 +4554,6 @@ static bool WheelStep(bool up) {
 static bool g_wheelTaken[2] = { false, false };   // the press was taken: so is its release
 static int __fastcall WheelKeyEvent(void* self, void*, int down, int code, const char* binding) {
     if (code == kWheelUp || code == kWheelDown) {
-        WheelLog("key", code, down);
         bool& taken = g_wheelTaken[code == kWheelDown];
         if (!down && taken) { taken = false; return 0; }
         if (down && WheelStep(code == kWheelUp)) { taken = true; return 0; }
@@ -4578,7 +4568,6 @@ static constexpr int kVguiWheelSlot = 73;
 static void* g_vguiInput = nullptr;
 static char* g_vguiWheelOrig = nullptr;
 static bool __fastcall WheelVgui(void* self, void*, int delta) {
-    WheelLog("vgui", delta, 0);
     if (delta != 0 && WheelStep(delta > 0)) return true;
     typedef bool(__thiscall * Wheeled)(void*, int);
     return reinterpret_cast<Wheeled>(g_vguiWheelOrig)(self, delta);
