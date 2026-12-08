@@ -2213,7 +2213,9 @@ Solo.tickFns.append(SoloUseTick)
 }
 ::SoloBotHandsSent <- -1
 ::SoloBotHandsTick <- function() {
-	local h = (SoloStack.on && SoloStack.run == null) ? SoloStackHandsAfter(SoloStack.items) : SoloBotHandsNow()
+	SoloStackHandsWatch()
+	// stacking: the menu's icons for the hands after the stacked actions; the now key held: for the hands now (stack.nut)
+	local h = (SoloStack.on && SoloStack.run == null && !SoloNowHeld()) ? SoloStackHandsAfter(SoloStack.items) : SoloBotHandsNow()
 	if (h == ::SoloBotHandsSent) return
 	::SoloBotHandsSent = h
 	SoloServerCmd("cmd1 solo_bothands " + h)

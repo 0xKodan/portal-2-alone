@@ -377,8 +377,9 @@ static SoloSetting g_settings[] = {
     { "stackend", "#Solo_OptStackEnd", "#Solo_DescStackEnd", { "keep", "clear" }, { "#Solo_OptStackKeep", "#Solo_OptStackClear" }, 2, 0, true },
     // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
     { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
-    // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone
-    { "binds", "", "", { "0", "1" }, { "", "" }, 2, 0, false },
+    // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone;
+    // 1: the first set, 2: the now key (ALT) added
+    { "binds", "", "", { "0", "1", "2" }, { "", "", "" }, 3, 0, false },
 };
 static const int SOLO_SETTING_COUNT = sizeof(g_settings) / sizeof(g_settings[0]);
 static bool g_serverActive = false;   // a map is running (ServerActivate .. LevelShutdown): the scripts can take a push
@@ -457,10 +458,12 @@ static void SettingsCommand(const char* cmd) {
 // kept by the game in config.cfg. host_writeconfig puts them there right away (not only at a clean quit).
 static void SoloBindsCheck() {
     SoloSetting* s = SettingFind("binds");
-    if (!s || s->value == 1) return;
-    ServerCommand("exec solo_binds_default\n");
+    if (!s || s->value == 2) return;
+    // a player who had the first set gets only the key added since (the rest are theirs now)
+    if (s->value == 0) ServerCommand("exec solo_binds_default\n");
+    else ServerCommand("bind \"ALT\" \"+solo_now\"\n");
     ServerCommand("host_writeconfig\n");
-    s->value = 1;
+    s->value = 2;
     SettingsSave();
     Log("settings: default key binds set (once)");
 }
