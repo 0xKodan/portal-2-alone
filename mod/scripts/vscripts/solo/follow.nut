@@ -1,0 +1,64 @@
+// Follow ping: the ping menu's wait wedge outside stack mode (a wait means nothing there) is "follow" - the plugin sends
+// it as that command and draws its own icon (solo_radial.cpp SignifyFunnelRadial, cmd_follow). The bot walks after the
+// human until another order: any other ping (radial.nut SoloRadialDo) or the stop key (commands.nut SoloCmd_Stop).
+// Each leg is an ordinary move order to the floor under the human (SoloBotCommandMove: doors, exit lifts and all),
+// planned again as the human moves on; close enough, in plain sight, the bot stops short so it does not walk into them.
+::SOLO_FOLLOW_NEAR <- 96.0      // stop this close to the human (flat), in sight, on the same level
+::SOLO_FOLLOW_REPLAN <- 120.0   // walking: plan again once the human is this far from the leg's goal
+::SOLO_FOLLOW_IDLE <- 40.0      // standing (arrived, stopped short or no way there): again once the human moved this far
+::SOLO_FOLLOW_GAP <- 1.0        // at least this long between two plans (each one is a path search)
+
+::SoloFollow <- { on = false, goal = null, t = 0.0 }
+
+::SoloFollowStart <- function() {
+	SoloBotStop()
+	SoloUse.reach = null
+	SoloFollow.on = true
+	SoloFollow.goal = null
+	SoloFollow.t = 0.0
+	SoloLog("follow: on")
+	SoloHud("봇: 따라가기", 1.0)
+}
+::SoloFollowCancel <- function(why) {
+	if (!SoloFollow.on) return
+	SoloFollow.on = false
+	SoloFollow.goal = null
+	SoloLog("follow: off (" + why + ")")
+}
+
+::SoloFollowTick <- function(t) {
+	if (!SoloFollow.on || !Solo.ready) return
+	local h = Solo.human, b = Solo.bot
+	if (h == null || b == null || !h.IsValid() || !b.IsValid()) return
+	local ho = h.GetOrigin(), bo = b.GetOrigin()
+	local d = SoloFlat(ho - bo).Length(), dz = fabs(ho.z - bo.z)
+	local near = d < SOLO_FOLLOW_NEAR && dz < 48 && !SoloTrace(b.EyePosition(), h.EyePosition(), SoloIgnore()).hit
+	if (near) {
+		// on its feet (not mid portal, funnel or jump): stop short of the human
+		if (SoloBotMoving() && SoloOnGround(b) && b.GetMoveParent() == null && SoloFunnelInside(b) == null) {
+			SoloPathCancel()
+			SoloBot.move = null
+			SoloBot.pending = null
+			SoloBot.doorWait = null
+			SoloBotBrake()
+			SoloLog("follow: close to the human - stopped")
+		}
+		SoloFollow.goal = ho   // from here: walked off again past SOLO_FOLLOW_IDLE
+		return
+	}
+	// the human in the air, in a funnel or riding something: wait until they come down somewhere
+	if (!SoloOnGround(h) || h.GetMoveParent() != null || SoloFunnelInside(h) != null) return
+	if (t - SoloFollow.t < SOLO_FOLLOW_GAP || SoloPath.search != null) return
+	local f = SoloFindFloor(ho.x, ho.y, ho.z + 8, ho.z - 64)
+	if (f == null) f = ho
+	local g = SoloFollow.goal
+	if (g != null) {
+		local moved = (f - g).Length()
+		if (moved < (SoloBotMoving() ? SOLO_FOLLOW_REPLAN : SOLO_FOLLOW_IDLE)) return
+	}
+	SoloFollow.goal = f
+	SoloFollow.t = t
+	SoloLog("follow: to the human at " + SoloVecStr(f))
+	SoloBotCommandMove(f, null)
+}
+Solo.tickFns.append(SoloFollowTick)

@@ -310,5 +310,14 @@
 				"width"		"128"
 				"height"	"128"
 		}
+		// "follow" (the wait wedge outside stack mode: the plugin sends it as follow), shown the same way
+		"icon_follow"
+		{
+				"file"		"vgui/solo/cmd_follow"
+				"x"			"0"
+				"y"			"0"
+				"width"		"128"
+				"height"	"128"
+		}
 	}
 }

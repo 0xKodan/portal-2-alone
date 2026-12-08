@@ -45,6 +45,7 @@
 ::SoloCmd_Stop <- function() {
 	if (!SoloRequireReady()) return
 	if (SoloStack.on && SoloStack.run == null) { SoloStackPop(); return }
+	SoloFollowCancel("stop key")
 	SoloBotStop()
 	SoloUse.reach = null
 	SoloStackStop()   // running: the run stops, the stack stays; not running: the stack is emptied

@@ -2346,6 +2346,8 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
 static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* command) {
     typedef void(__thiscall* Signify)(void*, const char*);
     const auto signify = reinterpret_cast<Signify>(g_signifyFn);
+    // the wait wedge outside stack mode is "follow" (its icon: RadialShowFollow): sent, and drawn, as that command
+    if (command && strcmp(command, "countdown") == 0 && !g_stackStacking) command = "follow";
     if (command && strcmp(command, "countdown") == 0) g_signifyWait = g_stackStacking ? g_waitSecs : 0;
     if (command && strcmp(command, "countdown") == 0 && g_stackStacking) g_stackWaitPicked = g_waitSecs;
     if (g_coopView && g_menuPortalFunnel && command && strcmp(command, "funnel_ride") == 0) {
@@ -2401,6 +2403,7 @@ typedef void(__cdecl* LocalPingFn)(void* target, const float* pos, const float* 
 //   catapult_ride  the faith plate's (radialmenu.txt "Entity.SoloCatapult")         -> cmd_catapult
 //   funnel_ride    the funnel's (radialmenu.txt "World.SoloFunnel")                 -> cmd_funnel_ride
 //   bot_die        goo or a deadly pit's (radialmenu.txt "World.SoloHazard")        -> cmd_bot_die
+//   follow         the wait wedge outside stack mode (SignifyFunnelRadial)          -> cmd_follow
 // SIG_PingMarkFlag: mov bl, 1 - the ping gets its floor mark (tested a little further on: test bl, bl)
 static const unsigned char kPingMarkOn[] = { 0xB3, 0x01 };
 static char* g_lookIconPush = nullptr;    // push "icon_look" (null: our own icons are drawn as plain look pings)
@@ -2412,6 +2415,7 @@ static const struct { const char* command; const char* icon; } kOwnPingIcons[] =
     { "catapult_ride", "icon_catapult_ride" },
     { "funnel_ride", "icon_funnel_ride" },
     { "bot_die", "icon_bot_die" },
+    { "follow", "icon_follow" },
 };
 
 static void ShowPing(void* target, const float* pos, const float* normal, int pinger, const char* command, float t) {
@@ -3509,6 +3513,15 @@ static void RadialShowWait(char* menu) {
             reinterpret_cast<SetImage>(g_setImageFn)(button, icon);
     }
 }
+// outside stack mode the same wedge is "follow" (radialmenu.txt's icon; put back here after stacking showed its seconds)
+static void RadialShowFollow(char* menu) {
+    typedef void(__thiscall * SetImage)(void*, const char*);
+    for (int i = 0; i < 9; i++) {
+        char* button = *reinterpret_cast<char**>(menu + 0x1C4 + 4 * i);
+        if (button && strcmp(RadialButtonCommand(button), "countdown") == 0)
+            reinterpret_cast<SetImage>(g_setImageFn)(button, "solo/cmd_follow");
+    }
+}
 static void WheelHint(bool on) {
     if (on == g_wheelHint) return;
     g_wheelHint = on;
@@ -3524,6 +3537,7 @@ static void __fastcall RadialArmHook(char* menu, void*, int dir) {
     __try {
         g_radialMenu = menu;
         if (g_stackStacking) RadialShowWait(menu);
+        else RadialShowFollow(menu);
         WheelHint(RadialOnWait(menu));
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("wait wheel: arm fault"); }
 }
