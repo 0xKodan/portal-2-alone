@@ -12,7 +12,8 @@ $Script:OwnedPaths = @(
     'scripts\vscripts\mapspawn.nut',
     'scripts\vscripts\solo',
     'cfg\solo.cfg', 'cfg\solo_binds.cfg', 'cfg\solo_binds_default.cfg', 'cfg\solo_unbind.cfg',
-    'scripts\vgui_screens.txt', 'scripts\screens', 'materials\vgui\solo', 'scripts\mod_lessons.txt', 'scripts\radialmenu.txt',
+    'scripts\vgui_screens.txt', 'scripts\screens', 'materials\vgui\solo', 'scripts\mod_lessons.txt', 'scripts\radialmenu_solo.txt',
+    'scripts\radialmenu.txt',   # (old name: it took over the game's own ping menu in every game - cleaned up)
     'scripts\signifier_textures.txt',   # + icon_countdown_4..9 (a stacked wait's countdown pings)
     'pak02_dir.vpk', 'addons\solo_radial.vdf', 'resource\solo',   # main menu solo button (tools/makevpk.py) + plugin autoload; localization
     'resource\ui\basemodui\coopmode.res'   # (old loose copy - VPKs beat loose files, so it never loaded; cleaned up); hub course boards (tools/hubboards.py); Valve has neither in update/

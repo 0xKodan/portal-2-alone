@@ -2218,7 +2218,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	SoloSendHazardTargets()
 }
 // Goo and deadly pits for the plugin's ping menu (solo_radial_hazard): a ping that goes down into one of these boxes gets
-// radialmenu.txt "World.SoloHazard", whose wedge kills the bot (bot_die). The same trigger_hurt boxes the paths keep out
+// radialmenu_solo.txt "World.SoloHazard", whose wedge kills the bot (bot_die). The same trigger_hurt boxes the paths keep out
 // of (path.nut SoloRefreshHazards), less the doors' own and the moving ones (crushers and the like: no goo, no pit)
 ::SoloSendHazardTargets <- function() {
 	local e = null, n = 0

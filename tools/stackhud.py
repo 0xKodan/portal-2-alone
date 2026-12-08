@@ -147,7 +147,7 @@ def rounded_base(S):
 
 
 def portal_icon(n):
-    """"the bot's portal <n>" for the ping menu's two portal wedges (mod/scripts/radialmenu.txt) and the stack box:
+    """"the bot's portal <n>" for the ping menu's two portal wedges (mod/scripts/radialmenu_solo.txt) and the stack box:
     the game's command-icon look with the game's own wall portal and the number. The portal is cut out of
     vgui/hud/commands/portal_place_wall (assets/portal_place_wall.png): everything inside its outer edge, the bright
     middle and the ring's shine included, so it reads as the same portal the game's icons show; the number is

@@ -141,8 +141,14 @@ TOKENS = {
         "조금 고쳐볼지 말지를 고려하는 걸 고민해보지.\\n\\nMade by 0xKodan",
         "If your partner acts strange... well, stranger than usual, press F8 to file a bug report. I'll look at it "
         "myself, and give serious thought to considering a minor repair.\\n\\nMade by 0xKodan"),
-    # the game's own token (pause menu > Go to Calibration Course, its confirmation): entering calibration resets the
-    # whole Play Solo run (solo/progress.nut SoloProgressNewRun). AddFile puts a token already loaded over the game's.
+}
+
+# The game's own tokens that solo play words its own way: solo_session_<language>.txt, which the plugin puts over the
+# game's text only while solo play is on and takes back off when it ends (LangSolo). Never in TOKENS: those load at
+# start-up for the whole game run, and an ordinary co-op game would show solo play's words.
+SESSION_TOKENS = {
+    # pause menu > Go to Calibration Course, its confirmation: entering calibration resets the whole Play Solo run
+    # (solo/progress.nut SoloProgressNewRun)
     "Portal2UI_GoToCalibrationConfMsg": (
         "파트너와 본인을 보정 코스로 이동하시겠습니까?\\n진입하는 순간 홀로 플레이의 진행 상황이 모두 초기화됩니다.",
         "Are you sure you want to take you and your partner to the Calibration Course?\\nAll Play Solo progress will be reset the moment you enter it."),
@@ -152,18 +158,23 @@ TOKENS = {
 FILES = {"english": 1, "korean": 0, "koreana": 0}
 
 
+def write(name, tokens, lang, col):
+    lines = ['"lang"', "{", '"Language" "%s"' % lang, '"Tokens"', "{"]
+    for tok, texts in tokens.items():
+        text = texts[col].replace('"', '\\"')
+        lines.append('"%s" "%s"' % (tok, text))
+    lines += ["}", "}", ""]
+    path = os.path.join(OUT, "%s_%s.txt" % (name, lang))
+    with open(path, "w", encoding="utf-16", newline="\r\n") as f:   # utf-16 = LE with a BOM on Windows
+        f.write("\n".join(lines))
+    print("wrote", path)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for lang, col in FILES.items():
-        lines = ['"lang"', "{", '"Language" "%s"' % lang, '"Tokens"', "{"]
-        for tok, texts in TOKENS.items():
-            text = texts[col].replace('"', '\\"')
-            lines.append('"%s" "%s"' % (tok, text))
-        lines += ["}", "}", ""]
-        path = os.path.join(OUT, "solo_%s.txt" % lang)
-        with open(path, "w", encoding="utf-16", newline="\r\n") as f:   # utf-16 = LE with a BOM on Windows
-            f.write("\n".join(lines))
-        print("wrote", path)
+        write("solo", TOKENS, lang, col)
+        write("solo_session", SESSION_TOKENS, lang, col)
 
 
 if __name__ == "__main__":

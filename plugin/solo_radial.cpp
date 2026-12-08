@@ -134,35 +134,69 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
 // language without a file of its own shows English; the plugin loads the English file itself too if Solo_Lang is
 // still missing. "-solo_lang en|ko" on the command line loads that language's file over the game's (for testing).
 // The engine draws the #Solo_* tokens (menu button, stack box, countdown lesson, swap label); the scripts get the
-// winner as ::SoloLang (ServerActivate) and pick their own text by it (solo/chat.nut SoloL).
+// winner as ::SoloLang (SoloPushScriptState) and pick their own text by it (solo/chat.nut SoloL).
 static bool g_langEn = false;
-// reapply (each map load): the game's own menu text (basemodui_<language>.txt) loads after the plugin, so a game token
-// our files replace (Portal2UI_GoToCalibrationConfMsg, tools/lang.py) is put back over it once the menus are in
-static void LoadLocalization(bool reapply = false) {
+static void* LocalizeIface() {
     HMODULE lm = GetModuleHandleA("localize.dll");
     CreateInterfaceFn ci = lm ? (CreateInterfaceFn)GetProcAddress(lm, "CreateInterface") : nullptr;
-    void* loc = ci ? ci("Localize_001", nullptr) : nullptr;
+    return ci ? ci("Localize_001", nullptr) : nullptr;
+}
+typedef bool(__thiscall * LocAddFileFn)(void*, const char*, const char*, bool);
+typedef wchar_t*(__thiscall * LocFindFn)(void*, const char*);
+// "-solo_lang en|ko" on the command line, or null
+static const char* ForcedLang() {
+    const char* cl = GetCommandLineA();
+    const char* force = cl ? strstr(cl, "-solo_lang ") : nullptr;
+    if (!force) return nullptr;
+    force += 11;
+    if (_strnicmp(force, "en", 2) == 0) return "english";
+    if (_strnicmp(force, "ko", 2) == 0) return "korean";
+    return nullptr;
+}
+// The mod's own tokens (#Solo_*) only: no game token is in these files, so loading them changes nothing outside solo
+// play (the game tokens solo play words differently are in solo_session_<language>.txt: LangSolo).
+static void LoadLocalization() {
+    void* loc = LocalizeIface();
     if (!loc) { Log("lang: Localize_001 missing - mod text stays as #tokens"); return; }
-    typedef bool(__thiscall * AddFileFn)(void*, const char*, const char*, bool);
-    typedef wchar_t*(__thiscall * FindFn)(void*, const char*);
     void** vt = *reinterpret_cast<void***>(loc);
-    AddFileFn addFile = reinterpret_cast<AddFileFn>(vt[8]);
-    FindFn find = reinterpret_cast<FindFn>(vt[10]);
+    LocAddFileFn addFile = reinterpret_cast<LocAddFileFn>(vt[8]);
+    LocFindFn find = reinterpret_cast<LocFindFn>(vt[10]);
     __try {
         addFile(loc, "resource/solo/solo_%language%.txt", "GAME", false);
         if (!find(loc, "Solo_Lang")) addFile(loc, "resource/solo/solo_english.txt", "GAME", false);
-        const char* cl = GetCommandLineA();
-        const char* force = cl ? strstr(cl, "-solo_lang ") : nullptr;
-        if (force) {
-            force += 11;
-            if (_strnicmp(force, "en", 2) == 0) addFile(loc, "resource/solo/solo_english.txt", "GAME", false);
-            else if (_strnicmp(force, "ko", 2) == 0) addFile(loc, "resource/solo/solo_korean.txt", "GAME", false);
+        if (const char* force = ForcedLang()) {
+            char path[64];
+            _snprintf_s(path, sizeof(path), _TRUNCATE, "resource/solo/solo_%s.txt", force);
+            addFile(loc, path, "GAME", false);
         }
         const wchar_t* lang = find(loc, "Solo_Lang");
         g_langEn = !(lang && lang[0] == L'k');
-        static bool s_reapplyLogged = false;
-        if (reapply && !s_reapplyLogged) { s_reapplyLogged = true; Log("lang: mod text put back over the game's menu text"); }
-        if (!reapply) Log(!lang ? "lang: resource/solo/solo_english.txt did not load - English" : g_langEn ? "lang: English" : "lang: Korean");
+        Log(!lang ? "lang: resource/solo/solo_english.txt did not load - English" : g_langEn ? "lang: English" : "lang: Korean");
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("lang: localize call faulted"); }
+}
+// Game tokens that solo play words its own way (Portal2UI_GoToCalibrationConfMsg: entering calibration resets the Play
+// Solo run, tools/lang.py SESSION_TOKENS): put over the game's text while solo play is on (SoloActivate), and the game's
+// own menu text file loaded again when it ends (AddFile puts a file's tokens over the ones already loaded), so an
+// ordinary co-op game shows the game's words.
+static bool g_langSoloOn = false;
+static void LangSolo(bool on) {
+    if (on == g_langSoloOn) return;
+    void* loc = LocalizeIface();
+    if (!loc) return;
+    LocAddFileFn addFile = reinterpret_cast<LocAddFileFn>((*reinterpret_cast<void***>(loc))[8]);
+    __try {
+        if (on) {
+            addFile(loc, "resource/solo/solo_session_%language%.txt", "GAME", false);
+            if (const char* force = ForcedLang()) {
+                char path[64];
+                _snprintf_s(path, sizeof(path), _TRUNCATE, "resource/solo/solo_session_%s.txt", force);
+                addFile(loc, path, "GAME", false);
+            }
+        } else {
+            addFile(loc, "resource/basemodui_%language%.txt", "GAME", false);
+        }
+        g_langSoloOn = on;
+        Log(on ? "lang: solo play's wording of game text on" : "lang: game text back to the game's own");
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("lang: localize call faulted"); }
 }
 
@@ -572,9 +606,10 @@ static void SettingsSave() {
     fclose(f);
 }
 
-// the shown settings to the scripts (a map is running)
+// the shown settings to the scripts (a map of solo play is running)
+static bool g_soloActive = false;   // solo play is on: a local splitscreen game on a co-op map (SoloActivate)
 static void SettingsPush() {
-    if (!g_serverActive) return;
+    if (!g_serverActive || !g_soloActive) return;
     std::string kv;
     for (int i = 0; i < SOLO_SETTING_COUNT; i++) {
         if (!g_settings[i].shown) continue;
@@ -1031,29 +1066,35 @@ static void UnpatchKbmTitle() {
 // suffix "_MP" when in multiplayer). The game's own copy sits in update/pak01_dir.vpk, which is searched before our
 // update/pak02_dir.vpk (filesystem_stdio mounts pak01, pak02, ... of a path in order, each to the tail), so a file of the
 // same name in ours would lose. The suffix's "mov eax, offset" is pointed at "_SOLO" instead: the menu reads
-// InGameMainMenu_SOLO.res, only in our VPK (the Guide button under Options).
-static char* g_pauseSuffixImm = nullptr;   // the mov's imm32
+// InGameMainMenu_SOLO.res, only in our VPK (the Guide button under Options). Only while solo play is on: an ordinary
+// co-op game keeps the game's menu with its partner's picture and name (SoloDeactivate puts "_MP" back).
+static char* g_pauseSuffixImm = nullptr;   // the mov's imm32 while patched
+static char* g_pauseSuffixSite = nullptr;  // the mov's imm32, once found
 static unsigned g_pauseSuffixOrig = 0;
 static const char kPauseSuffix[] = "_SOLO";
 static void PatchPauseMenuRes() {
-    static bool tried = false;
-    if (tried) return;
-    tried = true;
-    char* str = Sig(SIG_PauseMenuMpString);
-    if (!str) return;
-    // test al, al; mov eax, offset "_MP"; jnz
-    const unsigned a = static_cast<unsigned>(reinterpret_cast<size_t>(str));
-    char pattern[96];
-    _snprintf_s(pattern, sizeof(pattern), _TRUNCATE, "84 C0 B8 %02X %02X %02X %02X 75",
-        a & 0xFF, (a >> 8) & 0xFF, (a >> 16) & 0xFF, (a >> 24) & 0xFF);
-    const SoloSigDef def = { "PauseMenuSuffix", "client.dll", pattern, 0, SIG_CODE };
-    char* at = nullptr;
-    const int count = SigScan(def, &at);
-    if (count != 1) {
-        char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "sig: PauseMenuSuffix not found in client.dll (%d matches) - no Guide button", count); Log(m);
-        return;
+    if (g_pauseSuffixImm) return;
+    static bool looked = false;
+    if (!looked) {
+        looked = true;
+        char* str = Sig(SIG_PauseMenuMpString);
+        if (!str) return;
+        // test al, al; mov eax, offset "_MP"; jnz
+        const unsigned a = static_cast<unsigned>(reinterpret_cast<size_t>(str));
+        char pattern[96];
+        _snprintf_s(pattern, sizeof(pattern), _TRUNCATE, "84 C0 B8 %02X %02X %02X %02X 75",
+            a & 0xFF, (a >> 8) & 0xFF, (a >> 16) & 0xFF, (a >> 24) & 0xFF);
+        const SoloSigDef def = { "PauseMenuSuffix", "client.dll", pattern, 0, SIG_CODE };
+        char* at = nullptr;
+        const int count = SigScan(def, &at);
+        if (count != 1) {
+            char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "sig: PauseMenuSuffix not found in client.dll (%d matches) - no Guide button", count); Log(m);
+            return;
+        }
+        g_pauseSuffixSite = at + 3;
     }
-    char* imm = at + 3;
+    char* imm = g_pauseSuffixSite;
+    if (!imm) return;
     DWORD old;
     if (!VirtualProtect(imm, 4, PAGE_EXECUTE_READWRITE, &old)) return;
     g_pauseSuffixOrig = *reinterpret_cast<unsigned*>(imm);
@@ -2229,7 +2270,6 @@ static bool HudWrite(char* at, const unsigned char* with, size_t n) {
 // The client player reset queues ss_force_primary_fullscreen 0 or 1 (SIG_ViewResetCall: call [edx+1Ch]).
 // Keep the current view during co-op: solo.cfg selects fullscreen before the map loads,
 // and the TAB binding temporarily selects PIP. Forward the original command in other modes.
-static bool g_coopView = false;
 static char* g_viewCall = nullptr;   // the patched call (null: not patched)
 static const unsigned char g_viewCommand[] = { 0x8B, 0x01, 0x8B, 0x50, 0x1C, 0xFF, 0xD2 };
 // the viewport code's two ConVar parent pointers (ss_force_primary_fullscreen, ss_pipsplit), as its instructions read them
@@ -2242,7 +2282,7 @@ static int ClientConVarInt(char** parentPtr) {
 }
 
 static void __fastcall KeepSoloView(void* engine, void*, const char* command) {
-    if (g_coopView && (ClientConVarInt(g_viewFullscreenConVar) != 0 || ClientConVarInt(g_viewPipConVar) == 2)) return;
+    if (g_soloActive && (ClientConVarInt(g_viewFullscreenConVar) != 0 || ClientConVarInt(g_viewPipConVar) == 2)) return;
     typedef void(__thiscall* ClientCmd)(void*, const char*);
     (*reinterpret_cast<ClientCmd**>(engine))[7](engine, command);
 }
@@ -2279,17 +2319,28 @@ static void UnpatchViewReset() {
 // while it is 0 and keeps the .res defaults "Branch 1", "00", "None". A Valve bug (the DLC course came later): raise
 // both limits to 6. The rest is there for day 6: the level command, its 9 levels, the track name, the save's Track6.
 // The signature is "mov esi, eax; add esp, 4; cmp esi, 5; ja ..; cmp [..], esi": the limit is the byte at +7.
-static void PatchDayLimit(const char* dll, char* at) {
-    if (!at) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "progress sign: %s code not found, day 6 not patched", dll); Log(m); return; }
-    const unsigned char six = 0x06;
-    if (HudWrite(at + 7, &six, 1)) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "progress sign: %s lobby_select_day takes day 6", dll); Log(m); }
+// Only while solo play is on (SoloDeactivate puts the 5 back): an ordinary co-op game runs the game's code untouched.
+static bool g_dayLimitOn = false;
+static bool g_dayLimitLogged = false;
+static void PatchDayLimit(const char* dll, char* at, unsigned char limit) {
+    if (!at) {
+        if (limit == 6 && !g_dayLimitLogged) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "progress sign: %s code not found, day 6 not patched", dll); Log(m); }
+        return;
+    }
+    if (HudWrite(at + 7, &limit, 1) && limit == 6 && !g_dayLimitLogged) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "progress sign: %s lobby_select_day takes day 6", dll); Log(m); }
 }
 static void PatchProgressSignDay() {
-    static bool done = false;
-    if (done) return;
-    done = true;
-    PatchDayLimit("server.dll", Sig(SIG_DayLimitServer));
-    PatchDayLimit("client.dll", Sig(SIG_DayLimitClient));
+    if (g_dayLimitOn) return;
+    PatchDayLimit("server.dll", Sig(SIG_DayLimitServer), 6);
+    PatchDayLimit("client.dll", Sig(SIG_DayLimitClient), 6);
+    g_dayLimitOn = true;
+    g_dayLimitLogged = true;
+}
+static void UnpatchProgressSignDay() {
+    if (!g_dayLimitOn) return;
+    PatchDayLimit("server.dll", Sig(SIG_DayLimitServer), 5);
+    PatchDayLimit("client.dll", Sig(SIG_DayLimitClient), 5);
+    g_dayLimitOn = false;
 }
 
 // The native ping trace clips against tractor beams, then represents a beam hit as world geometry.
@@ -2331,7 +2382,7 @@ static FunnelWalkTarget* g_samplingFunnelWalk = nullptr;
 // A ping on an open portal: client SIG_PortalBranchSite takes the portal's menu (Portal.Orange / Portal.Blue) as soon as the ray
 // meets a portal (UTIL_Portal_FirstAlongRay) and never looks at tractor beams. A second pass skips that branch with the
 // trace cut at the portal (PortalBranch) so the beam loop runs: a beam on the ray before the portal gives the menu
-// "Portal.Orange.SoloFunnel" / "Portal.Blue.SoloFunnel" (radialmenu.txt: the portal's wedges and funnel_ride), its
+// "Portal.Orange.SoloFunnel" / "Portal.Blue.SoloFunnel" (radialmenu_solo.txt: the portal's wedges and funnel_ride), its
 // funnel_ride sent at the point on the beam (SignifyFunnelRadial).
 static char* g_portalBranchContinue = nullptr;   // the portal's menu (right after the patched 6 bytes)
 static char* g_portalBranchNone = nullptr;       // no portal on the ray (the je's target)
@@ -2362,7 +2413,7 @@ static bool g_following = false;
 static const char* RadialFollowIcon() { return g_following ? "solo/cmd_follow_stop" : "solo/cmd_follow"; }
 // The ping menu last opened on a floor button (its section "Entity.prop_floor_button" ..., set in SetupFunnelRadial):
 // the human's move_here ping from it is "stand on the button" and shows that icon (ShowPing). The floor button
-// sections' own icons (radialmenu.txt) are fixed: West button_press puts a cube on it, South move_here stands on it.
+// sections' own icons (radialmenu_solo.txt) are fixed: West button_press puts a cube on it, South move_here stands on it.
 static bool g_menuOnFloorButton = false;
 static bool g_pingOwn = false;   // ShowPing is drawing the human's own ping (OwnPing)
 static bool FloorButtonContext(const char* context) {
@@ -2371,7 +2422,7 @@ static bool FloorButtonContext(const char* context) {
 }
 
 // The ping menu's icon that hangs on what the bot holds, set on the menu's buttons right after the menu takes its
-// section (radialmenu.txt gives the empty-handed one): the look wedge with a reflection cube in hand (the bot bends the
+// section (radialmenu_solo.txt gives the empty-handed one): the look wedge with a reflection cube in hand (the bot bends the
 // laser).
 // The menu as the game's setup (SIG_SetupRadial) finds it: CHud for the active slot (SIG_GetHud, -1),
 // FindElement("CRadialMenu") (SIG_FindHudElement); its 9 CRadialButton* at +0x1C4, a button's command (vfunc 0x3F8 ->
@@ -2407,7 +2458,7 @@ static void RadialHandIcons() {
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: hand icons fault"); }
 }
 
-// The ping menu sections that take a funnel's ride as well (radialmenu.txt "<context>.SoloFunnel": the context's own
+// The ping menu sections that take a funnel's ride as well (radialmenu_solo.txt "<context>.SoloFunnel": the context's own
 // wedges and funnel_ride); any other World.* context takes the funnel's own menu; the rest (entities) none.
 static const char* FunnelExtraContext(const char* context) {
     static const char* const kExtra[][2] = {
@@ -2443,9 +2494,9 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
         return;
     }
 
-    if (g_coopView && mode == 0) g_menuPortalFunnel = false;
+    if (g_soloActive && mode == 0) g_menuPortalFunnel = false;
     float ridePos[3], rideNormal[3];
-    if (g_coopView && mode == 0) {
+    if (g_soloActive && mode == 0) {
         const int slot = RadialSlot();
         if (slot >= 0 && slot < 2) {
             g_portalFunnel[slot].available = false;
@@ -2494,7 +2545,7 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
     typedef void(__cdecl* SetupRadial)(const char*, unsigned, const float*, const float*, int);
     const auto setup = reinterpret_cast<SetupRadial>(g_setupRadialFn);
     setup(context, handle, pos, normal, mode);
-    if (g_coopView && mode == 0) {
+    if (g_soloActive && mode == 0) {
         g_menuOnFloorButton = FloorButtonContext(context);
         RadialHandIcons();
     }
@@ -2508,7 +2559,7 @@ static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* comma
     if (command && strcmp(command, "countdown") == 0 && !g_stackStacking) command = g_following ? "follow_stop" : "follow";
     if (command && strcmp(command, "countdown") == 0) g_signifyWait = g_stackStacking ? g_waitSecs : 0;
     if (command && strcmp(command, "countdown") == 0 && g_stackStacking) g_stackWaitPicked = g_waitSecs;
-    if (g_coopView && g_menuPortalFunnel && command && strcmp(command, "funnel_ride") == 0) {
+    if (g_soloActive && g_menuPortalFunnel && command && strcmp(command, "funnel_ride") == 0) {
         // the portal's menu with a funnel before it: ride from the point on the beam, not the portal's
         const int slot = RadialSlot();
         if (slot >= 0 && slot < 2 && g_portalFunnel[slot].available) {
@@ -2521,7 +2572,7 @@ static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* comma
             return;
         }
     }
-    if (!g_coopView || strcmp(command, "funnel_walk") != 0) {
+    if (!g_soloActive || strcmp(command, "funnel_walk") != 0) {
         signify(panel, command);
         return;
     }
@@ -2557,10 +2608,10 @@ typedef void(__cdecl* LocalPingFn)(void* target, const float* pos, const float* 
 // list (look, move_here, .. confused) and draws nothing for any other (it falls through to its end). They are
 // shown as a look ping with the icon's name switched for the call: the "icon_look" the look branch pushes
 // (SIG_LookIconPush: push imm32) points at icon_<command> instead (scripts/signifier_textures.txt maps those to materials/vgui/solo/*):
-//   lever_pull     the lever's ping menu (radialmenu.txt "Entity.SoloLever")        -> cmd_lever
-//   catapult_ride  the faith plate's (radialmenu.txt "Entity.SoloCatapult")         -> cmd_catapult
-//   funnel_ride    the funnel's (radialmenu.txt "World.SoloFunnel")                 -> cmd_funnel_ride
-//   bot_die        goo or a deadly pit's (radialmenu.txt "World.SoloHazard")        -> cmd_bot_die
+//   lever_pull     the lever's ping menu (radialmenu_solo.txt "Entity.SoloLever")        -> cmd_lever
+//   catapult_ride  the faith plate's (radialmenu_solo.txt "Entity.SoloCatapult")         -> cmd_catapult
+//   funnel_ride    the funnel's (radialmenu_solo.txt "World.SoloFunnel")                 -> cmd_funnel_ride
+//   bot_die        goo or a deadly pit's (radialmenu_solo.txt "World.SoloHazard")        -> cmd_bot_die
 //   follow         the wait wedge outside stack mode (SignifyFunnelRadial)          -> cmd_follow
 //   follow_stop    the same wedge while the bot follows                             -> cmd_follow_stop
 // SIG_PingMarkFlag: mov bl, 1 - the ping gets its floor mark (tested a little further on: test bl, bl)
@@ -2913,7 +2964,7 @@ static void __declspec(naked) PortalBranch() {
 
 static void __declspec(naked) TagFunnelTrace() {
     __asm {
-        cmp byte ptr [g_coopView], 0
+        cmp byte ptr [g_soloActive], 0
         je native_flags
         mov dword ptr [ebp-24h], offset g_funnelContext // trace.surface.name
     native_flags:
@@ -2924,7 +2975,7 @@ static void __declspec(naked) TagFunnelTrace() {
 
 static void __declspec(naked) SelectFunnelContext() {
     __asm {
-        cmp byte ptr [g_coopView], 0
+        cmp byte ptr [g_soloActive], 0
         je world
         cmp dword ptr [ebp-24h], offset g_funnelContext
         jne world
@@ -3213,7 +3264,7 @@ static char* g_catapultMenuReady = nullptr;
 
 static void __declspec(naked) SelectCatapultContext() {
     __asm {
-        cmp byte ptr [g_coopView], 0
+        cmp byte ptr [g_soloActive], 0
         je native_context
         cmp dword ptr [ebx+0Ch], 0                    // command menu only
         jne native_context
@@ -3276,19 +3327,63 @@ static void UnpatchCatapultMenu() {
 // The chat's "<old> changed name to <new>" line (CBaseHudChat, "#game_player_changed_name", SIG_ChatNameLine): the mod
 // renames the second player every map (chat.nut: split -> the bot's chat name), so the line is never printed - the
 // ChatPrintf call (cdecl, the caller pops its arguments) becomes two NOPs. (cl_chatfilters' name-change bit did not
-// hide it.)
-static bool g_nameMsgTried = false;
+// hide it.) Only while solo play is on: in an ordinary co-op game a name change is the other player's and is shown.
+static char* g_nameMsgSite = nullptr;   // the call's 2 bytes while NOPed
+static bool g_nameMsgLogged = false;
+static const unsigned char kNameMsgCall[] = { 0xFF, 0xD0 };   // call eax
 static void NameMsgPatch() {
-    if (g_nameMsgTried) return;
-    g_nameMsgTried = true;
+    if (g_nameMsgSite) return;
     char* client = reinterpret_cast<char*>(GetModuleHandleA("client.dll"));
     if (!client) return;
     char* at = Sig(SIG_ChatNameLine);
     const unsigned char want[] = { 0x6A, 0x02, 0x57, 0xFF, 0xD0, 0x83, 0xC4, 0x10 };   // push 2; push edi; call eax; add esp, 10h
     const unsigned char nops[] = { 0x90, 0x90 };
-    if (!at || !HudBytes(at, want, sizeof(want))) { Log("name change line: client.dll code not found, not hidden"); return; }
-    if (HudWrite(at + 3, nops, sizeof(nops))) Log("name change line: hidden");
-    else Log("name change line: patch write failed");
+    const bool log = !g_nameMsgLogged;
+    g_nameMsgLogged = true;
+    if (!at || !HudBytes(at, want, sizeof(want))) { if (log) Log("name change line: client.dll code not found, not hidden"); return; }
+    if (HudWrite(at + 3, nops, sizeof(nops))) { g_nameMsgSite = at + 3; if (log) Log("name change line: hidden"); }
+    else if (log) Log("name change line: patch write failed");
+}
+static void NameMsgUnpatch() {
+    if (!g_nameMsgSite) return;
+    if (HudWrite(g_nameMsgSite, kNameMsgCall, sizeof(kNameMsgCall))) g_nameMsgSite = nullptr;
+}
+
+// The ping menu's wedges (scripts/radialmenu_solo.txt: the portal wedge split in two, "follow" on the countdown wedge,
+// the bot's own commands). client.dll reads scripts/RadialMenu.txt once, when the menus are made at start-up, into one
+// global KeyValues all slots share; SIG_RadialMenuReload frees it and loads the file again (the game's own reload, also
+// run on opening a menu while a debug convar is on). Its first "push offset <path>" is pointed at our file and the
+// reload run while solo play is on, and put back and run again when it ends: an ordinary co-op game (and a friend's
+// game, which never loads ours) keeps the game's own wedges.
+static const char kRadialSoloFile[] = "scripts/radialmenu_solo.txt";
+static char* g_radialPathImm = nullptr;   // the push's imm32, once checked
+static unsigned g_radialPathOrig = 0;
+static bool g_radialSolo = false;
+static bool RadialReloadRun() {
+    __try { reinterpret_cast<void(__cdecl*)()>(Sig(SIG_RadialMenuReload))(); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: menu file reload faulted"); return false; }
+}
+// (reload false: the plugin unloading, the game may be on its way out - only the path is put back)
+static void RadialFileSolo(bool on, bool reload = true) {
+    if (on == g_radialSolo) return;
+    if (!g_radialPathImm) {
+        static bool looked = false;
+        if (looked) return;
+        looked = true;
+        char* fn = Sig(SIG_RadialMenuReload);
+        char* imm = fn ? fn + 0x13 : nullptr;   // 68 <imm32> right after the old KeyValues' delete
+        const char* path = imm ? *reinterpret_cast<const char**>(imm) : nullptr;
+        if (!path || IsBadReadPtr(path, 24) || _stricmp(path, "scripts/RadialMenu.txt") != 0) {
+            Log("radial: menu file reload not found - the game's own ping menu stays (no bot wedges)");
+            return;
+        }
+        g_radialPathImm = imm;
+        g_radialPathOrig = *reinterpret_cast<unsigned*>(imm);
+    }
+    const unsigned want = on ? static_cast<unsigned>(reinterpret_cast<size_t>(kRadialSoloFile)) : g_radialPathOrig;
+    if (!HudWrite(g_radialPathImm, reinterpret_cast<const unsigned char*>(&want), 4)) { Log("radial: menu file patch failed"); return; }
+    g_radialSolo = on;
+    if (reload && RadialReloadRun()) Log(on ? "radial: ping menu reads scripts/radialmenu_solo.txt" : "radial: ping menu back to the game's scripts/RadialMenu.txt");
 }
 
 static void QuickInfoPatch();
@@ -4478,7 +4573,7 @@ static void RadialShowWait(char* menu) {
             reinterpret_cast<SetImage>(g_setImageFn)(button, icon);
     }
 }
-// outside stack mode the same wedge is "follow", or "stop following" while the bot follows (radialmenu.txt's icon is
+// outside stack mode the same wedge is "follow", or "stop following" while the bot follows (radialmenu_solo.txt's icon is
 // follow's; put here after stacking showed its seconds)
 static void RadialShowFollow(char* menu) {
     typedef void(__thiscall * SetImage)(void*, const char*);
@@ -4790,6 +4885,9 @@ static void UnhookBotInput() {
 //     state (28 bytes per slot: origin, angles, underwater; 2 slots) into its listener list, and a channel is
 //     spatialized for its loudest listener - so everything near the bot sounded as if the human stood there. The call
 //     gets a copy of the state with slot 2 = slot 1: both listeners are the human's.
+// The hooks are in for the whole game run (the mixer runs on its own thread: no code is rewritten under it mid-game), but
+// each one does the game's own thing unless solo play is on (g_soloActive): in single player, an ordinary co-op game
+// (entity 1 is only the host there - a friend's sounds are not for entity 1) and a friend's game they work as before.
 typedef int(__thiscall* SndEmit17Fn)(void*, void*, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned,
                                      unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned);
 typedef int(__thiscall* SndEmit15Fn)(void*, void*, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned,
@@ -4820,7 +4918,7 @@ template <int I>
 static int __fastcall SndEmitHook(void* self, void*, void* filter, unsigned a1, unsigned a2, unsigned a3, unsigned a4,
                                   unsigned a5, unsigned a6, unsigned a7, unsigned a8, unsigned a9, unsigned a10,
                                   unsigned a11, unsigned a12, unsigned a13, unsigned a14, unsigned a15, unsigned a16) {
-    if (!SndForHuman(filter)) { SndDropLog(I, a5); return I ? -1 : 0; }
+    if (g_soloActive && !SndForHuman(filter)) { SndDropLog(I, a5); return I ? -1 : 0; }
     return reinterpret_cast<SndEmit17Fn>(g_sndOrig[I][0])(self, filter, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11,
                                                            a12, a13, a14, a15, a16);
 }
@@ -4828,7 +4926,7 @@ template <int I>
 static int __fastcall SndSentenceHook(void* self, void*, void* filter, unsigned a1, unsigned a2, unsigned a3, unsigned a4,
                                       unsigned a5, unsigned a6, unsigned a7, unsigned a8, unsigned a9, unsigned a10,
                                       unsigned a11, unsigned a12, unsigned a13, unsigned a14) {
-    if (!SndForHuman(filter)) { SndDropLog(I, 0); return I ? -1 : 0; }
+    if (g_soloActive && !SndForHuman(filter)) { SndDropLog(I, 0); return I ? -1 : 0; }
     return reinterpret_cast<SndEmit15Fn>(g_sndOrig[I][1])(self, filter, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11,
                                                            a12, a13, a14);
 }
@@ -4844,7 +4942,7 @@ static char* g_sndUpdateCall = nullptr;   // the patched call (E8 rel32)
 static void* g_sndUpdateOrig = nullptr;
 static unsigned char g_sndState[56];     // the copy S_Update gets (it may be read after the call: kept static)
 static void __cdecl HookSoundUpdate(unsigned char* state) {
-    if (state) __try {
+    if (state && g_soloActive) __try {
         memcpy(g_sndState, state, 56);
         memcpy(g_sndState + 28, g_sndState, 28);
         state = g_sndState;
@@ -4858,16 +4956,35 @@ static void __cdecl HookSoundUpdate(unsigned char* state) {
 //    spatialized (it plays at the listener, full volume), so the bot's footsteps (source 2) sounded the same at any
 //    distance. Both are detoured (jmp at the entry, SIG_SoundIsPlayer / SIG_SoundViewEntity): only entity 1 is "the
 //    player", and slot 2's view entity is slot 1's.
+//    Outside solo play both go to the game's own code: a trampoline holds each entry's first whole instructions (IsPlayer
+//    "push ebp; mov ebp, esp; mov ecx, [abs]" 9 bytes, GetViewEntity "push ebp; mov ebp, esp; mov eax, [ebp+8]" 6 bytes,
+//    both as their signatures read them - no relative operand) and jumps back past them.
 static char* g_sndDetour[2] = {};
 static unsigned char g_sndDetourOrig[2][5];
+static unsigned char* g_sndTramp[2] = {};   // the game's own function: its first bytes, then jmp back
+static const int kSndTrampLen[2] = { 9, 6 };
 typedef char*(__cdecl* SndLocalClientFn)(int);
 static SndLocalClientFn g_sndLocalClient = nullptr;
-static bool __fastcall SndIsPlayerHook(void*, void*, int source) { return source == 1; }
-static int __fastcall SndViewEntityHook(void*, void*, int /*slot*/) {
+static bool __fastcall SndIsPlayerHook(void* self, void*, int source) {
+    if (!g_soloActive) return reinterpret_cast<bool(__thiscall*)(void*, int)>(g_sndTramp[0])(self, source);
+    return source == 1;
+}
+static int __fastcall SndViewEntityHook(void* self, void*, int slot) {
+    if (!g_soloActive) return reinterpret_cast<int(__thiscall*)(void*, int)>(g_sndTramp[1])(self, slot);
     __try { return *reinterpret_cast<int*>(g_sndLocalClient(0) + 0xD4); } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; }
 }
 static bool SndDetour(int i, char* at, void* to) {
     if (!at || g_sndDetour[i]) return g_sndDetour[i] != nullptr;
+    if (!g_sndTramp[i]) {
+        unsigned char* t = static_cast<unsigned char*>(VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        if (!t) return false;
+        const int n = kSndTrampLen[i];
+        memcpy(t, at, n);
+        t[n] = 0xE9;
+        const int back = static_cast<int>((at + n) - reinterpret_cast<char*>(t + n + 5));
+        memcpy(t + n + 1, &back, 4);
+        g_sndTramp[i] = t;
+    }
     memcpy(g_sndDetourOrig[i], at, 5);
     unsigned char jmp[5] = { 0xE9 };
     const int rel = static_cast<int>(reinterpret_cast<char*>(to) - (at + 5));
@@ -5113,7 +5230,7 @@ static void ModCmdRun(const CCommand& args, int slot) {
 // the achievements themselves are gated in AchCheckHook. Only when the solo_do lookup failed does the mod need
 // sv_cheats 1 (ModCmdsLook).
 static void AchCheatsApply() {
-    if (!g_serverActive || !g_coopView) return;
+    if (!g_serverActive || !g_soloActive) return;
     ModCmdsLook();
     const bool on = SettingOn("achievements") && g_modCmdsOk;
     char line[120];
@@ -5129,7 +5246,9 @@ static void AchCheatsApply() {
 // solo_do's own moment of sv_cheats 1 happens inside a handler and is never seen here); refused otherwise, whatever the
 // game's check says. The gestures ("MP.taunt.own/use.*", which the mod locks and hands out by its own progress:
 // solo/gesture.nut) and the game's own co-op progress ("MP.complete.<map>") are always refused. Anything else
-// (GI.lesson., CFG., ...) meets the game's own check.
+// (GI.lesson., CFG., ...) meets the game's own check. All of this only while solo play is on: the hook goes in when it
+// starts and comes out when it ends (SoloActivate / SoloDeactivate), so single player and an ordinary co-op game write
+// their achievements, gestures and co-op progress by the game's own rules.
 static char* g_mmCheck = nullptr;
 static unsigned char g_mmCheckOrig[9];
 static unsigned char* g_mmCheckTramp = nullptr;
@@ -5141,9 +5260,12 @@ static MmGetStringFn g_mmGetString = nullptr;
 static const char* g_mmKeyName = nullptr;
 static const char* g_mmKeyDef = nullptr;
 static bool AchWritesAllowed() {
-    return g_coopView && SettingOn("achievements") && g_modCmdsOk && g_svCheatsValue && *g_svCheatsValue == 0 && !g_mapCheated;
+    return g_soloActive && SettingOn("achievements") && g_modCmdsOk && g_svCheatsValue && *g_svCheatsValue == 0 && !g_mapCheated;
 }
 static bool __stdcall AchCheckHook(void* kv) {
+    typedef bool(__stdcall * Fn)(void*);
+    // outside solo play the game's own check answers everything (SoloDeactivate also takes the hook out)
+    if (!g_soloActive) return reinterpret_cast<Fn>(g_mmCheckTramp)(kv);
     const char* name = nullptr;
     if (g_mmGetString && kv) __try { name = g_mmGetString(kv, g_mmKeyName, g_mmKeyDef); } __except (EXCEPTION_EXECUTE_HANDLER) { name = nullptr; }
     if (name && strncmp(name, "ACH.", 4) == 0) {
@@ -5156,7 +5278,6 @@ static bool __stdcall AchCheckHook(void* kv) {
     // the gestures (MP.taunt.*: the mod locks and hands them out by its own progress) and the game's own co-op progress
     // (MP.complete.*) are never written from this play, even if the game's check would let them through
     if (name && strncmp(name, "MP.", 3) == 0) return false;
-    typedef bool(__stdcall * Fn)(void*);
     return reinterpret_cast<Fn>(g_mmCheckTramp)(kv);
 }
 static void PatchAchCheck() {
@@ -5197,6 +5318,45 @@ static void UnpatchAchCheck() {
     g_mmCheck = nullptr;
 }
 
+// ---- solo play on / off ----
+// The mod is installed for the whole game, but only a local splitscreen game on a co-op map is solo play. Single player,
+// an ordinary online co-op game (hosting it or joining one) and the main menu must run the game as it is. The scripts
+// decide: mapspawn.nut loads the mod only once the first player is in and IsLocalSplitScreen() says yes, and then
+// sends "solo_session 1" (the map's name alone cannot tell: an online co-op game loads the same mp_coop_* maps). Every
+// patch of the game's code that changes what a player sees or gets goes in here and comes out at the map's end
+// (LevelShutdown), so nothing is left behind for whatever is played next - a friend's game too, which never loads a map
+// of its own (no LevelInit there). The hooks that stay in for the whole run (sound, menu, bot input) look at g_soloActive.
+static bool g_coopMap = false;   // this map is an mp_coop_* map (LevelInit)
+static void SoloPushScriptState() {
+    // the scripts' language: solo/chat.nut SoloL
+    ServerCommand(g_langEn ? "script ::SoloLang <- \"en\"\n" : "script ::SoloLang <- \"ko\"\n");
+    // the key of "solo_do" (ModCmdRun): the scripts' cheat commands
+    char key[80];
+    _snprintf_s(key, sizeof(key), _TRUNCATE, "script ::SoloCmdKey <- \"%s\"\n", g_cmdKey);
+    ServerCommand(key);
+    AchCheatsApply();
+    SettingsPush();   // Options > Play Solo (solo/settings.nut)
+}
+static void SoloActivate() {
+    if (g_soloActive) return;
+    if (!g_coopMap || !g_serverActive) { Log("solo: solo_session outside a running co-op map - ignored"); return; }
+    g_soloActive = true;
+    Log("solo: solo play on (local splitscreen on a co-op map)");
+    SigResolveAll(); ModCmdsLook(); PatchPauseMenuRes(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu();
+    PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); RadialFileSolo(true); LangSolo(true);
+    SoloPushScriptState();
+}
+// every solo patch out (each one does nothing when it is not in); unloading: the radial file's path only (no reload)
+static void SoloDeactivate(bool unloading = false) {
+    const bool was = g_soloActive;
+    g_soloActive = false;
+    UnpatchAchCheck(); UnpatchPauseMenuRes(); UnpatchViewReset(); UnpatchFunnelMenu(); UnpatchCatapultMenu(); UnpatchWaitWheel();
+    UnpatchProgressSignDay(); NameMsgUnpatch(); HudUnpatch(); RadialFileSolo(false, !unloading);
+    if (!unloading) LangSolo(false);
+    g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear();
+    if (was) Log("solo: solo play off - the game's own code back");
+}
+
 class SoloRadialPlugin {
 public:
     // 0
@@ -5217,31 +5377,24 @@ public:
         if (g_engine) { SettingsLoad(); HookMenu(); LoadLocalization(); HookBotInput(); HookSound(); ModCmdKeyMake(); m_loaded = true; }
         return g_engine != nullptr;
     }
-    virtual void Unload() { ReportImeUnhook(); UnpatchAchCheck(); UnpatchKbmTitle(); UnpatchPauseMenuRes(); UnhookSound(); UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
+    virtual void Unload() { ReportImeUnhook(); SoloDeactivate(true); UnpatchKbmTitle(); UnhookSound(); UnhookBotInput(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
     virtual void LevelInit(const char* map) {                                      // 5
         g_hudShow = 0; g_stackOn = false; g_counterOn = true;
-        g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
         g_mapCheated = false; g_mmAllowLogged = false;
-        LoadLocalization(true);
-        if (g_coopView) { SigResolveAll(); ModCmdsLook(); PatchPauseMenuRes(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); }
-        else HudUnpatch();
+        // solo play is off until the scripts say this is a local splitscreen game (solo_session: SoloActivate); the map's
+        // end already took everything out, this is for a level that was loaded without one
+        SoloDeactivate();
+        g_coopMap = map && _strnicmp(map, "mp_coop_", 8) == 0;
     }
     virtual void ServerActivate(void*, int, int) {                                 // 6
-        // the scripts' language (main.nut ran at level init, the players are not in yet): solo/chat.nut SoloL
-        ServerCommand(g_langEn ? "script ::SoloLang <- \"en\"\n" : "script ::SoloLang <- \"ko\"\n");
-        // the key of "solo_do" (ModCmdRun): the scripts' cheat commands
-        char key[80];
-        _snprintf_s(key, sizeof(key), _TRUNCATE, "script ::SoloCmdKey <- \"%s\"\n", g_cmdKey);
-        ServerCommand(key);
+        // (the scripts' language, solo_do key and settings go to them once they say this is solo play: SoloActivate)
         g_serverActive = true;
-        AchCheatsApply();
-        SettingsPush();   // Options > Play Solo (solo/settings.nut)
     }
     virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
-    virtual void LevelShutdown() { MpStatsShutdown(); g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
+    virtual void LevelShutdown() { MpStatsShutdown(); SoloDeactivate(); g_coopMap = false; g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -5254,6 +5407,11 @@ public:
         LearnEdicts(edict);
         if (solo_path::HandlePathCommand(args)) return PLUGIN_STOP;
         if (_stricmp(args.argv[0], "solo_do") == 0) { ModCmdRun(args, EdictSlot(edict)); return PLUGIN_STOP; }
+        // mapspawn.nut: this map is solo play (a local splitscreen game) - only then the game's code is patched
+        if (_stricmp(args.argv[0], "solo_session") == 0) {
+            if (args.argc >= 2 && atoi(args.argv[1]) != 0) SoloActivate();
+            return PLUGIN_STOP;
+        }
         // the hub scoreboard totals (MpStatsFrame): on for this map; the client's own (older) numbers are dropped
         if (_stricmp(args.argv[0], "solo_mpstats_on") == 0) {
             if (!g_mpStatsOn) { MpStatsLoad(); g_mpStatsOn = true; g_mpStatsObj = nullptr; Log("mpstats: on"); }
@@ -5270,7 +5428,7 @@ public:
         }
         // a faith plate: origin, forward / left / up, entity index (solo/bot.nut SoloHookCatapults)
         if (_stricmp(args.argv[0], "solo_radial_catapult") == 0 && (args.argc == 13 || args.argc == 14)) {
-            if (g_coopView && g_catapultMenuSite) {
+            if (g_soloActive && g_catapultMenuSite) {
                 CatapultTarget plate;
                 for (int i = 0; i < 3; ++i) plate.origin[i] = static_cast<float>(atof(args.argv[1 + i]));
                 for (int axis = 0; axis < 3; ++axis)
@@ -5291,7 +5449,7 @@ public:
         // a lever's box: origin, forward / left / up, local mins, maxs, the lever model's entity index (outlined like a
         // button or a faith plate; solo/use.nut SoloSendLeverTargets)
         if (_stricmp(args.argv[0], "solo_radial_lever") == 0 && (args.argc == 19 || args.argc == 20)) {
-            if (g_coopView && g_catapultMenuSite) {
+            if (g_soloActive && g_catapultMenuSite) {
                 CatapultTarget lever;
                 for (int i = 0; i < 3; ++i) lever.origin[i] = static_cast<float>(atof(args.argv[1 + i]));
                 for (int axis = 0; axis < 3; ++axis)
@@ -5309,7 +5467,7 @@ public:
         }
         // goo / a deadly pit: a trigger_hurt's world box, mins and maxs (solo/bot.nut SoloSendHazardTargets)
         if (_stricmp(args.argv[0], "solo_radial_hazard") == 0 && args.argc == 7) {
-            if (g_coopView && g_catapultMenuSite) {
+            if (g_soloActive && g_catapultMenuSite) {
                 CatapultTarget box = {};
                 for (int i = 0; i < 3; ++i) {
                     box.mins[i] = static_cast<float>(atof(args.argv[1 + i]));
@@ -5505,6 +5663,7 @@ public:
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_hud") == 0 && args.argc >= 6) {
+            if (!g_soloActive) return PLUGIN_STOP;   // (the challenge HUD is the game's own outside solo play)
             bool ok = HudSet(atoi(args.argv[1]), atoi(args.argv[2]), atoi(args.argv[3]), atoi(args.argv[4]), atoi(args.argv[5]));
             char line[128];
             _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloHudDone\" in getroottable()) SoloHudDone(%d)\n", ok ? 1 : 0);
@@ -5512,7 +5671,7 @@ public:
             return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_stackhud") == 0) {
-            if (!HudPatch() || args.argc < 2) return PLUGIN_STOP;
+            if (!g_soloActive || !HudPatch() || args.argc < 2) return PLUGIN_STOP;
             g_stackOn = atoi(args.argv[1]) != 0;
             g_stackStacking = false;   // stacking: the box with its title (not while a stack runs)
             g_stackTall = false;
@@ -5553,6 +5712,8 @@ public:
             g_perfOn = false; ServerCommand(line); return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_progress_set") == 0) { ProgressSet(args); return PLUGIN_STOP; }
+        // the rest reads the players' own commands for the bot: outside solo play they are the game's alone
+        if (!g_soloActive) return PLUGIN_CONTINUE;
         // gestures ("taunt smallWave" ...): let the bot answer a wave. The game still handles the command.
         if (_stricmp(args.argv[0], "taunt") == 0 && args.argc >= 2 && args.argv[1]) {
             char name[64]; size_t n = 0;

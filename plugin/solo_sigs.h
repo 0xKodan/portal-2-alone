@@ -98,6 +98,10 @@ enum SoloSigWhere { SIG_CODE, SIG_DATA };
     /* client.dll: the pause menu's multiplayer suffix ("Resource/UI/BaseModUI/%s%s.res" with "InGameMainMenu", "_MP"; */ \
     /* PatchPauseMenuRes points it at the mod's own file) */ \
     X(PauseMenuMpString, "client.dll", "00 5F 4D 50 00", 1, SIG_DATA) \
+    /* client.dll: the radial menus' reload (frees the menu file's KeyValues and loads "scripts/RadialMenu.txt" and */ \
+    /* "scripts/RadialMenuPlaytest.txt" again, then refreshes both slots' menus; RadialFileSolo points the first push at */ \
+    /* the mod's own file while solo play is on) */ \
+    X(RadialMenuReload, "client.dll", "8B 0D ?? ?? ?? ?? 56 33 F6 3B CE 74 05 E8 ?? ?? ?? ?? 68 ?? ?? ?? ?? B9 ?? ?? ?? ?? 89 35 ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 3B CE 74 05 E8 ?? ?? ?? ?? 68", 0, SIG_CODE) \
     /* matchmaking.dll: may this stat or award be written ("Stats and achievements are disabled: cheats turned on in */ \
     /* this app session"): match session -> settings -> GetInt("game/sv_cheats") (AchCheckHook) */ \
     X(MmAchCheck, "matchmaking.dll", "55 8B EC 8B 0D ?? ?? ?? ?? 8B 01 8B 50 30 FF D2 85 C0 74 ?? 8B 10 8B C8 8B 42 04 FF D0 6A 00 68 ?? ?? ?? ??", 0, SIG_CODE)

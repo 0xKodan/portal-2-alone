@@ -1,4 +1,4 @@
-// The ping menu (mod/scripts/radialmenu.txt): screenshots of it opened at a portalable floor (portal 1 / portal 2
+// The ping menu (mod/scripts/radialmenu_solo.txt): screenshots of it opened at a portalable floor (portal 1 / portal 2
 // wedges West / East) and at an open portal (portal wedges NorthWest / NorthEast). mp_coop_tbeam_polarity3.
 ::RM <- { stage = 0, until = 0.0, target = Vector(256, 255.7, -184), dispatch = SoloRadialDispatch }
 ::RMW <- function(t, s) { RM.until = t + s; RM.stage++ }

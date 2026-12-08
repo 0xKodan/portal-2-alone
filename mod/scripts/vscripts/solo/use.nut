@@ -601,7 +601,7 @@ Solo.tickFns.append(SoloUseChaseTick)
 	SoloBotGoThenDo(spot, "cant_reach_use", "봇이 레버/버튼까지 못 감", arrive)
 }
 
-// The lever the ping is at (the ping menu's "pull the lever", mod/scripts/radialmenu.txt): the knob itself, the lever
+// The lever the ping is at (the ping menu's "pull the lever", mod/scripts/radialmenu_solo.txt): the knob itself, the lever
 // model on it, or the nearest knob within 96 of the point
 ::SoloSigLever <- function(sig) {
 	if (sig.ent >= 0) {
@@ -621,7 +621,7 @@ Solo.tickFns.append(SoloUseChaseTick)
 	return best
 }
 // The levers' boxes for the plugin's ping menu (solo_radial_lever): aimed at, the menu is the lever's own
-// (radialmenu.txt "Entity.SoloLever") and the ping is "pull the lever" (lever_pull) with the lever icon. A little
+// (radialmenu_solo.txt "Entity.SoloLever") and the ping is "pull the lever" (lever_pull) with the lever icon. A little
 // bigger than the knob, so the menu does not flicker off its thin handle (sent once, with the faith plates: bot.nut).
 // The lever's model (the prop parented to the knob; the knob brush itself is not drawn) goes along too: aimed at, the
 // menu outlines it like a button or a faith plate.
@@ -2205,7 +2205,7 @@ Solo.tickFns.append(SoloUseTick)
 
 // What the bot has in its hands, for the ping icons: 0 nothing, 1 a cube, 2 a reflection cube. A look ping with a
 // reflection cube bends the laser (radial.nut "look"); the plugin (solo_bothands) shows the look wedge of the ping
-// menu, and that ping on screen, as that will be. (The floor button wedges' icons are fixed: radialmenu.txt.) While stacking it is what the bot will hold once the
+// menu, and that ping on screen, as that will be. (The floor button wedges' icons are fixed: radialmenu_solo.txt.) While stacking it is what the bot will hold once the
 // stacked actions are done (SoloStackHandsAfter): the next ping goes after them.
 ::SoloBotHandsNow <- function() {
 	local held = (SoloUse.held != null && SoloUse.held.IsValid() && SoloHolding(SoloUse.held)) ? SoloUse.held : SoloCubeHeldBy(Solo.bot)
