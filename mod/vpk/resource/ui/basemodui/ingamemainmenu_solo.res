@@ -6,11 +6,11 @@
 		"fieldName"				"InGameMainMenu"
 		"xpos"					"0"
 		"ypos"					"0"
-		"wide"					"7"
-		"tall"					"4"
+		"wide"					"5"
+		"tall"					"3"
 		"?online"
 		{
-			"tall"				"4"
+			"tall"				"3"
 		}
 		"?challenge"
 		{
@@ -193,7 +193,8 @@
 	}
 
 	// solo co-op mod: the partner's gamer tag ("Partner in Science") stays hidden (the game shows it when ?online);
-	// the controls are kept in case the menu's code looks them up
+	// the controls are kept in case the menu's code looks them up. The picture and its border are sized 0 as well:
+	// the menu's code turns the picture visible on its own when online.
 	"PnlGamerPicBorder"
 	{
 		"ControlName"			"ImagePanel"
@@ -204,8 +205,8 @@
 		{
 			"ypos"				"225"
 		}
-		"wide"					"f0"
-		"tall"					"50"
+		"wide"					"0"
+		"tall"					"0"
 		"visible"				"0"
 		"drawcolor_override"	"0 0 0 150"
 		"scaleImage"			"1"
@@ -222,8 +223,8 @@
 		{
 			"ypos"				"225"
 		}
-		"wide"					"50"
-		"tall"					"50"
+		"wide"					"0"
+		"tall"					"0"
 		"visible"				"0"
 		"enabled"				"1"
 		"tabPosition"			"0"
