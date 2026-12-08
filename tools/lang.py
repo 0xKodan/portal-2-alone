@@ -60,27 +60,29 @@ TOKENS = {
     "Solo_GuideButton": ("가이드", "Guide"),
     "Solo_GuideTitle": ("가이드", "Guide"),
     "Solo_GuidePing": ("봇에게 지시하기", "Directing the bot"),
-    "Solo_GuideDescPing": ("핑 키를 짧게 누르면 보고 있는 곳에 맞는 행동을 봇이 합니다. 바닥이면 그곳으로 가고, 버튼이면 누르거나 올라서고, 큐브면 집습니다.\\n\\n"
-                           "핑 키를 누르고 있으면 라디얼 메뉴가 열려 이동, 보기, 포털 쏘기, 큐브 내려놓기처럼 할 행동을 직접 고를 수 있습니다.",
-                           "Tap the ping key and the bot does what fits the spot you look at: it walks to a floor, presses or stands on a button, picks up a cube.\\n\\n"
-                           "Hold the ping key to open the radial menu and pick the action yourself, such as move, look, shoot a portal or put down a cube."),
+    "Solo_GuideDescPing": ("핑 키를 누르고 있으면 라디얼 메뉴가 열립니다. 가리킨 곳에 맞는 행동을 골라 봇에게 지시합니다. 이동, 버튼 누르기, 큐브 집기, 포털 쏘기, 포털 들어가기 같은 것들입니다.\\n\\n"
+                           "핑 키를 짧게 누르면 봇이 그곳을 바라봅니다. 반사 큐브를 들고 있으면 레이저를 그쪽으로 꺾습니다.",
+                           "Hold the ping key to open the radial menu and pick what the bot does at the spot you point at, such as move, press a button, pick up a cube, shoot a portal or go through one.\\n\\n"
+                           "Tap the ping key and the bot looks there. Holding a reflection cube, it turns the laser that way."),
     "Solo_GuideStop": ("봇 정지", "Stopping the bot"),
     "Solo_GuideDescStop": ("B를 누르면 봇이 하던 일을 멈춥니다.\\n\\n"
                            "행동을 쌓는 중에는 짧게 누르면 마지막 행동을 빼고, 길게 누르면 쌓은 행동을 모두 지웁니다. 쌓은 행동을 실행하는 중에는 실행만 멈추고 행동은 남습니다.",
                            "Press B and the bot stops what it is doing.\\n\\n"
                            "While stacking, a tap takes the last action off and holding it clears the stack. While a stack runs, it stops the run and keeps the actions."),
     "Solo_GuideStack": ("행동 쌓기", "Stacking actions"),
-    "Solo_GuideDescStack": ("N을 누르면 행동 쌓기가 시작되어, 핑으로 지시한 행동이 바로 실행되지 않고 차례로 쌓입니다. 다시 N을 누르면 쌓은 순서대로 실행합니다.\\n\\n"
-                            "마우스 휠로 행동 사이의 대기 시간을 조절합니다. Alt를 누른 채 핑하면 쌓지 않고 바로 실행합니다.\\n\\n"
+    "Solo_GuideDescStack": ("N을 누르면 행동 쌓기가 시작되어, 그 뒤로 핑으로 지시한 행동이 바로 실행되지 않고 차례로 쌓입니다. 다시 N을 누르면 봇이 쌓은 순서대로 하나씩 실행합니다.\\n\\n"
+                            "Alt를 누른 채 핑하면 쌓지 않고 바로 실행합니다.\\n\\n"
                             "실행이 끝난 뒤 행동을 남길지는 설정에서 고릅니다. Alt+N으로 실행하면 그 설정을 반대로 적용합니다.",
-                            "Press N to start stacking: pinged actions wait in a list instead of running at once. Press N again to run them in order.\\n\\n"
-                            "Scroll the mouse wheel to adjust the wait between actions. Hold Alt while pinging to have it done at once.\\n\\n"
+                            "Press N to start stacking: actions you ping from then on wait in a list instead of running at once. Press N again and the bot does them one by one, in order.\\n\\n"
+                            "Hold Alt while pinging to have it done at once.\\n\\n"
                             "Whether the actions stay after a run is set in the options. Alt+N runs the stack the other way."),
     "Solo_GuideCountdown": ("카운트다운", "Countdown"),
-    "Solo_GuideDescCountdown": ("라디얼 메뉴에서 카운트다운을 고른 뒤 버튼, 레버, 포털을 지시하면 봇이 숫자를 세다가 0이 되는 순간에 실행합니다.\\n\\n"
-                                "0에 맞춰 직접 움직이면 버튼을 동시에 누르거나 포털을 같은 순간에 쏠 수 있습니다.",
-                                "Pick Countdown in the radial menu, then ping a button, lever or portal: the bot counts down and acts on zero.\\n\\n"
-                                "Move on zero yourself to press buttons or shoot portals at the same moment."),
+    "Solo_GuideDescCountdown": ("행동을 쌓는 중에 라디얼 메뉴에서 카운트다운을 고르면 대기가 쌓입니다. 카운트다운을 가리킨 채 휠을 굴리면 1~9초로 바꿀 수 있습니다.\\n\\n"
+                                "대기 뒤에 버튼, 레버, 포털을 쌓으면 봇이 0이 되는 순간에 실행해서, 직접 같이 누르거나 쏠 수 있습니다.\\n\\n"
+                                "카운트다운은 행동 쌓기에서만 동작합니다.",
+                                "While stacking, pick Countdown in the radial menu to stack a wait. Scroll the wheel while pointing at it to set 1 to 9 seconds.\\n\\n"
+                                "Stack a button, lever or portal after it and the bot acts on zero, so you can press or shoot at the same moment.\\n\\n"
+                                "Countdown works only while stacking."),
     "Solo_GuideSwap": ("스왑", "Swapping"),
     "Solo_GuideDescSwap": ("H를 누르면 두 캐릭터의 위치, 시점, 포털을 맞바꿉니다. 조작하는 사람은 그대로이고, 봇이 서 있던 자리에서 이어서 플레이합니다.\\n\\n"
                            "봇에게 맡기기 어려운 일이 있을 때 쓰세요.",
