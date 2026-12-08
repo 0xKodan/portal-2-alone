@@ -1,6 +1,7 @@
 // Action stack ("record, then go"):
 //  1. the stack key (N, solo_stack): stack mode on (the box in the lower left, also with nothing stacked yet)
-//  2. every ping after it goes onto the stack instead of being done (a countdown ping too: a wait, see below)
+//  2. every ping after it goes onto the stack instead of being done (a countdown ping too: a wait, see below);
+//     with the now key (Alt) held a ping is done at once and the stack stays (SoloNowHeld)
 //  3. the stack key again: the bot does the first action, then the next one each time the previous one is over
 //     (walks, pickups, door waits ...); with nothing stacked it just leaves stack mode
 // A countdown ping on the stack is a wait of SOLO_COUNTDOWN_SECS, or 1..9 s set with the mouse wheel in the ping menu
@@ -42,8 +43,23 @@
 	return (sig.cmd == "lever_pull" || sig.cmd.find("button") == 0 || sig.cmd == "look") && SoloSigLever(sig) != null
 }
 
+// The "now" key (Alt by default, +solo_now: solo_binds.cfg) held in stack mode: a ping is done at once, not stacked;
+// stack mode stays with its actions. (A running stack still takes no pings.)
+// A key let go just before the ping still counts (the ping's signify can come after the key's release).
+::SoloNow <- { held = false, upAt = -100.0 }
+::SOLO_NOW_GRACE <- 0.3
+::SoloNowOn <- function() { SoloNow.held = true }
+::SoloNowOff <- function() { SoloNow.held = false; SoloNow.upAt = Time() }
+::SoloNowHeld <- function() { return SoloNow.held || Time() - SoloNow.upAt < SOLO_NOW_GRACE }
+
 // Called first by the radial dispatch: true when the stack took the ping
 ::SoloStackIntercept <- function(sig) {
+	// the now key: past the stack (a wait is only a wait on the stack: still stacked)
+	if (sig.cmd != "countdown" && SoloNowHeld() && SoloStack.on && SoloStack.run == null) {
+		::SoloRadialWaitSecs = 0
+		SoloLog("stack: " + sig.cmd + " done now (now key), " + SoloStack.items.len() + " action(s) kept")
+		return false
+	}
 	if (SoloStack.run != null) {   // running: pings wait for the run to finish
 		if (SoloStack.run.landing != null && sig.cmd == "move_here") {
 			SoloStackHalt("정지")
@@ -140,6 +156,17 @@
 ::SoloStackRehand <- function(items) {
 	local before = []
 	foreach (it in items) { it.hands <- SoloStackHandsAfter(before); before.append(it) }
+}
+// stacking and the bot's hands changed (a ping done now with the now key picked up or put down a cube): the stacked
+// actions' icons again (use.nut SoloBotHandsTick)
+::SoloStackHandsSeen <- -1
+::SoloStackHandsWatch <- function() {
+	local h = SoloBotHandsNow()
+	if (h == ::SoloStackHandsSeen) return
+	::SoloStackHandsSeen = h
+	if (!SoloStack.on || SoloStack.run != null || SoloStack.items.len() == 0) return
+	SoloStackRehand(SoloStack.items)
+	SoloStackShow(true)
 }
 // B: running -> stop the run (the stack stays); not running -> empty the stack
 ::SoloStackStop <- function() {

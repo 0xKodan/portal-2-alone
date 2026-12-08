@@ -38,6 +38,7 @@
 "u"				"messagemode2"
 "b"				"solo_stop"
 "n"				"solo_stack"
+"ALT"				"+solo_now"
 "h"				"solo_swap"
 "TAB"			"+solo_peek"
 "F8"			"solo_report"
