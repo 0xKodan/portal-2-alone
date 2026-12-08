@@ -55,9 +55,9 @@ TOKENS = {
     # the bug report window (F8: the plugin writes resource/solo/solo_report.res, SoloReportRes)
     "Solo_ReportTitle": ("버그 리포트", "Bug report"),
     "Solo_ReportInfo": ("무슨 일이 있었는지, 파트너가 원래 무엇을 해야 했는지 적어 주세요. "
-                        "적은 내용은 리포트와 함께 portal2 폴더의 solo_report.zip에 저장됩니다.",
+                        "적은 내용은 리포트와 함께 바탕 화면에 zip 파일로 저장됩니다.",
                         "Tell us what happened and what your partner should have done. "
-                        "Your note is saved with the report in solo_report.zip in the portal2 folder."),
+                        "Your note is saved with the report as a zip file on your desktop."),
     "Solo_ReportSave": ("설명과 함께 저장", "Save with this note"),
     "Solo_ReportClose": ("설명 없이 닫기", "Close without a note"),
     # Options > Keyboard/Mouse > Edit keys: the mod's category (scripts/kb_act.lst in pak02_dir.vpk)

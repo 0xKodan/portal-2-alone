@@ -1,7 +1,7 @@
 // F8 bug report: the demo is recorded and cut, solo_report.zip is written and the report window opens over the pause
 // menu; a note typed by the test (solo_report_ui, no real keys) goes into the report. The pause menu may stop the
 // script clock, so everything after F8 is queued in the plugin (solo_after, real time).
-// Check by hand afterwards: portal2/solo_report.zip (solo_report.txt with the note at the top, solo_report.dem).
+// Check by hand afterwards: the zip on the Desktop (solo_report.txt with the note at the top, solo_report.dem).
 ::SoloTestDemo <- true
 ::RW <- { stage = 0, until = 0.0 }
 ::RWStep <- function(t) {
