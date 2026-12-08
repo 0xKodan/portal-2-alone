@@ -764,6 +764,7 @@ static const SoloGuideTopic g_guide[] = {
     { "swap", "#Solo_GuideSwap", "#Solo_GuideDescSwap" },
     { "badge", "#Solo_GuideBadge", "#Solo_GuideDescBadge" },
     { "peek", "#Solo_GuidePeek", "#Solo_GuideDescPeek" },
+    { "settings", "#Solo_GuideSettings", "#Solo_GuideDescSettings" },
     { "report", "#Solo_GuideReport", "#Solo_GuideDescReport" },
 };
 static const int SOLO_GUIDE_COUNT = sizeof(g_guide) / sizeof(g_guide[0]);

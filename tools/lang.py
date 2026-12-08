@@ -106,6 +106,13 @@ TOKENS = {
         "If you want to verify that your partner is actually following your orders, hold Tab. While you hold it, the "
         "lower right shows its live feed. Leave it unsupervised and there's no telling what trouble it'll cause, so keep "
         "a close eye on it."),
+    "Solo_GuideSettings": ("설정", "Settings"),
+    "Solo_GuideDescSettings": (
+        "옵션의 '홀로 플레이' 메뉴도 한 번 들여다보는 게 좋을 거야. 조작 키부터 도전과제 해금 여부, 몇 가지 자잘한 동작 방식까지 거기서 "
+        "바꿀 수 있다. 나중에 손에 안 맞는다고 불평하지 말고, 지금 맞춰 두도록.",
+        "You should take a look at the Play Solo menu in Options too. You can change your key bindings, achievement "
+        "unlocks, and a few other behaviors there. Set them up now, so I don't have to hear you complain about the "
+        "controls later."),
     "Solo_GuideReport": ("버그 리포트", "Bug reports"),
     "Solo_GuideDescReport": (
         "네 파트너가 이상하면... 음, 그러니까, 평소보다 더 이상하면 F8을 눌러서 버그 리포트를 전송해라. 내가 직접 확인하고, 네 파트너를 "
