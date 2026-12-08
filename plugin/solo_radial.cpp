@@ -20,6 +20,8 @@
 // IVGui::PostMessage and start solo co-op (exec solo + ss_map the hub).
 
 #include <windows.h>
+#include <shlobj.h>
+#pragma comment(lib, "shell32.lib")
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -344,7 +346,7 @@ static void MpStatsShutdown() {
 // with only the last map session (from the last "[SOLO] mapspawn on"): the mod's own lines ("[SOLO...") and script
 // errors (compile errors, AN ERROR HAS OCCURED blocks), with Windows user names in paths masked.
 // Answers with: script SoloReportWritten(<1 found | 0 written without the end line>, <lines kept>)
-// Then (ReportMaybeDone, once the demo is in too) solo_report.zip and the report window: see "bug report window" below.
+// Then (ReportMaybeDone, once the demo is in too) the report zip and the report window: see "bug report window" below.
 static char g_reportId[32] = {0};
 static bool g_reportBusy = false;      // F8 pressed: the zip and the window come once the file and the demo are in
 static bool g_reportTxtWait = false;   // ... solo_report.txt is not written yet
@@ -3452,7 +3454,7 @@ static VPANEL FindPanel(VPANEL p, const char* name, int depth) {
 // sends "stop", the file becomes portal2/solo_report.dem and a new recording starts, so the report's demo runs from the
 // map's start to the key press. A demo the player records on their own is left alone: "record" then refuses ("Already
 // recording"), no solo_current.dem appears (DemoFrame looks for 10 s) and the mod sends no "stop".
-// Once solo_report.txt and the demo are in, both go into portal2/solo_report.zip (stored, no compression) and the report
+// Once solo_report.txt and the demo are in, both go into a zip on the Desktop (ReportZipNew; stored) and the report
 // window opens: the pause menu (gameui_activate), then its keyboard/mouse dialog on resource/solo/solo_report.res
 // (InGameMainMenu's OnCommand "KeyboardMouse", as the Guide page opens it; PatchKbmTitle swaps the .res), with a vgui
 // TextEntry (TxtSoloReport) for the player's own words. "Save" puts them at the top of solo_report.txt and writes the
@@ -3550,7 +3552,7 @@ static void DemoFrame() {
     }
 }
 
-// ---- solo_report.zip: solo_report.txt and solo_report.dem, stored ----
+// ---- the report zip: solo_report.txt and solo_report.dem, stored ----
 static unsigned Crc32(const unsigned char* p, size_t n) {
     static unsigned table[256];
     static bool made = false;
@@ -3577,6 +3579,31 @@ static bool ReadWhole(const char* path, std::string& out) {
     fclose(f);
     return true;
 }
+// The zip goes where a player finds it: the Desktop (the shell's own folder, also when it is redirected, e.g. to
+// OneDrive), one file per F8 with the time in its name; the game folder if there is no Desktop. Wide paths: a user name
+// need not be ASCII.
+static std::wstring g_reportZip;          // this report's zip (the note writes it again)
+static std::string g_reportZipName;       // its file name (ASCII), for the log
+static bool g_reportZipOnDesktop = false;
+static void ReportZipNew() {
+    SYSTEMTIME t; GetLocalTime(&t);
+    char name[96];
+    _snprintf_s(name, sizeof(name), _TRUNCATE, "Portal 2 Alone bug report %04d-%02d-%02d %02d-%02d-%02d.zip",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    g_reportZipName = name;
+    wchar_t dir[MAX_PATH] = {0};
+    g_reportZipOnDesktop = SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, SHGFP_TYPE_CURRENT, dir)) && dir[0];
+    if (!g_reportZipOnDesktop) {
+        char game[MAX_PATH + 64];
+        GameDirFile("x", game, sizeof(game));
+        char* sl = strrchr(game, '\\');
+        if (sl) *sl = 0;
+        MultiByteToWideChar(CP_ACP, 0, game, -1, dir, MAX_PATH);
+    }
+    wchar_t wname[96];
+    MultiByteToWideChar(CP_ACP, 0, name, -1, wname, 96);
+    g_reportZip = std::wstring(dir) + L"\\" + wname;
+}
 static void Put16(std::string& b, unsigned v) { b += (char)(v & 0xFF); b += (char)((v >> 8) & 0xFF); }
 static void Put32(std::string& b, unsigned v) { Put16(b, v & 0xFFFF); Put16(b, v >> 16); }
 static void ReportBundle() {
@@ -3584,10 +3611,9 @@ static void ReportBundle() {
     SYSTEMTIME t; GetLocalTime(&t);
     const unsigned dosTime = (t.wHour << 11) | (t.wMinute << 5) | (t.wSecond / 2);
     const unsigned dosDate = ((t.wYear - 1980) << 9) | (t.wMonth << 5) | t.wDay;
-    char zipPath[MAX_PATH + 64];
-    GameDirFile("solo_report.zip", zipPath, sizeof(zipPath));
+    if (g_reportZip.empty()) return;
     FILE* o = nullptr;
-    if (fopen_s(&o, zipPath, "wb") != 0 || !o) { Log("report: could not write solo_report.zip"); return; }
+    if (_wfopen_s(&o, g_reportZip.c_str(), L"wb") != 0 || !o) { Log("report: could not write the report zip"); return; }
     std::string central;
     unsigned offset = 0;
     int count = 0;
@@ -3618,7 +3644,8 @@ static void ReportBundle() {
     fwrite(central.data(), 1, central.size(), o);
     fwrite(end.data(), 1, end.size(), o);
     fclose(o);
-    char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: solo_report.zip written (%d file(s))", count); Log(m);
+    char m[200]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: %s\\%s written (%d file(s))", g_reportZipOnDesktop ? "Desktop" : "portal2",
+        g_reportZipName.c_str(), count); Log(m);
 }
 
 // ---- the window ----
@@ -3628,14 +3655,14 @@ static bool SoloReportRes() {
          "\t\t\"ypos\"\t\"0\"\n\t\t\"wide\"\t\"10\"\n\t\t\"tall\"\t\"5\"\n\t\t\"autoResize\"\t\"0\"\n\t\t\"visible\"\t\"1\"\n"
          "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n";
     r += "\t\"LblSoloReportInfo\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloReportInfo\"\n"
-         "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"25\"\n\t\t\"wide\"\t\"490\"\n\t\t\"tall\"\t\"35\"\n\t\t\"visible\"\t\"1\"\n"
+         "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"25\"\n\t\t\"wide\"\t\"478\"\n\t\t\"tall\"\t\"35\"\n\t\t\"visible\"\t\"1\"\n"
          "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"Font\"\t\"VideoSettingsDescription\"\n"
          "\t\t\"labelText\"\t\"#Solo_ReportInfo\"\n\t\t\"textAlignment\"\t\"north-west\"\n\t\t\"wrap\"\t\"1\"\n"
          "\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n";
     r += "\t\"TxtSoloReport\"\n\t{\n\t\t\"ControlName\"\t\"TextEntry\"\n\t\t\"fieldName\"\t\"TxtSoloReport\"\n"
-         "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"65\"\n\t\t\"wide\"\t\"490\"\n\t\t\"tall\"\t\"90\"\n\t\t\"visible\"\t\"1\"\n"
+         "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"65\"\n\t\t\"wide\"\t\"478\"\n\t\t\"tall\"\t\"90\"\n\t\t\"visible\"\t\"1\"\n"
          "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"1\"\n\t\t\"textHidden\"\t\"0\"\n\t\t\"editable\"\t\"1\"\n"
-         "\t\t\"maxchars\"\t\"1000\"\n\t\t\"unicode\"\t\"1\"\n\t\t\"font\"\t\"VideoSettingsDescription\"\n"
+         "\t\t\"maxchars\"\t\"1000\"\n\t\t\"unicode\"\t\"1\"\n"
          "\t\t\"fgcolor_override\"\t\"255 255 255 255\"\n\t\t\"bgcolor_override\"\t\"40 40 40 255\"\n\t}\n";
     char buf[640];
     const char* btn[2][3] = { { "BtnEditBindings", "#Solo_ReportSave", "SoloReportSend" },
@@ -3913,6 +3940,7 @@ static void AfterAdd(const CCommand& args) {
 static void ReportMaybeDone() {
     if (!g_reportBusy || g_reportTxtWait || g_reportDemoWait) return;
     g_reportBusy = false;
+    ReportZipNew();
     ReportBundle();
     ReportDialogOpen();
 }
