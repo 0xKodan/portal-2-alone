@@ -124,9 +124,6 @@
 	// the key commands (aliases); the default keys only once (the plugin), after that the player's own (config.cfg)
 	SoloServerCmd("exec solo_binds")
 	SoloServerCmd("cmd1 solo_binds_check")
-	// the bug report's demo (Options > Play Solo, on by default; the plugin keeps it and cuts it on F8). Not in
-	// scripted tests unless the test asks for it.
-	if (!("SOLO_TEST" in getroottable()) || ("SoloTestDemo" in getroottable())) SoloServerCmd("cmd1 solo_demo_start")
 	SoloHud("솔로 협동 준비 완료  [B]정지 [N]행동 쌓기 [H]스왑", 4.0)
 }
 

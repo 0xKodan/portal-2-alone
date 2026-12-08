@@ -82,7 +82,6 @@ static DWORD g_soloStartTick = 0;
 
 static void SettingsCommand(const char* cmd);
 static void ReportDialogCommand(const char* cmd, unsigned int from);
-static void DemoStop();
 static bool SettingOn(const char* key);
 static void AchCheatsApply();
 static bool g_soloPageOpened = false;   // the Play Solo page was opened once this session (SoloOptionsDescribe has work)
@@ -341,24 +340,27 @@ static void MpStatsShutdown() {
     g_mpStatsObj = nullptr;
 }
 
-// ---- bug report file (F8): <Portal 2>\portal2\solo_report.txt ----
+// ---- bug report (F8): the mod's log lines from a map the player picks ----
 // The console log (solo_console.log) holds everything the console printed - chat, other engine output, weeks of
 // sessions - so it is not something to ask players to post. F8 (SoloCmd_Report) prints its state lines, ends them with
-// "[SOLO-REPORT] end <id>" and sends (cmd1) solo_report_write <id>. Once that line is in the log, this writes a file
-// with only the last map session (from the last "[SOLO] mapspawn on"): the mod's own lines ("[SOLO...") and script
-// errors (compile errors, AN ERROR HAS OCCURED blocks), with Windows user names in paths masked.
-// Answers with: script SoloReportWritten(<1 found | 0 written without the end line>, <lines kept>)
-// The report window opens at once (ReportDialogOpen). Nothing goes on the Desktop unless the player presses Save there:
-// the zip is written then, once the file and the demo are in (ReportMaybeDone). See "bug report window" below.
+// "[SOLO-REPORT] end <id>" and sends (cmd1) solo_report_write <id>. The report window opens at once on its first page:
+// the last maps in the log (ReportScan; "[SOLO] mapspawn on" starts one, a map loaded again right after itself stays
+// one entry). Once the end line is in the log (GameFrame tries again), ReportWrite keeps for each of those maps only
+// the mod's own lines ("[SOLO...") and script errors (compile errors, AN ERROR HAS OCCURED blocks), with Windows user
+// names in paths masked. Nothing is written until the window's Save (ReportSave): then the picked map's lines and the
+// player's note go into a text file on the Desktop and into portal2/solo_report.txt.
+// Answers with: script SoloReportWritten(<1 found | 0 cut without the end line>, <lines of the newest map>)
 static char g_reportId[32] = {0};
-static bool g_reportBusy = false;      // F8 pressed: solo_report.txt and solo_report.dem are not both in yet
-static bool g_reportNoteWait = false;  // ... Save was pressed first: the note and the zip come then
+static bool g_reportBusy = false;      // F8 pressed: the log is not cut into maps yet
+static bool g_reportNoteWait = false;  // ... Save was pressed first: the file is written then
 static std::string g_reportNote;
+static bool g_reportFound = true;      // the state dump's end line was in the log
+static int g_reportPick = 0;           // the map picked on the window's first page (0: the newest)
+static const int SOLO_REPORT_MAPS = 10;
+struct ReportMap { std::string map; size_t start, stop; std::vector<std::string> lines; };
+static std::vector<ReportMap> g_reportMaps;   // newest first
 static void ReportDialogOpen();
-static bool g_reportTxtWait = false;   // ... solo_report.txt is not written yet
-static bool g_reportDemoWait = false;  // ... the demo is not moved to solo_report.dem yet (DemoFrame)
-static void ReportMaybeDone();
-static void DemoCut();
+static void ReportSave(const std::string& note);
 static int g_reportTries = 0;                     // GameFrame retries while the end line is not in the log yet
 static const int SOLO_REPORT_TRIES = 90;          // every 4 ticks: about 6 s at 60 ticks/s
 static const long SOLO_REPORT_TAIL = 32L << 20;   // read at most the log's last 32 MB
@@ -387,31 +389,46 @@ static void MaskUserNames(std::string& s) {
     }
 }
 
-// true once the end line was found (the file is written then); with force the file is written anyway
-static bool ReportWrite(bool force) {
-    char logPath[MAX_PATH + 64], outPath[MAX_PATH + 64];
+static void ReportReadLog(std::string& text) {
+    char logPath[MAX_PATH + 64];
     GameDirFile("solo_console.log", logPath, sizeof(logPath));
-    GameDirFile("solo_report.txt", outPath, sizeof(outPath));
-    std::string text;
+    text.clear();
     FILE* f = nullptr;
-    if (fopen_s(&f, logPath, "rb") == 0 && f) {
-        fseek(f, 0, SEEK_END);
-        long size = ftell(f), from = size > SOLO_REPORT_TAIL ? size - SOLO_REPORT_TAIL : 0;
-        fseek(f, from, SEEK_SET);
-        text.resize((size_t)(size - from));
-        if (!text.empty()) text.resize(fread(&text[0], 1, text.size(), f));
-        fclose(f);
+    if (fopen_s(&f, logPath, "rb") != 0 || !f) return;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f), from = size > SOLO_REPORT_TAIL ? size - SOLO_REPORT_TAIL : 0;
+    fseek(f, from, SEEK_SET);
+    text.resize((size_t)(size - from));
+    if (!text.empty()) text.resize(fread(&text[0], 1, text.size(), f));
+    fclose(f);
+}
+
+// the last SOLO_REPORT_MAPS maps in the log before stop, newest first
+static void ReportScan(const std::string& text, size_t stop, std::vector<ReportMap>& out) {
+    out.clear();
+    static const char* kMark = "[SOLO] mapspawn on ";
+    const size_t markLen = strlen(kMark);
+    size_t end = stop;   // where the map found next ends: the start of the one after it
+    while (end > 0) {
+        size_t at = text.rfind(kMark, end - 1);
+        if (at == std::string::npos) break;
+        size_t e = text.find_first_of("\r\n", at + markLen);
+        if (e == std::string::npos) e = text.size();
+        std::string map = text.substr(at + markLen, e - at - markLen);
+        if (!out.empty() && out.back().map == map) out.back().start = at;   // loaded again right after itself
+        else {
+            if ((int)out.size() == SOLO_REPORT_MAPS) break;
+            ReportMap m;
+            m.map = map; m.start = at; m.stop = end;
+            out.push_back(m);
+        }
+        end = at;
     }
-    std::string endLine = std::string("[SOLO-REPORT] end ") + g_reportId;
-    size_t endAt = text.rfind(endLine);
-    bool found = endAt != std::string::npos;
-    if (!found && !force) return false;
-    // the session: from the last map start (before the end line) to the end line
-    size_t stop = found ? text.find('\n', endAt) : text.size();
-    if (stop == std::string::npos) stop = text.size();
-    size_t start = text.rfind("[SOLO] mapspawn on", found ? endAt : std::string::npos);
-    if (start == std::string::npos) start = 0;
-    std::vector<std::string> kept;
+    if (out.empty()) { ReportMap m; m.map = "?"; m.start = 0; m.stop = stop; out.push_back(m); }
+}
+
+static void ReportKeep(const std::string& text, size_t start, size_t stop, std::vector<std::string>& kept) {
+    kept.clear();
     bool inError = false;
     size_t p = start;
     while (p < stop) {
@@ -434,23 +451,28 @@ static bool ReportWrite(bool force) {
         MaskUserNames(line);
         kept.push_back(line);
     }
-    SYSTEMTIME t; GetLocalTime(&t);
-    int count = (int)kept.size();
-    FILE* o = nullptr;
-    if (fopen_s(&o, outPath, "wb") == 0 && o) {
-        fprintf(o, "Portal 2 Alone bug report - %04d-%02d-%02d %02d:%02d:%02d\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-        fprintf(o, "Only the mod's own log lines and script errors from the last map start are in this file.\n");
-        if (!found) fprintf(o, "(the state dump's end line was not in the log yet - it may be cut short)\n");
-        fprintf(o, "\n");
-        for (const std::string& l : kept) { fputs(l.c_str(), o); fputc('\n', o); }
-        fclose(o);
-    } else { Log("report: could not write solo_report.txt"); count = -1; }
+}
+
+// true once the end line was found (the maps are cut then); with force they are cut anyway
+static bool ReportWrite(bool force) {
+    std::string text;
+    ReportReadLog(text);
+    std::string endLine = std::string("[SOLO-REPORT] end ") + g_reportId;
+    size_t endAt = text.rfind(endLine);
+    bool found = endAt != std::string::npos;
+    if (!found && !force) return false;
+    size_t stop = found ? text.find('\n', endAt) : text.size();
+    if (stop == std::string::npos) stop = text.size();
+    ReportScan(text, stop, g_reportMaps);
+    for (ReportMap& m : g_reportMaps) ReportKeep(text, m.start, m.stop, m.lines);
+    g_reportFound = found;
     char line[160];
-    _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloReportWritten\" in getroottable()) SoloReportWritten(%d, %d)\n", found ? 1 : 0, count);
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloReportWritten\" in getroottable()) SoloReportWritten(%d, %d)\n",
+        found ? 1 : 0, (int)g_reportMaps[0].lines.size());
     ServerCommand(line);
     g_reportId[0] = 0;
-    g_reportTxtWait = false;
-    ReportMaybeDone();
+    g_reportBusy = false;
+    if (g_reportNoteWait) { g_reportNoteWait = false; ReportSave(g_reportNote); }
     return true;
 }
 
@@ -461,11 +483,15 @@ static void ReportRequest(const char* id) {
     g_reportTries = 0;
     if (n == 0) return;
     g_reportBusy = true;
-    g_reportTxtWait = true;
     g_reportNoteWait = false;
-    DemoCut();            // the demo ends at the key press (a new one starts right after)
+    g_reportPick = 0;
+    {   // the window's list of maps now (the lines come with ReportWrite)
+        std::string text;
+        ReportReadLog(text);
+        ReportScan(text, text.size(), g_reportMaps);
+    }
     ReportWrite(false);   // usually not yet: the log gets the lines a moment later - GameFrame tries again
-    ReportDialogOpen();   // the window comes at once; the file, the demo and the zip finish while the player types
+    ReportDialogOpen();
 }
 
 static void ReportFrame() {
@@ -500,8 +526,6 @@ static SoloSetting g_settings[] = {
     { "stackend", "#Solo_OptStackEnd", "#Solo_DescStackEnd", { "keep", "clear" }, { "#Solo_OptStackKeep", "#Solo_OptStackClear" }, 2, 0, true },
     // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
     { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
-    // a demo of each map kept for the bug report (on by default: DemoStart, ReportRequest)
-    { "demo", "#Solo_OptDemo", "#Solo_DescDemo", { "off", "on" }, { "#Solo_OptNoRecord", "#Solo_OptRecord" }, 2, 1, true },
     // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone;
     // 1: the first set, 2: the now key (ALT) added, 3: the stop key held (+solo_stop)
     { "binds", "", "", { "0", "1", "2", "3" }, { "", "", "", "" }, 4, 0, false },
@@ -576,7 +600,6 @@ static void SettingsCommand(const char* cmd) {
     char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "settings: %s = %s", s->key, s->values[s->value]); Log(m);
     SettingsPush();
     if (_stricmp(s->key, "achievements") == 0) AchCheatsApply();
-    if (_stricmp(s->key, "demo") == 0 && !SettingOn("demo")) DemoStop();   // (turned on: from the next map)
 }
 
 // The default key binds (cfg/solo_binds_default.cfg) go in once, on the first map with this version: from then on the
@@ -3459,17 +3482,12 @@ static VPANEL FindPanel(VPANEL p, const char* name, int depth) {
     return 0;
 }
 
-// ---- bug report window and demo (F8) ----
-// Demo: while Options > Play Solo > "Demo for bug reports" is on, each map is recorded from the moment both players are
-// in (solo/main.nut SoloOnReady sends solo_demo_start) to solo_current.dem ("record solo_current"). F8 (ReportRequest)
-// sends "stop", the file becomes portal2/solo_report.dem and a new recording starts, so the report's demo runs from the
-// map's start to the key press. A demo the player records on their own is left alone: "record" then refuses ("Already
-// recording"), no solo_current.dem appears (DemoFrame looks for 10 s) and the mod sends no "stop".
+// ---- bug report window (F8) ----
 // F8 opens the report window at once: the pause menu (gameui_activate), then its keyboard/mouse dialog on
 // resource/solo/solo_report.res (InGameMainMenu's OnCommand "KeyboardMouse", as the Guide page opens it; PatchKbmTitle
-// swaps the .res), with a vgui TextEntry (TxtSoloReport) for the player's own words. Only "Save" puts anything on the
-// Desktop: the words go at the top of solo_report.txt, then it and the demo go into a zip (ReportZipNew; stored).
-// Leaving by the dialog's Done / Esc saves nothing (solo_report.txt and .dem stay in portal2/ only).
+// swaps the .res). Page 1: a button for each of the last maps (g_reportMaps); one closes the dialog and opens it again
+// on page 2, a vgui TextEntry (TxtSoloReport) for the player's own words and Save. Only Save writes anything
+// (ReportSave); the dialog's Done / Esc leave without a report.
 // vtables (client.dll, checked in the disassembly):
 //   vgui::Panel::OnCommand(const char*) = +0x110 (InGameMainMenu: its OnKeyCodePressed calls it with "ReturnToGame");
 //   InGameMainMenu +0x220 the active control (a button: its "KeyboardMouse" branch calls it, no null check)
@@ -3483,129 +3501,26 @@ static VPANEL FindPanel(VPANEL p, const char* name, int depth) {
 //   IPanel (VGUI_Panel009): 15 IsVisible, 48 RequestFocus(VPANEL, int), 55 GetPanel(VPANEL, module), 66 GetModuleName
 static void DumpPanels(VPANEL p, int depth, int maxDepth);
 static void ReportImeHook();
-static bool g_demoOurs = false;       // our "record solo_current" is running
-static DWORD g_demoCheckAt = 0;       // "record" sent (tick): did the file appear?
-static DWORD g_demoCutAt = 0;         // F8: "stop" sent (tick): move the file once the engine closed it
 static int g_reportDialogStep = 0;
+static int g_reportPage = 1;          // 1 the maps, 2 the note
+static bool g_reportReopen = false;   // closing page 1 to open page 2
 static int g_reportCloseStep = 0;     // closing: 1 the dialog, 2 the pause menu (ReportCloseFrame)
-static DWORD g_reportCloseAt = 0;    // 0 nothing, 1 pause menu asked for, 2 the dialog asked for
+static DWORD g_reportCloseAt = 0;
 static DWORD g_reportDialogAt = 0;
 static DWORD g_reportCmdAt = 0;       // the window's last button (one press can pass the hook more than once)
+static bool g_reportNoDesktop = false;   // tests (solo_report_ui testdir): the file goes to the game folder
 
-// <Portal 2>\<dir>\<file>
-static void Portal2File(const char* dir, const char* file, char* out, size_t size) {
-    GameDirFile(file, out, size);                     // ...\Portal 2\portal2\<file>
-    if (_stricmp(dir, "portal2") == 0) return;
-    char* s = strrchr(out, '\\');
-    if (!s) return;
-    *s = 0;
-    s = strrchr(out, '\\');
-    if (!s) return;
-    *s = 0;
-    std::string p = std::string(out) + "\\" + dir + "\\" + file;
-    strcpy_s(out, size, p.c_str());
-}
-// the engine writes a demo to the first writable game path: the game folder, or update/ (searched first)
-static bool DemoFind(const char* file, char* out, size_t size) {
-    const char* dirs[] = { "portal2", "update" };
-    for (const char* d : dirs) {
-        Portal2File(d, file, out, size);
-        if (GetFileAttributesA(out) != INVALID_FILE_ATTRIBUTES) return true;
-    }
-    return false;
-}
-
-static void DemoStart() {
-    if (!SettingOn("demo") || !g_serverActive || g_demoOurs || g_demoCheckAt) return;
-    char p[MAX_PATH + 64];
-    const char* dirs[] = { "portal2", "update" };
-    for (const char* d : dirs) { Portal2File(d, "solo_current.dem", p, sizeof(p)); DeleteFileA(p); }
-    ServerCommand("record solo_current\n");
-    g_demoCheckAt = GetTickCount() | 1;
-}
-static void DemoStop() {
-    if (g_demoOurs) { ServerCommand("stop\n"); Log("demo: stopped"); }
-    g_demoOurs = false;
-    g_demoCheckAt = 0;
-}
-// F8: the demo so far becomes the report's (DemoFrame moves it); an older solo_report.dem never goes with a new report
-static void DemoCut() {
-    char p[MAX_PATH + 64];
-    GameDirFile("solo_report.dem", p, sizeof(p));
-    DeleteFileA(p);
-    if (!g_demoOurs) return;
-    ServerCommand("stop\n");
-    g_demoOurs = false;
-    g_demoCutAt = GetTickCount() | 1;
-    g_reportDemoWait = true;
-}
-static void DemoFrame() {
-    const DWORD now = GetTickCount();
-    // (the engine may start the recording a few seconds after "record": look until 10 s)
-    if (g_demoCheckAt && now - g_demoCheckAt > 500 && ((now - g_demoCheckAt) / 100) % 5 == 0) {
-        char p[MAX_PATH + 64];
-        g_demoOurs = DemoFind("solo_current.dem", p, sizeof(p));
-        if (g_demoOurs) { g_demoCheckAt = 0; Log("demo: recording solo_current.dem"); }
-        else if (now - g_demoCheckAt > 10000) {
-            g_demoCheckAt = 0;
-            Log("demo: no solo_current.dem (a demo of the player's own is being recorded?) - left alone");
-        }
-    }
-    if (g_demoCutAt && now - g_demoCutAt > 500) {
-        g_demoCutAt = 0;
-        char from[MAX_PATH + 64], to[MAX_PATH + 64];
-        GameDirFile("solo_report.dem", to, sizeof(to));
-        const bool ok = DemoFind("solo_current.dem", from, sizeof(from)) &&
-                        MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED);
-        Log(ok ? "demo: kept as solo_report.dem" : "demo: solo_current.dem could not be moved - no demo in this report");
-        g_reportDemoWait = false;
-        DemoStart();
-        ReportMaybeDone();
-    }
-}
-
-// ---- the report zip: solo_report.txt and solo_report.dem, stored ----
-static unsigned Crc32(const unsigned char* p, size_t n) {
-    static unsigned table[256];
-    static bool made = false;
-    if (!made) {
-        for (unsigned i = 0; i < 256; i++) {
-            unsigned c = i;
-            for (int k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            table[i] = c;
-        }
-        made = true;
-    }
-    unsigned c = 0xFFFFFFFFu;
-    for (size_t i = 0; i < n; i++) c = table[(c ^ p[i]) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFu;
-}
-static bool ReadWhole(const char* path, std::string& out) {
-    FILE* f = nullptr;
-    if (fopen_s(&f, path, "rb") != 0 || !f) return false;
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    out.resize(size > 0 ? (size_t)size : 0);
-    if (!out.empty()) out.resize(fread(&out[0], 1, out.size(), f));
-    fclose(f);
-    return true;
-}
-// The zip goes where a player finds it: the Desktop (the shell's own folder, also when it is redirected, e.g. to
-// OneDrive), one file per F8 with the time in its name; the game folder if there is no Desktop. Wide paths: a user name
+// The file goes where a player finds it: the Desktop (the shell's own folder, also when it is redirected, e.g. to
+// OneDrive), one per Save with the time in its name; the game folder if there is no Desktop. Wide paths: a user name
 // need not be ASCII.
-static std::wstring g_reportZip;          // this report's zip (the note writes it again)
-static std::string g_reportZipName;       // its file name (ASCII), for the log
-static bool g_reportZipOnDesktop = false;
-static void ReportZipNew() {
-    SYSTEMTIME t; GetLocalTime(&t);
+static std::wstring ReportDesktopFile(const SYSTEMTIME& t, bool& onDesktop) {
     char name[96];
-    _snprintf_s(name, sizeof(name), _TRUNCATE, "Portal 2 Alone bug report %04d-%02d-%02d %02d-%02d-%02d.zip",
+    _snprintf_s(name, sizeof(name), _TRUNCATE, "Portal 2 Alone bug report %04d-%02d-%02d %02d-%02d-%02d.txt",
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-    g_reportZipName = name;
     wchar_t dir[MAX_PATH] = {0};
-    g_reportZipOnDesktop = SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, SHGFP_TYPE_CURRENT, dir)) && dir[0];
-    if (!g_reportZipOnDesktop) {
+    onDesktop = !g_reportNoDesktop &&
+        SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, SHGFP_TYPE_CURRENT, dir)) && dir[0];
+    if (!onDesktop) {
         char game[MAX_PATH + 64];
         GameDirFile("x", game, sizeof(game));
         char* sl = strrchr(game, '\\');
@@ -3614,80 +3529,121 @@ static void ReportZipNew() {
     }
     wchar_t wname[96];
     MultiByteToWideChar(CP_ACP, 0, name, -1, wname, 96);
-    g_reportZip = std::wstring(dir) + L"\\" + wname;
+    return std::wstring(dir) + L"\\" + wname;
 }
-static void Put16(std::string& b, unsigned v) { b += (char)(v & 0xFF); b += (char)((v >> 8) & 0xFF); }
-static void Put32(std::string& b, unsigned v) { Put16(b, v & 0xFFFF); Put16(b, v >> 16); }
-static void ReportBundle() {
-    const char* names[] = { "solo_report.txt", "solo_report.dem" };
+
+// Save: the picked map's lines with the player's note at the top, on the Desktop and as portal2/solo_report.txt
+static void ReportSave(const std::string& note) {
+    if (g_reportMaps.empty()) { Log("report: no map to save"); return; }
+    const int pick = g_reportPick < (int)g_reportMaps.size() ? g_reportPick : 0;
+    const ReportMap& m = g_reportMaps[pick];
     SYSTEMTIME t; GetLocalTime(&t);
-    const unsigned dosTime = (t.wHour << 11) | (t.wMinute << 5) | (t.wSecond / 2);
-    const unsigned dosDate = ((t.wYear - 1980) << 9) | (t.wMonth << 5) | t.wDay;
-    if (g_reportZip.empty()) return;
-    FILE* o = nullptr;
-    if (_wfopen_s(&o, g_reportZip.c_str(), L"wb") != 0 || !o) { Log("report: could not write the report zip"); return; }
-    std::string central;
-    unsigned offset = 0;
-    int count = 0;
-    for (const char* name : names) {
-        char path[MAX_PATH + 64];
-        GameDirFile(name, path, sizeof(path));
-        std::string data;
-        if (!ReadWhole(path, data)) continue;
-        const unsigned crc = Crc32(reinterpret_cast<const unsigned char*>(data.data()), data.size());
-        const unsigned size = (unsigned)data.size(), nameLen = (unsigned)strlen(name);
-        std::string h;
-        Put32(h, 0x04034b50); Put16(h, 20); Put16(h, 0); Put16(h, 0); Put16(h, dosTime); Put16(h, dosDate);
-        Put32(h, crc); Put32(h, size); Put32(h, size); Put16(h, nameLen); Put16(h, 0);
-        h += name;
-        fwrite(h.data(), 1, h.size(), o);
-        fwrite(data.data(), 1, data.size(), o);
-        Put32(central, 0x02014b50); Put16(central, 20); Put16(central, 20); Put16(central, 0); Put16(central, 0);
-        Put16(central, dosTime); Put16(central, dosDate); Put32(central, crc); Put32(central, size); Put32(central, size);
-        Put16(central, nameLen); Put16(central, 0); Put16(central, 0); Put16(central, 0); Put16(central, 0);
-        Put32(central, 0); Put32(central, offset);
-        central += name;
-        offset += (unsigned)h.size() + size;
-        count++;
-    }
-    std::string end;
-    Put32(end, 0x06054b50); Put16(end, 0); Put16(end, 0); Put16(end, count); Put16(end, count);
-    Put32(end, (unsigned)central.size()); Put32(end, offset); Put16(end, 0);
-    fwrite(central.data(), 1, central.size(), o);
-    fwrite(end.data(), 1, end.size(), o);
-    fclose(o);
-    char m[200]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: %s\\%s written (%d file(s))", g_reportZipOnDesktop ? "Desktop" : "portal2",
-        g_reportZipName.c_str(), count); Log(m);
+    char buf[256];
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE, "Portal 2 Alone bug report - %04d-%02d-%02d %02d:%02d:%02d\nMap: %s%s\n",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, m.map.c_str(), pick == 0 ? "" : " (not the map F8 was pressed on)");
+    std::string out = buf;
+    out += "Only the mod's own log lines and script errors from that map are in this file.\n";
+    if (pick == 0 && !g_reportFound) out += "(the state dump's end line was not in the log yet - it may be cut short)\n";
+    out += "\n";
+    std::string clean;
+    for (char c : note) if (c != '\r') clean += c;
+    if (!clean.empty()) out += "Player's note\n-------------\n" + clean + "\n-------------\n\n";
+    for (const std::string& l : m.lines) { out += l; out += '\n'; }
+
+    char path[MAX_PATH + 64];
+    GameDirFile("solo_report.txt", path, sizeof(path));
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "wb") == 0 && f) { fwrite(out.data(), 1, out.size(), f); fclose(f); }
+    bool onDesktop = false;
+    const std::wstring file = ReportDesktopFile(t, onDesktop);
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD wrote = 0;
+    const bool ok = h != INVALID_HANDLE_VALUE && WriteFile(h, out.data(), (DWORD)out.size(), &wrote, nullptr) && wrote == out.size();
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    char msg[200];
+    _snprintf_s(msg, sizeof(msg), _TRUNCATE, "report: saved %s - map %s, %d lines, note %d bytes%s", ok ? (onDesktop ? "on the Desktop" : "in the game folder") : "NOWHERE (could not write)",
+        m.map.c_str(), (int)m.lines.size(), (int)clean.size(), "");
+    Log(msg);
+}
+
+// the label on a map's button: "Course 1 - 3   mp_coop_laser_2"
+static std::string ReportMapLabel(const std::string& map) {
+    static const char* kCourses[6][9] = {
+        { "mp_coop_doors", "mp_coop_race_2", "mp_coop_laser_2", "mp_coop_rat_maze", "mp_coop_laser_crusher", "mp_coop_teambts" },
+        { "mp_coop_fling_3", "mp_coop_infinifling_train", "mp_coop_come_along", "mp_coop_fling_1", "mp_coop_catapult_1",
+          "mp_coop_multifling_1", "mp_coop_fling_crushers", "mp_coop_fan" },
+        { "mp_coop_wall_intro", "mp_coop_wall_2", "mp_coop_catapult_wall_intro", "mp_coop_wall_block", "mp_coop_catapult_2",
+          "mp_coop_turret_walls", "mp_coop_turret_ball", "mp_coop_wall_5" },
+        { "mp_coop_tbeam_redirect", "mp_coop_tbeam_drill", "mp_coop_tbeam_catch_grind_1", "mp_coop_tbeam_laser_1",
+          "mp_coop_tbeam_polarity", "mp_coop_tbeam_polarity2", "mp_coop_tbeam_polarity3", "mp_coop_tbeam_maze", "mp_coop_tbeam_end" },
+        { "mp_coop_paint_come_along", "mp_coop_paint_redirect", "mp_coop_paint_bridge", "mp_coop_paint_walljumps",
+          "mp_coop_paint_speed_fling", "mp_coop_paint_red_racer", "mp_coop_paint_speed_catch", "mp_coop_paint_longjump_intro" },
+        { "mp_coop_separation_1", "mp_coop_tripleaxis", "mp_coop_catapult_catch", "mp_coop_2paints_1bridge",
+          "mp_coop_paint_conversion", "mp_coop_bridge_catch", "mp_coop_laser_tbeam", "mp_coop_paint_rat_maze", "mp_coop_paint_crazy_box" } };
+    char buf[160];
+    for (int c = 0; c < 6; c++)
+        for (int i = 0; i < 9 && kCourses[c][i]; i++)
+            if (map == kCourses[c][i]) {
+                _snprintf_s(buf, sizeof(buf), _TRUNCATE, g_langEn ? "Course %d - %d   %s" : "\xEC\xBD\x94\xEC\x8A\xA4 %d - %d   %s",
+                    c + 1, i + 1, map.c_str());
+                return buf;
+            }
+    if (map == "mp_coop_lobby_3") return std::string(g_langEn ? "Hub" : "\xED\x97\x88\xEB\xB8\x8C") + "   " + map;
+    if (map == "mp_coop_start") return std::string(g_langEn ? "Calibration" : "\xEB\xB3\xB4\xEC\xA0\x95 \xEC\xBD\x94\xEC\x8A\xA4") + "   " + map;
+    return map;
 }
 
 // ---- the window ----
+static std::string ReportResButton(const char* name, int ypos, int wide, const char* up, const char* down,
+                                   const std::string& label, const char* cmd) {
+    std::string b = std::string("\t\"") + name + "\"\n\t{\n\t\t\"ControlName\"\t\"BaseModHybridButton\"\n\t\t\"fieldName\"\t\"" + name + "\"\n";
+    char buf[200];
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE, "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"%d\"\n\t\t\"wide\"\t\"%d\"\n\t\t\"tall\"\t\"20\"\n", ypos, wide);
+    b += buf;
+    b += "\t\t\"visible\"\t\"1\"\n\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"wrap\"\t\"1\"\n";
+    b += std::string("\t\t\"navUp\"\t\"") + up + "\"\n\t\t\"navDown\"\t\"" + down + "\"\n";
+    b += "\t\t\"labelText\"\t\"" + label + "\"\n\t\t\"style\"\t\"DefaultButton\"\n";
+    b += std::string("\t\t\"command\"\t\"") + cmd + "\"\n\t}\n";
+    return b;
+}
+// page 1 (the maps) or 2 (the note): g_reportPage
 static bool SoloReportRes() {
     std::string r = "\"Resource/UI/BaseModUI/KeyboardMouse.res\"\n{\n";
     r += "\t\"KeyboardMouse\"\n\t{\n\t\t\"ControlName\"\t\"Frame\"\n\t\t\"fieldName\"\t\"KeyboardMouse\"\n\t\t\"xpos\"\t\"0\"\n"
          "\t\t\"ypos\"\t\"0\"\n\t\t\"wide\"\t\"10\"\n\t\t\"tall\"\t\"5\"\n\t\t\"autoResize\"\t\"0\"\n\t\t\"visible\"\t\"1\"\n"
          "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n";
-    r += "\t\"LblSoloReportInfo\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloReportInfo\"\n"
-         "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"25\"\n\t\t\"wide\"\t\"478\"\n\t\t\"tall\"\t\"35\"\n\t\t\"visible\"\t\"1\"\n"
-         "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"Font\"\t\"VideoSettingsDescription\"\n"
-         "\t\t\"labelText\"\t\"#Solo_ReportInfo\"\n\t\t\"textAlignment\"\t\"north-west\"\n\t\t\"wrap\"\t\"1\"\n"
-         "\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n";
-    r += "\t\"TxtSoloReport\"\n\t{\n\t\t\"ControlName\"\t\"TextEntry\"\n\t\t\"fieldName\"\t\"TxtSoloReport\"\n"
-         "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"65\"\n\t\t\"wide\"\t\"478\"\n\t\t\"tall\"\t\"90\"\n\t\t\"visible\"\t\"1\"\n"
-         "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"1\"\n\t\t\"textHidden\"\t\"0\"\n\t\t\"editable\"\t\"1\"\n"
-         "\t\t\"maxchars\"\t\"1000\"\n\t\t\"unicode\"\t\"1\"\n"
-         "\t\t\"fgcolor_override\"\t\"255 255 255 255\"\n\t\t\"bgcolor_override\"\t\"40 40 40 255\"\n\t}\n";
+    const bool maps = g_reportPage == 1;
     char buf[640];
-    // one button: the report itself is already saved at F8, so leaving by the dialog's own Done (or Esc) is
-    // "without a note" (a second "close" button only said the same thing again)
-    const char* btn[1][3] = { { "BtnEditBindings", "#Solo_ReportSave", "SoloReportSend" } };
-    for (int k = 0; k < 1; k++) {
-        _snprintf_s(buf, sizeof(buf), _TRUNCATE,
-            "\t\"%s\"\n\t{\n\t\t\"ControlName\"\t\"BaseModHybridButton\"\n\t\t\"fieldName\"\t\"%s\"\n"
-            "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"%d\"\n\t\t\"wide\"\t\"240\"\n\t\t\"tall\"\t\"20\"\n\t\t\"visible\"\t\"1\"\n\t\t\"enabled\"\t\"1\"\n"
-            "\t\t\"tabPosition\"\t\"0\"\n\t\t\"wrap\"\t\"1\"\n\t\t\"navUp\"\t\"%s\"\n\t\t\"navDown\"\t\"%s\"\n"
-            "\t\t\"labelText\"\t\"%s\"\n\t\t\"style\"\t\"DefaultButton\"\n\t\t\"command\"\t\"%s\"\n\t}\n",
-            btn[k][0], btn[k][0], 165 + 25 * k, btn[k][0], btn[k][0], btn[k][1], btn[k][2]);
-        r += buf;
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+        "\t\"LblSoloReportInfo\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloReportInfo\"\n"
+        "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"25\"\n\t\t\"wide\"\t\"478\"\n\t\t\"tall\"\t\"%d\"\n\t\t\"visible\"\t\"1\"\n"
+        "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"Font\"\t\"VideoSettingsDescription\"\n"
+        "\t\t\"labelText\"\t\"%s\"\n\t\t\"textAlignment\"\t\"north-west\"\n\t\t\"wrap\"\t\"1\"\n"
+        "\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n",
+        maps ? 20 : 35, maps ? "#Solo_ReportPickInfo" : "#Solo_ReportInfo");
+    r += buf;
+    if (maps) {
+        // a button per map; the first keeps the name the dialog's code looks for (BtnEditBindings)
+        const int n = (int)g_reportMaps.size();
+        std::vector<std::string> names;
+        for (int i = 0; i < n; i++) {
+            _snprintf_s(buf, sizeof(buf), _TRUNCATE, i == 0 ? "BtnEditBindings" : "BtnSoloReportMap%d", i);
+            names.push_back(buf);
+        }
+        for (int i = 0; i < n; i++) {
+            char cmd[32]; _snprintf_s(cmd, sizeof(cmd), _TRUNCATE, "SoloReportMap%d", i);
+            std::string label = ReportMapLabel(g_reportMaps[i].map);
+            for (char& c : label) if (c == '"') c = '\'';
+            r += ReportResButton(names[i].c_str(), 50 + 22 * i, 478, names[(i + n - 1) % n].c_str(), names[(i + 1) % n].c_str(),
+                                 label, cmd);
+        }
+    } else {
+        r += "\t\"TxtSoloReport\"\n\t{\n\t\t\"ControlName\"\t\"TextEntry\"\n\t\t\"fieldName\"\t\"TxtSoloReport\"\n"
+             "\t\t\"xpos\"\t\"10\"\n\t\t\"ypos\"\t\"65\"\n\t\t\"wide\"\t\"478\"\n\t\t\"tall\"\t\"90\"\n\t\t\"visible\"\t\"1\"\n"
+             "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"1\"\n\t\t\"textHidden\"\t\"0\"\n\t\t\"editable\"\t\"1\"\n"
+             "\t\t\"maxchars\"\t\"1000\"\n\t\t\"unicode\"\t\"1\"\n"
+             "\t\t\"fgcolor_override\"\t\"255 255 255 255\"\n\t\t\"bgcolor_override\"\t\"40 40 40 255\"\n\t}\n";
+        r += ReportResButton("BtnEditBindings", 165, 240, "BtnEditBindings", "BtnEditBindings", "#Solo_ReportSave", "SoloReportSend");
     }
     r += kSoloOptionsResHidden;
     r += "}\n";
@@ -3739,6 +3695,8 @@ static VPANEL FindPanelSafe(VPANEL p, const char* name, int depth) {
 }
 
 static void ReportDialogOpen() {
+    g_reportPage = 1;
+    g_reportReopen = false;
     PatchKbmTitle();
     if (!g_kbmTitleCall || !IPanelOk() || !SoloReportRes()) { Log("report: no window (the dialog hook or vgui is missing)"); return; }
     ServerCommand("gameui_activate\n");
@@ -3785,6 +3743,11 @@ static void ReportDialogFrame() {
             Log("report: pause menu up - opening the window");
             VCall<const char*>(menu, 0x110, "KeyboardMouse");   // OnCommand: opens the dialog over the pause menu
             g_reportDialogStep = 2;
+        } else if (g_reportPage == 1) {
+            VPANEL b = FindPanelSafe(GameUiPanel(), "LblSoloReportInfo", 10);
+            if (!b) return;
+            Log("report: window open (maps)");
+            g_reportDialogStep = 0;
         } else {
             VPANEL t = FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10);
             if (!t) return;
@@ -3803,7 +3766,7 @@ static void ReportDialogFrame() {
                 VCall<bool>(te, 0x394, true);   // SetCatchEnterKey: Enter is a new line
                 IPanelCall<void, VPANEL, int>(48, t, 0);   // RequestFocus: type right away
                 ReportImeHook();
-                Log("report: window open");
+                Log("report: window open (note)");
             } else Log("report: the text box is not a TextEntry - window open without setup");
             g_reportDialogStep = 0;
         }
@@ -3814,30 +3777,6 @@ static void ReportDialogFrame() {
     }
 }
 
-// the player's words go at the top of solo_report.txt (after the header), then the zip is written again
-static void ReportAddNote(const std::string& note) {
-    char path[MAX_PATH + 64];
-    GameDirFile("solo_report.txt", path, sizeof(path));
-    std::string text;
-    if (!ReadWhole(path, text)) { Log("report: solo_report.txt is gone - the note is not kept"); return; }
-    size_t at = text.find("\n\n");
-    at = at == std::string::npos ? 0 : at + 2;
-    std::string clean;
-    for (char c : note) if (c != '\r') clean += c;
-    text.insert(at, "Player's note\n-------------\n" + clean + "\n-------------\n\n");
-    FILE* f = nullptr;
-    if (fopen_s(&f, path, "wb") != 0 || !f) { Log("report: could not write the note"); return; }
-    fwrite(text.data(), 1, text.size(), f);
-    fclose(f);
-    char m[80]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: player's note added (%d bytes)", (int)clean.size()); Log(m);
-}
-// Save: the note (if any) into solo_report.txt, then the zip on the Desktop
-static void ReportSave(const std::string& note) {
-    if (!note.empty()) ReportAddNote(note);
-    else Log("report: saved without a note (empty)");
-    ReportZipNew();
-    ReportBundle();
-}
 // the text box's text (UTF-8) next to the window's button; returns the TextEntry (null: none found)
 static void* ReportNoteText(unsigned int from, char* text, int size) {
     text[0] = 0;
@@ -3859,20 +3798,30 @@ static void* ReportNoteText(unsigned int from, char* text, int size) {
     text[size - 1] = 0;
     return te;
 }
-// a button of the window: SoloReportSend (keep the text) / SoloReportClose; both leave the menu
+// a button of the window: SoloReportMap<n> (page 1: that map, on to the note), SoloReportSend (page 2: save)
 static void ReportDialogCommand(const char* cmd, unsigned int from) {
     if (GetTickCount() - g_reportCmdAt < 500) return;
     g_reportCmdAt = GetTickCount();
+    if (strncmp(cmd, "SoloReportMap", 13) == 0) {
+        g_reportPick = atoi(cmd + 13);
+        char m[160]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: map %d picked (%s)", g_reportPick,
+            g_reportPick < (int)g_reportMaps.size() ? g_reportMaps[g_reportPick].map.c_str() : "?"); Log(m);
+        g_reportPage = 2;
+        g_reportReopen = true;   // ReportCloseFrame: the dialog closes, then opens again on page 2
+        g_reportCloseStep = 1;
+        g_reportCloseAt = GetTickCount();
+        return;
+    }
     if (strcmp(cmd, "SoloReportSend") == 0 && IPanelOk()) {
         static char text[4096];
         void* te = ReportNoteText(from, text, (int)sizeof(text));
         std::string note(text);
         while (!note.empty() && (note.back() == ' ' || note.back() == '\n' || note.back() == '\r')) note.pop_back();
         if (!te) Log("report: no text box found - saved without a note");
-        if (g_reportBusy) {   // the file or the demo is not in yet: ReportMaybeDone saves then
+        if (g_reportBusy) {   // the log is not cut into maps yet: ReportWrite saves then
             g_reportNote = note;
             g_reportNoteWait = true;
-            Log("report: saved - the zip comes once the report is written");
+            Log("report: saved - the file comes once the log is in");
         } else ReportSave(note);
     } else Log("report: window closed - nothing saved");
     g_reportCloseStep = 1;   // ReportCloseFrame: the dialog, then the pause menu
@@ -3886,14 +3835,20 @@ static void ReportCloseFrame() {
     if (GetTickCount() - g_reportCloseAt > 3000) { Log("report: the window did not close"); g_reportCloseStep = 0; return; }
     __try {
         if (g_reportCloseStep == 1) {
-            VPANEL t = FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10);
+            VPANEL t = FindPanelSafe(GameUiPanel(), "LblSoloReportInfo", 10);
             VPANEL frame = t ? IPanelCall<VPANEL>(20, t) : 0;
             void* dlg = frame ? PanelObject(frame, ".?AVKeyboardMouse@BaseModUI@@") : nullptr;
             if (dlg) VCall<const char*>(dlg, 0x110, "Back");
             g_reportCloseStep = 2;
         } else {
             VPANEL m = FindPanelSafe(GameUiPanel(), "InGameMainMenu", 8);
-            if (m && FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10)) return;   // (the dialog still on its way out)
+            if (m && FindPanelSafe(GameUiPanel(), "LblSoloReportInfo", 10)) return;   // (the dialog still on its way out)
+            if (g_reportReopen) {   // page 1 closed: the same dialog again on page 2 (ReportDialogFrame)
+                g_reportReopen = false;
+                g_reportCloseStep = 0;
+                if (SoloReportRes()) { g_reportDialogStep = 1; g_reportDialogAt = GetTickCount(); }
+                return;
+            }
             void* menu = m ? PanelObject(m, ".?AVInGameMainMenu@BaseModUI@@") : nullptr;
             if (menu) VCall<const char*>(menu, 0x110, "ReturnToGame");
             Log(menu ? "report: window closed, back to the game" : "report: window closed (no pause menu)");
@@ -3918,7 +3873,7 @@ static void ReportUiText(const char* text) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("report test: fault"); }
 }
 static VPANEL ReportUiBox() {
-    __try { return IPanelOk() ? FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10) : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    __try { return IPanelOk() ? FindPanelSafe(GameUiPanel(), "LblSoloReportInfo", 10) : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 // Korean (and other IME) typing in the report box. The game drops every syllable the IME commits together with the
 // start of the next one ("안녕하세요." keeps only "요."): vgui2's OnIMEComposition reads the result string with
@@ -4042,9 +3997,15 @@ static void ReportUiTest(const CCommand& args) {
         ReportUiText(s.c_str());
         return;
     }
+    if (_stricmp(args.argv[1], "testdir") == 0) { g_reportNoDesktop = true; Log("report test: files go to the game folder"); return; }
     VPANEL box = ReportUiBox();
     if (!box) { Log("report test: no window"); return; }
     g_reportCmdAt = 0;
+    if (_stricmp(args.argv[1], "map") == 0 && args.argc >= 3) {
+        const std::string c = std::string("SoloReportMap") + args.argv[2];
+        ReportDialogCommand(c.c_str(), box);
+        return;
+    }
     ReportDialogCommand(_stricmp(args.argv[1], "send") == 0 ? "SoloReportSend" : "SoloReportClose", box);
 }
 
@@ -4070,11 +4031,6 @@ static void AfterAdd(const CCommand& args) {
     g_afterCmds.push_back(a);
 }
 
-static void ReportMaybeDone() {
-    if (!g_reportBusy || g_reportTxtWait || g_reportDemoWait) return;
-    g_reportBusy = false;
-    if (g_reportNoteWait) { g_reportNoteWait = false; ReportSave(g_reportNote); }
-}
 static void DumpPanels(VPANEL p, int depth, int maxDepth) {
     const char* n = PanelName(p);
     char line[200];
@@ -5043,8 +4999,8 @@ public:
         AchCheatsApply();
         SettingsPush();   // Options > Play Solo (solo/settings.nut)
     }
-    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); DemoFrame(); ReportDialogFrame(); ReportCloseFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
-    virtual void LevelShutdown() { MpStatsShutdown(); DemoStop(); g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
+    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void LevelShutdown() { MpStatsShutdown(); g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -5343,8 +5299,8 @@ public:
         if (_stricmp(args.argv[0], "solo_progress_get") == 0) { ProgressGet(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_binds_check") == 0) { SoloBindsCheck(); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_report_write") == 0 && args.argc >= 2) { ReportRequest(args.argv[1]); return PLUGIN_STOP; }
-        if (_stricmp(args.argv[0], "solo_demo_start") == 0) { DemoStart(); return PLUGIN_STOP; }
-        // tests: solo_report_ui text <words...> | text hex <utf-8 hex> | send | close - the report window without real keys
+        // tests: solo_report_ui testdir | map <n> | text <words...> | text hex <utf-8 hex> | ime <utf-8 hex> | send | close
+        // - the report window without real keys
         if (_stricmp(args.argv[0], "solo_report_ui") == 0 && args.argc >= 2) { ReportUiTest(args); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_after") == 0) { AfterAdd(args); return PLUGIN_STOP; }
         if (_stricmp(args.argv[0], "solo_waitwheel") == 0) { WaitWheelState(); return PLUGIN_STOP; }
