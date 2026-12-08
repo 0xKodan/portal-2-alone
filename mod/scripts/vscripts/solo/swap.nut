@@ -45,6 +45,7 @@ if (!("SoloSwapPlace" in getroottable())) ::SoloSwapPlace <- false
 	a.SetVelocity(vb); b.SetVelocity(va)
 	SoloServerCmd(format("cmd1 setang %.2f %.2f 0", eb.x, eb.y))
 	SoloServerCmd(format("cmd2 setang %.2f %.2f 0", ea.x, ea.y))
+	SoloLook.want = null   // the bot's smooth walk turn (drive.nut) would turn the new view away
 	a.SetTeam(tb); b.SetTeam(ta)
 	a.SetModel(mb); b.SetModel(ma)
 	a.__KeyValueFromString("targetname", nb); b.__KeyValueFromString("targetname", na)

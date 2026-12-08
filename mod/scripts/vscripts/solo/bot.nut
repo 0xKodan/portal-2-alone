@@ -19,7 +19,12 @@
 ::SOLO_GRAVITY <- 600.0
 ::SOLO_PORTAL_HALF_H <- 54.0
 
-::SoloBotCmd <- function(c) { SoloServerCmd("cmd2 " + c) }
+// A head turn from anywhere else (an aim, a face-off before a jump) ends the walk's smooth turn (SoloLookTick sends its
+// own): it must not turn the head back. A walk still going names its yaw again on its next tick.
+::SoloBotCmd <- function(c) {
+	if (c.find("setang") == 0) SoloLook.want = null
+	SoloServerCmd("cmd2 " + c)
+}
 
 ::SoloBotStop <- function() {
 	SoloPathCancel()
@@ -1873,10 +1878,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		}
 		SoloBotVel(Vector(want.x, want.y, v.z))
 		// face the way we actually move (quicker on a leap: a jump taken looking off to the side reads as a shove)
-		if (SoloBot.act == null && (leap || !SoloLaserHoldsView()) && t - SoloBot.lastFaceT > (leap ? 0.1 : 0.3)) {
-			SoloBot.lastFaceT = t
-			SoloBotCmd(format("setang 0 %.2f 0", SoloVecAng(leap ? SoloFlat(want) : dir)[1]))
+		if (leap) {
+			if (SoloBot.act == null && t - SoloBot.lastFaceT > 0.1) {
+				SoloBot.lastFaceT = t
+				SoloLook.want = null
+				SoloBotCmd(format("setang 0 %.2f 0", SoloVecAng(SoloFlat(want))[1]))
+			}
 		}
+		else if (SoloBot.act == null && !SoloLaserHoldsView()) SoloBotFaceYaw(SoloVecAng(dir)[1])
 		// pushed for a while without falling: something (a clip) keeps us on the ledge
 		if (t - m.lastCheckT > 1.5) {
 			if ((SoloFlat(o - m.lastCheckPos)).Length() < 6.0) {
@@ -1994,12 +2003,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		else bot.SetVelocity(Vector(v.x + dv.x, v.y + dv.y, v.z))
 	}
 
-	// look where we're going (cosmetic + so the bot's view isn't stale), unless aiming
-	if (SoloBot.act == null && !("keepFacing" in m) && !SoloLaserHoldsView() && t - SoloBot.lastFaceT > 0.3) {
-		SoloBot.lastFaceT = t
-		local a = SoloVecAng(d)
-		SoloBotCmd(format("setang 0 %.2f 0", a[1]))
+	// look where we're going (cosmetic + so the bot's view isn't stale), unless aiming - turned smoothly by SoloLookTick.
+	// Not right at the waypoint: the way to it swings around there and the head would wobble.
+	local fd = SoloFlat(d)
+	if (SoloBot.act == null && !("keepFacing" in m) && !SoloLaserHoldsView()) {
+		if (fd.Length() > 12.0) SoloBotFaceYaw(SoloVecAng(fd)[1])
+		else if (SoloLook.want != null && t - SoloLook.wantT < SOLO_LOOK_HOLD) SoloLook.wantT = t   // keep turning on
 	}
+	else SoloLook.want = null
 
 	// stuck detection: every 0.5 s we must have progressed (not while in the air: falls move vertically)
 	if (!SoloOnGround(bot)) { m.lastCheckT = t; m.lastCheckPos = o }
