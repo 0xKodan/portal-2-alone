@@ -179,7 +179,7 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 	SoloLog("progress loaded: [" + SoloProgressString() + "] highest branch " + SoloHighestBranch())
 	if (first && GetMapName() == "mp_coop_start") SoloProgressNewRun()   // before the waiters (gestures) read it
 	if (first) SoloProgressRunWaiters()
-	// no progress file yet = calibration not done (the menu's "혼자 플레이" then starts mp_coop_start). Reaching the hub
+	// no progress file yet = calibration not done (the menu's "홀로 플레이" then starts mp_coop_start). Reaching the hub
 	// means calibration is over: create the file now, so the next menu start goes straight to the hub.
 	if (strip(s) == "" && GetMapName().find("lobby") != null) { SoloLog("first hub visit: calibration done - creating the progress file"); SoloProgressSave() }
 	if (SoloProgress.active && GetMapName().find("lobby") != null) SoloHubBoards()

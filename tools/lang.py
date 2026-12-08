@@ -19,7 +19,7 @@ OUT = os.path.join(ROOT, "mod", "resource", "solo")
 # token: (Korean, English)
 TOKENS = {
     "Solo_Lang": ("ko", "en"),
-    "Solo_PlaySolo": ("혼자 플레이", "Play Solo"),
+    "Solo_PlaySolo": ("홀로 플레이", "Play Solo"),
     "Solo_StackTitle": ("행동 쌓기", "Stacking"),
     "Solo_StackTitleRun": ("행동 실행", "Running"),
     "Solo_StackWheel": ("휠을 사용해 대기 시간 조절", "Scroll to adjust wait time"),
@@ -102,7 +102,7 @@ TOKENS = {
     # the game's own token (pause menu > Go to Calibration Course, its confirmation): entering calibration resets the
     # whole Play Solo run (solo/progress.nut SoloProgressNewRun). AddFile puts a token already loaded over the game's.
     "Portal2UI_GoToCalibrationConfMsg": (
-        "파트너와 본인을 보정 코스로 이동하시겠습니까?\\n진입하는 순간 혼자 플레이의 진행 상황이 모두 초기화됩니다.",
+        "파트너와 본인을 보정 코스로 이동하시겠습니까?\\n진입하는 순간 홀로 플레이의 진행 상황이 모두 초기화됩니다.",
         "Are you sure you want to take you and your partner to the Calibration Course?\\nAll Play Solo progress will be reset the moment you enter it."),
 }
 
