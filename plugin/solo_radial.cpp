@@ -493,7 +493,7 @@ static SoloSetting g_settings[] = {
     // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
     { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
     // a demo of each map kept for the bug report (on by default: DemoStart, ReportRequest)
-    { "demo", "#Solo_OptDemo", "#Solo_DescDemo", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 1, true },
+    { "demo", "#Solo_OptDemo", "#Solo_DescDemo", { "off", "on" }, { "#Solo_OptNoRecord", "#Solo_OptRecord" }, 2, 1, true },
     // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone;
     // 1: the first set, 2: the now key (ALT) added, 3: the stop key held (+solo_stop)
     { "binds", "", "", { "0", "1", "2", "3" }, { "", "", "", "" }, 4, 0, false },
