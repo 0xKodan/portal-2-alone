@@ -3953,8 +3953,18 @@ static void ReportNoticeFrame() {
             g_noticeStep = 4;
             g_noticeAt = now;
         } else {
+            // CloseWaitScreen only marks the wait screen: it closes itself in its own think (vfunc +0x3F8, Close) once
+            // its message has been up long enough. A box opened before that hides it for good, and the next F8's
+            // pause menu brings it back, stuck. So the box waits for it to go; after 3 s it is closed here (the same
+            // Close it would call).
             ReportMenuHide(true);
-            if (now - g_noticeAt < 100) return;   // the wait screen has gone
+            VPANEL w = FindPanelSafe(GameUiPanel(), "GenericWaitScreen", 8);
+            if (w && IPanelCall<bool>(15, w)) {
+                if (now - g_noticeAt < 3000) return;
+                void* ws = PanelObject(w, ".?AVGenericWaitScreen@BaseModUI@@");
+                if (ws) VCall(ws, 0x3F8);
+                Log(ws ? "report: the wait screen did not close - closed it" : "report: the wait screen did not close");
+            }
             g_noticeStep = 0;
             ReportNoticeBox(g_noticeOk);
         }
