@@ -22,6 +22,8 @@
 #include <windows.h>
 #include <shlobj.h>
 #pragma comment(lib, "shell32.lib")
+#include <imm.h>
+#pragma comment(lib, "imm32.lib")
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -3471,6 +3473,7 @@ static VPANEL FindPanel(VPANEL p, const char* name, int depth) {
 //   KeyboardMouse::OnCommand("Back") closes the dialog (back to the pause menu)
 //   IPanel (VGUI_Panel009): 15 IsVisible, 48 RequestFocus(VPANEL, int), 55 GetPanel(VPANEL, module), 66 GetModuleName
 static void DumpPanels(VPANEL p, int depth, int maxDepth);
+static void ReportImeHook();
 static bool g_demoOurs = false;       // our "record solo_current" is running
 static DWORD g_demoCheckAt = 0;       // "record" sent (tick): did the file appear?
 static DWORD g_demoCutAt = 0;         // F8: "stop" sent (tick): move the file once the engine closed it
@@ -3789,6 +3792,7 @@ static void ReportDialogFrame() {
                 VCall<bool>(te, 0x390, true);   // SetVerticalScrollbar
                 VCall<bool>(te, 0x394, true);   // SetCatchEnterKey: Enter is a new line
                 IPanelCall<void, VPANEL, int>(48, t, 0);   // RequestFocus: type right away
+                ReportImeHook();
                 Log("report: window open");
             } else Log("report: the text box is not a TextEntry - window open without setup");
             g_reportDialogStep = 0;
@@ -3896,7 +3900,116 @@ static void ReportUiText(const char* text) {
 static VPANEL ReportUiBox() {
     __try { return IPanelOk() ? FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10) : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
+// Korean (and other IME) typing in the report box. The game drops every syllable the IME commits together with the
+// start of the next one ("안녕하세요." keeps only "요."): vgui2's OnIMEComposition reads the result string with
+// ImmGetCompositionStringW when the queued message is handled later in the frame, and by then the IME has already
+// cleared it; only the last syllable, committed alone by a non-Korean key, survives. So while the report box exists
+// we read the result string in the game window's own message handler, at once, and type it into the box ourselves
+// (TextEntry::OnKeyTyped, +0x17C, the path a typed key takes). The result flags are taken off the message the game
+// gets, and the WM_IME_CHAR / WM_CHAR copies of those characters are eaten, so nothing comes in twice. The
+// composition (the syllable being built) still goes the game's way and draws in the box as before.
+static HWND g_imeWnd = nullptr;
+static WNDPROC g_imeOrigProc = nullptr;
+static bool g_imeUnicode = false;
+static wchar_t g_imeEaten[64];        // characters we typed in: their WM_CHAR copies are dropped
+static int g_imeEatenN = 0;
+static DWORD g_imeEatenAt = 0;
+static void* ReportImeBox() {
+    __try {
+        VPANEL t = IPanelOk() ? FindPanelSafe(GameUiPanel(), "TxtSoloReport", 10) : 0;
+        if (!t || !IPanelCall<bool>(15, t)) return nullptr;   // IsVisible
+        return PanelObject(t, ".?AVTextEntry@vgui@@");
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
+static int ReportImeType(void* te, const wchar_t* s, int n) {
+    int typed = 0;
+    __try {
+        for (int i = 0; i < n; i++) {
+            if (!s[i]) break;
+            VCall<wchar_t>(te, 0x17C, s[i]);   // OnKeyTyped
+            if (g_imeEatenN < 64) g_imeEaten[g_imeEatenN++] = s[i];
+            typed++;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("report: ime type fault"); }
+    g_imeEatenAt = GetTickCount();
+    return typed;
+}
+static LRESULT CALLBACK ReportImeProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    const LPARAM kResult = 0x1E00;   // GCS_RESULTREADSTR | GCS_RESULTREADCLAUSE | GCS_RESULTSTR | GCS_RESULTCLAUSE
+    if (msg == WM_IME_COMPOSITION && (lp & GCS_RESULTSTR)) {
+        void* te = ReportImeBox();
+        if (te) {
+            HIMC imc = ImmGetContext(h);
+            if (imc) {
+                wchar_t res[64];
+                LONG bytes = ImmGetCompositionStringW(imc, GCS_RESULTSTR, res, sizeof(res) - sizeof(wchar_t));
+                ImmReleaseContext(h, imc);
+                if (bytes > 0) {
+                    if (GetTickCount() - g_imeEatenAt > 1000) g_imeEatenN = 0;
+                    ReportImeType(te, res, bytes / 2);
+                    lp &= ~kResult;
+                }
+            }
+        }
+    } else if ((msg == WM_IME_CHAR || msg == WM_CHAR) && wp > 0x7F && g_imeEatenN > 0) {
+        if (GetTickCount() - g_imeEatenAt > 1000) g_imeEatenN = 0;
+        for (int i = 0; i < g_imeEatenN; i++) {
+            if (g_imeEaten[i] != (wchar_t)wp) continue;
+            if (msg == WM_CHAR) {   // each character comes once as WM_CHAR: forget it then
+                memmove(g_imeEaten + i, g_imeEaten + i + 1, (g_imeEatenN - i - 1) * sizeof(wchar_t));
+                g_imeEatenN--;
+            }
+            return 0;
+        }
+    }
+    return g_imeUnicode ? CallWindowProcW(g_imeOrigProc, h, msg, wp, lp) : CallWindowProcA(g_imeOrigProc, h, msg, wp, lp);
+}
+static BOOL CALLBACK ReportImeFindWnd(HWND h, LPARAM out) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    char cls[32];
+    if (pid == GetCurrentProcessId() && GetClassNameA(h, cls, sizeof(cls)) && strcmp(cls, "Valve001") == 0) {
+        *reinterpret_cast<HWND*>(out) = h;
+        return FALSE;
+    }
+    return TRUE;
+}
+// hooked the first time the report window opens (the game window exists by then)
+static void ReportImeHook() {
+    if (g_imeOrigProc) return;
+    HWND h = nullptr;
+    EnumWindows(ReportImeFindWnd, reinterpret_cast<LPARAM>(&h));
+    if (!h) { Log("report: no game window for IME"); return; }
+    g_imeWnd = h;
+    g_imeUnicode = IsWindowUnicode(h) != FALSE;
+    g_imeOrigProc = reinterpret_cast<WNDPROC>(g_imeUnicode
+        ? SetWindowLongPtrW(h, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(ReportImeProc))
+        : SetWindowLongPtrA(h, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(ReportImeProc)));
+    Log(g_imeOrigProc ? "report: IME hook on" : "report: IME hook failed");
+}
+static void ReportImeUnhook() {
+    if (!g_imeOrigProc || !g_imeWnd) return;
+    const LONG_PTR cur = g_imeUnicode ? GetWindowLongPtrW(g_imeWnd, GWLP_WNDPROC) : GetWindowLongPtrA(g_imeWnd, GWLP_WNDPROC);
+    if (cur == reinterpret_cast<LONG_PTR>(ReportImeProc)) {   // only when nobody hooked over us
+        if (g_imeUnicode) SetWindowLongPtrW(g_imeWnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_imeOrigProc));
+        else SetWindowLongPtrA(g_imeWnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_imeOrigProc));
+        g_imeOrigProc = nullptr;
+    }
+}
+
 static void ReportUiTest(const CCommand& args) {
+    // "ime <utf-8 hex>": type committed IME text the way the window hook does
+    if (_stricmp(args.argv[1], "ime") == 0 && args.argc >= 3) {
+        const std::string h = args.argv[2];
+        std::string s;
+        for (size_t i = 0; i + 1 < h.size(); i += 2) s += (char)strtol(h.substr(i, 2).c_str(), nullptr, 16);
+        wchar_t w[64] = { 0 };
+        const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, w, 63);
+        void* te = ReportImeBox();
+        Log(te ? "report test: ime typed" : "report test: ime no box");
+        if (te && n > 1) ReportImeType(te, w, n - 1);
+        return;
+    }
     if (_stricmp(args.argv[1], "text") == 0) {
         std::string s;
         for (int i = 2; i < args.argc; i++) { if (i > 2) s += ' '; s += args.argv[i]; }
@@ -4889,7 +5002,7 @@ public:
         if (g_engine) { SettingsLoad(); HookMenu(); LoadLocalization(); HookBotInput(); HookSound(); ModCmdKeyMake(); m_loaded = true; }
         return g_engine != nullptr;
     }
-    virtual void Unload() { UnpatchAchCheck(); UnpatchKbmTitle(); UnpatchPauseMenuRes(); UnhookSound(); UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
+    virtual void Unload() { ReportImeUnhook(); UnpatchAchCheck(); UnpatchKbmTitle(); UnpatchPauseMenuRes(); UnhookSound(); UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
