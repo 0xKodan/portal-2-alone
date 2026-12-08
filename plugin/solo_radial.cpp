@@ -348,9 +348,13 @@ static void MpStatsShutdown() {
 // with only the last map session (from the last "[SOLO] mapspawn on"): the mod's own lines ("[SOLO...") and script
 // errors (compile errors, AN ERROR HAS OCCURED blocks), with Windows user names in paths masked.
 // Answers with: script SoloReportWritten(<1 found | 0 written without the end line>, <lines kept>)
-// Then (ReportMaybeDone, once the demo is in too) the report zip and the report window: see "bug report window" below.
+// The report window opens at once (ReportDialogOpen); the report zip comes once the demo is in too (ReportMaybeDone):
+// see "bug report window" below.
 static char g_reportId[32] = {0};
-static bool g_reportBusy = false;      // F8 pressed: the zip and the window come once the file and the demo are in
+static bool g_reportBusy = false;      // F8 pressed: the zip comes once the file and the demo are in
+static bool g_reportNoteWait = false;  // ... the window's note came first: it goes in then
+static std::string g_reportNote;
+static void ReportDialogOpen();
 static bool g_reportTxtWait = false;   // ... solo_report.txt is not written yet
 static bool g_reportDemoWait = false;  // ... the demo is not moved to solo_report.dem yet (DemoFrame)
 static void ReportMaybeDone();
@@ -458,8 +462,10 @@ static void ReportRequest(const char* id) {
     if (n == 0) return;
     g_reportBusy = true;
     g_reportTxtWait = true;
+    g_reportNoteWait = false;
     DemoCut();            // the demo ends at the key press (a new one starts right after)
     ReportWrite(false);   // usually not yet: the log gets the lines a moment later - GameFrame tries again
+    ReportDialogOpen();   // the window comes at once; the file, the demo and the zip finish while the player types
 }
 
 static void ReportFrame() {
@@ -3852,7 +3858,11 @@ static void ReportDialogCommand(const char* cmd, unsigned int from) {
         void* te = ReportNoteText(from, text, (int)sizeof(text));
         std::string note(text);
         while (!note.empty() && (note.back() == ' ' || note.back() == '\n' || note.back() == '\r')) note.pop_back();
-        if (!note.empty()) ReportAddNote(note);
+        if (!note.empty() && g_reportBusy) {   // the file or the demo is not in yet (ReportMaybeDone adds it)
+            g_reportNote = note;
+            g_reportNoteWait = true;
+            Log("report: player's note kept until the report is written");
+        } else if (!note.empty()) ReportAddNote(note);
         else Log(te ? "report: saved without a note (empty)" : "report: no text box found - saved without a note");
     } else Log("report: window closed without a note");
     g_reportCloseStep = 1;   // ReportCloseFrame: the dialog, then the pause menu
@@ -4054,8 +4064,8 @@ static void ReportMaybeDone() {
     if (!g_reportBusy || g_reportTxtWait || g_reportDemoWait) return;
     g_reportBusy = false;
     ReportZipNew();
-    ReportBundle();
-    ReportDialogOpen();
+    if (g_reportNoteWait) { g_reportNoteWait = false; ReportAddNote(g_reportNote); }   // writes the zip with the note
+    else ReportBundle();
 }
 static void DumpPanels(VPANEL p, int depth, int maxDepth) {
     const char* n = PanelName(p);
