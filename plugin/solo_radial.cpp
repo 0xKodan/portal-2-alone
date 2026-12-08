@@ -3857,7 +3857,7 @@ static void ReportCloseFrame() {
 // Save shows the game's own wait screen ("Saving the report...") and then its message box ("Report saved" or "Report
 // not saved") over the pause menu, so the player sees that it worked; OK goes back to the game. BaseModUI calls (sigs
 // UiGameDataGet .. UiConfirmOpenSite): CUIGameData::Get()->OpenWaitScreen / CloseWaitScreen, and
-// CBaseModPanel::GetSingleton().OpenWindow(WT_GENERICCONFIRMATION = 0xC, null, false, null)->SetUsageData(data).
+// CBaseModPanel::GetSingleton().OpenWindow(WT_GENERICCONFIRMATION = 0xC, pause menu, true, null)->SetUsageData(data).
 // GenericConfirmation::Data_t (0x30 bytes, its constructor zeroes them): +0 title, +4 message, +0xC OK button on,
 // +0x10 OK callback (void(*)(), called after the box closed), +0x14 OK button text (null: "OK").
 // Without those (a sig missing) the file is still written and the window just closes as before.
@@ -3889,7 +3889,11 @@ static void ReportNoticeBox(bool ok) {
     typedef void(__thiscall * SetFn)(void*, const void*);
     void* panel = reinterpret_cast<SingletonFn>(CallTarget(site + 7))();
     static const int kConfirm = 0xC;
-    void* box = panel ? reinterpret_cast<OpenFn>(CallTarget(site + 14))(panel, &kConfirm, nullptr, false, nullptr) : nullptr;
+    // the pause menu as its caller, hidden while the box is up (OpenWindow's hidePrevious; the box closing shows it
+    // again, and OK's callback then leaves it for the game)
+    VPANEL m = FindPanelSafe(GameUiPanel(), "InGameMainMenu", 8);
+    void* menu = m ? PanelObject(m, ".?AVInGameMainMenu@BaseModUI@@") : nullptr;
+    void* box = panel ? reinterpret_cast<OpenFn>(CallTarget(site + 14))(panel, &kConfirm, menu, menu != nullptr, nullptr) : nullptr;
     if (!box) { Log("report: no message box"); ReportNoticeOkPressed(); return; }
     static char data[0x30];
     memset(data, 0, sizeof(data));
