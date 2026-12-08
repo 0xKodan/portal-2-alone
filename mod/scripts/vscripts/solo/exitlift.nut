@@ -5,7 +5,6 @@
 
 ::SOLO_EXIT_NEAR <- 220.0    // ping within this horizontal distance of a tube counts as "at the exit"
 ::SOLO_EXIT_NEAR_Z <- 192.0
-::SOLO_EXIT_SNAP <- 192.0    // if walking in fails but the bot is this close, place it inside
 
 ::SoloExitLiftBounds <- function(e, color, prefix) {
 	local box = SoloEntWorldBox(e), mins = box.mins, maxs = box.maxs
@@ -132,18 +131,9 @@
 	return best
 }
 
-::SoloBotPlaceInLift <- function(lift) {
-	// the end-of-level sequence already holds the bot (and kills the tube triggers): leave it alone
-	if (!lift.ent.IsValid() || Solo.bot.GetMoveParent() != null) return
-	Solo.bot.SetOrigin(lift.floor + Vector(0, 0, 2))
-	Solo.bot.SetVelocity(Vector(0, 0, 0))
-	SoloLog("bot placed in exit lift " + lift.ent.GetName())
-}
-
 // Move command that ends at the exit: walk to the opening, then straight into the tube
 ::SoloBotGoToLift <- function(lift) {
 	SoloExitLift.target = lift
-	SoloExitLift.slowT = 0.0
 	if (SoloInLift(lift, Solo.bot)) {
 		SoloBot.pending = null
 		SoloExitLiftTick(Time())
@@ -161,11 +151,6 @@
 	local done = function(ok) : (lift) {
 		if (!lift.ent.IsValid() || Solo.bot.GetMoveParent() != null) return   // the level is ending
 		if (SoloInLift(lift, Solo.bot)) { SoloHud("봇: 엔딩 리프트 탑승", 1.5); return }
-		if ((Solo.bot.GetOrigin() - lift.floor).Length() < SOLO_EXIT_SNAP) {
-			SoloBotPlaceInLift(lift)
-			SoloHud("봇: 엔딩 리프트 탑승 (위치 보정)", 1.5)
-			return
-		}
 		SoloHud(SoloBriefMsg("lift_no_path", "봇이 엔딩 리프트까지 못 감"), 1.5)
 	}
 	local appr = SoloExitApproach(lift)
@@ -176,7 +161,7 @@
 
 // Once inside its tube the bot stops right there (walking on toward the exact centre made it press against the
 // tube wall and jump) and turns to look through the glass at the partner's tube.
-::SoloExitLift <- { target = null, lifts = null, liftsT = 0.0, slowT = 0.0 }
+::SoloExitLift <- { target = null, lifts = null, liftsT = 0.0 }
 ::SoloExitLiftTick <- function(t) {
 	if (!Solo.ready) return
 	// held by a tube / elevator / scripted sequence: nothing may push the bot
@@ -194,7 +179,7 @@
 		foreach (l in SoloExitLift.lifts) if (l.color == want && l.ent.IsValid() && SoloInLiftColumn(l, SoloBot.move.goal)) { SoloExitLift.target = l; break }
 	}
 	local lift = SoloExitLift.target
-	if (lift == null) { SoloExitLift.slowT = 0.0; return }
+	if (lift == null) return
 	if (SoloBot.move == null && SoloPath.search == null && SoloBot.pending == null && SoloBot.doorWait == null &&
 		SoloFlat(Solo.bot.GetOrigin() - lift.floor).Length() > 400) { SoloExitLift.target = null; return }
 	if (!lift.ent.IsValid()) {   // the tube triggers are killed when the level ends: stop walking right away
@@ -202,21 +187,9 @@
 		if (SoloBot.move != null) { SoloLog("exit lift trigger gone (level ending) - stop the bot"); SoloPathCancel(); SoloBot.move = null }
 		return
 	}
-	local o = Solo.bot.GetOrigin()
-	if (!SoloInLift(lift, Solo.bot)) {
-		if ("entry" in lift) return   // walk through the map's own door and standing trigger
-		// caught on the tube's frame right at its opening (walks into it and jumps over and over): put it inside
-		local near = SoloFlat(o - lift.floor).Length() < 80 && fabs(o.z - lift.floor.z) < 40
-		local slow = SoloFlat(Solo.bot.GetVelocity()).Length() < 60
-		if (!near || !slow) { SoloExitLift.slowT = 0.0; return }
-		if (SoloExitLift.slowT == 0.0) { SoloExitLift.slowT = t; return }
-		if (t - SoloExitLift.slowT < 0.8) return
-		SoloLog("bot caught at the opening of " + lift.ent.GetName() + " - placing it inside")
-		SoloBotPlaceInLift(lift)
-	}
+	if (!SoloInLift(lift, Solo.bot)) return   // never placed inside: it walks in or it doesn't
 	// inside: stop at once - even in the air or already held by the tube (the end-of-level sequence starts the
 	// moment both players are in, and a move still pushing the bot then made it rub and jump)
-	SoloExitLift.slowT = 0.0
 	SoloExitLift.target = null
 	SoloPathCancel()
 	SoloBot.move = null
