@@ -3696,6 +3696,16 @@ static VPANEL FindPanelSafe(VPANEL p, const char* name, int depth) {
 }
 
 static void* ReportMenuHide(bool hide);
+static char* CallTarget(char* call) { return call + 5 + *reinterpret_cast<int*>(call + 1); }   // E8 rel32
+// CBaseModPanel::GetSingleton().OpenWindow(type, caller, hidePrevious, null) (sig UiConfirmOpenSite: its two calls)
+static void* ReportOpenWindow(int type, void* caller, bool hidePrevious) {
+    char* site = Sig(SIG_UiConfirmOpenSite);
+    if (!site) return nullptr;
+    typedef void* (*SingletonFn)();
+    typedef void* (__thiscall * OpenFn)(void*, const int*, void*, bool, void*);
+    void* panel = reinterpret_cast<SingletonFn>(CallTarget(site + 7))();
+    return panel ? reinterpret_cast<OpenFn>(CallTarget(site + 14))(panel, &type, caller, hidePrevious, nullptr) : nullptr;
+}
 static bool g_reportMenuSeen = false;   // F8: the pause menu came up (and was hidden at once)
 static void ReportDialogOpen() {
     g_reportPage = 1;
@@ -3743,6 +3753,15 @@ static void ReportDialogFrame() {
             if (!menu) { Log("report: InGameMainMenu is not the class expected - no window"); g_reportDialogStep = 0; return; }
             g_soloOptsPending = GetTickCount();
             g_soloOptsKind = 2;
+            if (Sig(SIG_UiConfirmOpenSite)) {
+                // the keyboard/mouse dialog (WT_KEYBOARDMOUSE = 0x12) over the pause menu, as its OnCommand would
+                // open it, but without waiting for the menu's buttons: a menu hidden at once never lays them out
+                PanelSetVisible(m, false);
+                void* dlg = ReportOpenWindow(0x12, menu, true);
+                Log(dlg ? "report: opening the window" : "report: the dialog did not open");
+                g_reportDialogStep = dlg ? 2 : 0;
+                return;
+            }
             // its OnCommand("KeyboardMouse") works on the menu's active control (+0x220, the button that was used): a
             // command from here has none, so the Guide button stands in for it
             void** active = reinterpret_cast<void**>(static_cast<char*>(menu) + 0x220);
@@ -3897,7 +3916,6 @@ static void* UiGameData() {
     char* f = Sig(SIG_UiGameDataGet);
     return f ? reinterpret_cast<Fn>(f)() : nullptr;
 }
-static char* CallTarget(char* call) { return call + 5 + *reinterpret_cast<int*>(call + 1); }   // E8 rel32
 static bool ReportNoticeReady() {
     return Sig(SIG_UiGameDataGet) && Sig(SIG_UiOpenWaitScreen) && Sig(SIG_UiCloseWaitScreen) && Sig(SIG_UiConfirmSetData) &&
            Sig(SIG_UiConfirmOpenSite);
