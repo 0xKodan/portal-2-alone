@@ -1,0 +1,19 @@
+// Portal 2 Alone bug report server: the plugin POSTs a report (the F8 window's Save), this keeps it in D1 and posts
+// it to Discord with the text attached. See src/index.js.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "p2alone-report",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "p2alone-reports",
+      "database_id": "107a5800-a9d0-46a9-808b-1f4b97b5a673",
+      "migrations_dir": "./migrations"
+    }
+  ],
+  "observability": { "enabled": true }
+  // secret (not in this file): DISCORD_WEBHOOK - npx wrangler secret put DISCORD_WEBHOOK
+}
