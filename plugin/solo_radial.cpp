@@ -785,10 +785,13 @@ static bool SoloOptionsRes() {
     const int n = static_cast<int>(names.size());
     std::string r = "\"Resource/UI/BaseModUI/KeyboardMouse.res\"\n{\n";
     char buf[512];
+    // the frame's "tall" counts about 50 layout units and grows upward (SoloGuideRes). At least 5: the description on
+    // the right runs down to the frame's foot, and 4 (125 units for it) cut the longer Korean ones off
+    const int fit = (25 * n + 45 + 49) / 50, frameTall = fit > 5 ? fit : 5;
     _snprintf_s(buf, sizeof(buf), _TRUNCATE,
         "\t\"KeyboardMouse\"\n\t{\n\t\t\"ControlName\"\t\"Frame\"\n\t\t\"fieldName\"\t\"KeyboardMouse\"\n\t\t\"xpos\"\t\"0\"\n"
         "\t\t\"ypos\"\t\"0\"\n\t\t\"wide\"\t\"10\"\n\t\t\"tall\"\t\"%d\"\n\t\t\"autoResize\"\t\"0\"\n\t\t\"visible\"\t\"1\"\n"
-        "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n", n <= 4 ? 4 : 5);
+        "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n", frameTall);
     r += buf;
     int row = 0, shown = 0;
     _snprintf_s(buf, sizeof(buf), _TRUNCATE,
@@ -840,12 +843,12 @@ static bool SoloOptionsRes() {
         r += buf;
         _snprintf_s(buf, sizeof(buf), _TRUNCATE,
             "\t\"LblSoloDesc_%s\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloDesc_%s\"\n"
-            "\t\t\"xpos\"\t\"310\"\n\t\t\"ypos\"\t\"60\"\n\t\t\"wide\"\t\"180\"\n\t\t\"tall\"\t\"125\"\n"
+            "\t\t\"xpos\"\t\"310\"\n\t\t\"ypos\"\t\"60\"\n\t\t\"wide\"\t\"180\"\n\t\t\"tall\"\t\"%d\"\n"
             "\t\t\"visible\"\t\"%d\"\n\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n"
             "\t\t\"Font\"\t\"VideoSettingsDescription\"\n\t\t\"labelText\"\t\"%s\"\n\t\t\"textAlignment\"\t\"north-west\"\n"
             "\t\t\"wrap\"\t\"1\"\n\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n"
             "\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n",
-            names[k].c_str(), names[k].c_str(), k == 0 ? 1 : 0, desc);
+            names[k].c_str(), names[k].c_str(), frameTall * 50 - 70, k == 0 ? 1 : 0, desc);   // (down to the frame's foot)
         r += buf;
     }
     r += kSoloOptionsResHidden;
