@@ -81,6 +81,7 @@ static void AchCheatsApply();
 static bool g_soloPageOpened = false;   // the Play Solo page was opened once this session (SoloOptionsDescribe has work)
 static void SoloOptionsDescribe(unsigned int from);
 static void SoloOptionsOpen(char* cmd);
+static void SoloGuideOpen(char* cmd);
 
 // the "command" string of a menu button's message (KeyValues "Command" { command = "..." }), writable; null if none
 static char* MessageCommand(void* kv) {
@@ -107,6 +108,8 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
         ServerCommand(fresh ? "ss_map mp_coop_start\n" : "ss_map mp_coop_lobby_3\n");
     } else if (cmd && strcmp(cmd, "SoloOptionsPage") == 0) {
         SoloOptionsOpen(cmd);   // becomes "KeyboardMouse" for the Options dialog
+    } else if (cmd && strcmp(cmd, "SoloGuidePage") == 0) {
+        SoloGuideOpen(cmd);     // becomes "KeyboardMouse" for the pause menu (InGameMainMenu opens the dialog itself)
     } else if (cmd && strncmp(cmd, "SoloSet:", 8) == 0) {
         SettingsCommand(cmd + 8);
     }
@@ -649,6 +652,8 @@ static const char* kSoloOptionsResHidden = R"RES(
 	}
 )RES";
 
+static bool SoloWriteRes(const char* file, const std::string& r);
+
 static bool SoloOptionsRes() {
     // the controls a player sees, top to bottom: the key list button, then each shown setting
     std::vector<std::string> names;
@@ -722,21 +727,88 @@ static bool SoloOptionsRes() {
     }
     r += kSoloOptionsResHidden;
     r += "}\n";
-    // next to the plugin: ...\update\addons\solo_radial.dll -> ...\update\resource\solo\solo_options.res
+    return SoloWriteRes("solo_options.res", r);
+}
+
+// next to the plugin: ...\update\addons\solo_radial.dll -> ...\update\resource\solo\<file>
+static bool SoloWriteRes(const char* file, const std::string& r) {
     char dll[MAX_PATH] = {0}, path[MAX_PATH + 64];
     HMODULE self = nullptr;
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCSTR>(&SoloOptionsRes), &self);
+        reinterpret_cast<LPCSTR>(&SoloWriteRes), &self);
     GetModuleFileNameA(self, dll, MAX_PATH);
     for (int up = 0; up < 2; up++) { char* sl = strrchr(dll, '\\'); if (sl) *sl = 0; }
     _snprintf_s(path, sizeof(path), _TRUNCATE, "%s\\resource\\solo", dll);
     CreateDirectoryA(path, nullptr);
-    strcat_s(path, sizeof(path), "\\solo_options.res");
+    strcat_s(path, sizeof(path), "\\");
+    strcat_s(path, sizeof(path), file);
     FILE* f = nullptr;
-    if (fopen_s(&f, path, "wb") != 0 || !f) { Log("options: writing resource/solo/solo_options.res FAILED"); return false; }
+    if (fopen_s(&f, path, "wb") != 0 || !f) {
+        char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "options: writing resource/solo/%s FAILED", file); Log(m);
+        return false;
+    }
     fwrite(r.data(), 1, r.size(), f);
     fclose(f);
     return true;
+}
+
+// ---- the pause menu's Guide (ingamemainmenu_mp.res in pak02_dir.vpk): the same keyboard/mouse dialog on
+// resource/solo/solo_guide.res. A topic button per entry on the left (the first is the dialog's BtnEditBindings, the
+// control it focuses; its command does nothing here), the selected topic's title and text on the right
+// (SoloOptionsDescribe). The texts are tokens (tools/lang.py).
+struct SoloGuideTopic { const char* id; const char* title; const char* desc; };
+static const SoloGuideTopic g_guide[] = {
+    { "ping", "#Solo_GuidePing", "#Solo_GuideDescPing" },
+    { "stop", "#Solo_GuideStop", "#Solo_GuideDescStop" },
+    { "stack", "#Solo_GuideStack", "#Solo_GuideDescStack" },
+    { "countdown", "#Solo_GuideCountdown", "#Solo_GuideDescCountdown" },
+    { "swap", "#Solo_GuideSwap", "#Solo_GuideDescSwap" },
+    { "badge", "#Solo_GuideBadge", "#Solo_GuideDescBadge" },
+    { "peek", "#Solo_GuidePeek", "#Solo_GuideDescPeek" },
+    { "report", "#Solo_GuideReport", "#Solo_GuideDescReport" },
+};
+static const int SOLO_GUIDE_COUNT = sizeof(g_guide) / sizeof(g_guide[0]);
+
+static bool SoloGuideRes() {
+    const int n = SOLO_GUIDE_COUNT;
+    auto name = [](int k) { return k == 0 ? std::string("BtnEditBindings") : std::string("BtnSoloGuide_") + g_guide[k].id; };
+    std::string r = "\"Resource/UI/BaseModUI/KeyboardMouse.res\"\n{\n";
+    char buf[768];
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+        "\t\"KeyboardMouse\"\n\t{\n\t\t\"ControlName\"\t\"Frame\"\n\t\t\"fieldName\"\t\"KeyboardMouse\"\n\t\t\"xpos\"\t\"0\"\n"
+        "\t\t\"ypos\"\t\"0\"\n\t\t\"wide\"\t\"10\"\n\t\t\"tall\"\t\"%d\"\n\t\t\"autoResize\"\t\"0\"\n\t\t\"visible\"\t\"1\"\n"
+        "\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n\t\t\"dialogstyle\"\t\"1\"\n\t}\n", n + 1);
+    r += buf;
+    for (int k = 0; k < n; k++) {
+        const std::string me = name(k), up = name((k + n - 1) % n), down = name((k + 1) % n);
+        _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+            "\t\"%s\"\n\t{\n\t\t\"ControlName\"\t\"BaseModHybridButton\"\n\t\t\"fieldName\"\t\"%s\"\n"
+            "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"%d\"\n\t\t\"wide\"\t\"170\"\n\t\t\"tall\"\t\"20\"\n\t\t\"visible\"\t\"1\"\n\t\t\"enabled\"\t\"1\"\n"
+            "\t\t\"tabPosition\"\t\"0\"\n\t\t\"wrap\"\t\"1\"\n\t\t\"navUp\"\t\"%s\"\n\t\t\"navDown\"\t\"%s\"\n"
+            "\t\t\"labelText\"\t\"%s\"\n\t\t\"style\"\t\"DefaultButton\"\n\t\t\"command\"\t\"SoloGuideTopic\"\n\t}\n",
+            me.c_str(), me.c_str(), 25 + 25 * k, up.c_str(), down.c_str(), g_guide[k].title);
+        r += buf;
+        _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+            "\t\"LblSoloTitle_%s\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloTitle_%s\"\n"
+            "\t\t\"xpos\"\t\"190\"\n\t\t\"ypos\"\t\"25\"\n\t\t\"wide\"\t\"300\"\n\t\t\"tall\"\t\"25\"\n"
+            "\t\t\"visible\"\t\"%d\"\n\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n"
+            "\t\t\"Font\"\t\"VideoSettingsDescriptionTitle\"\n\t\t\"labelText\"\t\"%s\"\n\t\t\"textAlignment\"\t\"west\"\n"
+            "\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n",
+            me.c_str(), me.c_str(), k == 0 ? 1 : 0, g_guide[k].title);
+        r += buf;
+        _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+            "\t\"LblSoloDesc_%s\"\n\t{\n\t\t\"ControlName\"\t\"Label\"\n\t\t\"fieldName\"\t\"LblSoloDesc_%s\"\n"
+            "\t\t\"xpos\"\t\"190\"\n\t\t\"ypos\"\t\"60\"\n\t\t\"wide\"\t\"300\"\n\t\t\"tall\"\t\"%d\"\n"
+            "\t\t\"visible\"\t\"%d\"\n\t\t\"enabled\"\t\"1\"\n\t\t\"tabPosition\"\t\"0\"\n"
+            "\t\t\"Font\"\t\"VideoSettingsDescription\"\n\t\t\"labelText\"\t\"%s\"\n\t\t\"textAlignment\"\t\"north-west\"\n"
+            "\t\t\"wrap\"\t\"1\"\n\t\t\"fgcolor_override\"\t\"0 0 0 255\"\n\t\t\"bgcolor_override\"\t\"0 0 0 0\"\n"
+            "\t\t\"noshortcutsyntax\"\t\"1\"\n\t}\n",
+            me.c_str(), me.c_str(), 25 * n - 15, k == 0 ? 1 : 0, g_guide[k].desc);
+        r += buf;
+    }
+    r += kSoloOptionsResHidden;
+    r += "}\n";
+    return SoloWriteRes("solo_guide.res", r);
 }
 
 // the title call in the keyboard/mouse dialog's constructor (CBaseModFrame's, thiscall: title + 5 args)
@@ -744,6 +816,7 @@ typedef void(__thiscall* FrameTitleFn)(void* self, const char* title, int a, int
 static FrameTitleFn g_frameTitleOrig = nullptr;
 static char* g_kbmTitleCall = nullptr;   // the call's E8
 static DWORD g_soloOptsPending = 0;      // the Options button was pressed (tick): the next keyboard/mouse dialog is ours
+static bool g_soloOptsGuide = false;     // ... as the Guide page (the pause menu's button) rather than the settings
 
 static void __fastcall HookKbmTitle(char* self, void* /*edx*/, const char* title, int a, int b, int c, int d, int e) {
     if (g_soloOptsPending && GetTickCount() - g_soloOptsPending < 5000) {
@@ -751,10 +824,11 @@ static void __fastcall HookKbmTitle(char* self, void* /*edx*/, const char* title
         __try {
             char* res = self + 0x22e;
             if (_stricmp(res, "Resource/UI/BaseModUI/KeyboardMouse.res") == 0) {
-                strcpy_s(res, 64, "resource/solo/solo_options.res");
-                title = "#Solo_OptionsTitle";
+                strcpy_s(res, 64, g_soloOptsGuide ? "resource/solo/solo_guide.res" : "resource/solo/solo_options.res");
+                title = g_soloOptsGuide ? "#Solo_GuideTitle" : "#Solo_OptionsTitle";
                 g_soloPageOpened = true;
-                Log("options: the keyboard/mouse dialog opens as the Play Solo page");
+                Log(g_soloOptsGuide ? "options: the keyboard/mouse dialog opens as the Guide page"
+                                    : "options: the keyboard/mouse dialog opens as the Play Solo page");
             } else Log("options: the dialog's .res name is not where expected - left as it is");
         } __except (EXCEPTION_EXECUTE_HANDLER) { Log("options: fault reading the dialog's .res name"); }
     }
@@ -798,13 +872,70 @@ static void UnpatchKbmTitle() {
     g_kbmTitleCall = nullptr;
 }
 
+// The co-op pause menu loads Resource/UI/BaseModUI/InGameMainMenu_MP.res (its constructor: "%s%s.res" with the
+// suffix "_MP" when in multiplayer). The game's own copy sits in update/pak01_dir.vpk, which is searched before our
+// update/pak02_dir.vpk (filesystem_stdio mounts pak01, pak02, ... of a path in order, each to the tail), so a file of the
+// same name in ours would lose. The suffix's "mov eax, offset" is pointed at "_SOLO" instead: the menu reads
+// InGameMainMenu_SOLO.res, only in our VPK (the Guide button under Options).
+static char* g_pauseSuffixImm = nullptr;   // the mov's imm32
+static unsigned g_pauseSuffixOrig = 0;
+static const char kPauseSuffix[] = "_SOLO";
+static void PatchPauseMenuRes() {
+    static bool tried = false;
+    if (tried) return;
+    tried = true;
+    char* str = Sig(SIG_PauseMenuMpString);
+    if (!str) return;
+    // test al, al; mov eax, offset "_MP"; jnz
+    const unsigned a = static_cast<unsigned>(reinterpret_cast<size_t>(str));
+    char pattern[96];
+    _snprintf_s(pattern, sizeof(pattern), _TRUNCATE, "84 C0 B8 %02X %02X %02X %02X 75",
+        a & 0xFF, (a >> 8) & 0xFF, (a >> 16) & 0xFF, (a >> 24) & 0xFF);
+    const SoloSigDef def = { "PauseMenuSuffix", "client.dll", pattern, 0, SIG_CODE };
+    char* at = nullptr;
+    const int count = SigScan(def, &at);
+    if (count != 1) {
+        char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "sig: PauseMenuSuffix not found in client.dll (%d matches) - no Guide button", count); Log(m);
+        return;
+    }
+    char* imm = at + 3;
+    DWORD old;
+    if (!VirtualProtect(imm, 4, PAGE_EXECUTE_READWRITE, &old)) return;
+    g_pauseSuffixOrig = *reinterpret_cast<unsigned*>(imm);
+    *reinterpret_cast<unsigned*>(imm) = static_cast<unsigned>(reinterpret_cast<size_t>(kPauseSuffix));
+    VirtualProtect(imm, 4, old, &old);
+    g_pauseSuffixImm = imm;
+    Log("options: pause menu reads InGameMainMenu_SOLO.res");
+}
+static void UnpatchPauseMenuRes() {
+    if (!g_pauseSuffixImm) return;
+    DWORD old;
+    if (VirtualProtect(g_pauseSuffixImm, 4, PAGE_EXECUTE_READWRITE, &old)) {
+        *reinterpret_cast<unsigned*>(g_pauseSuffixImm) = g_pauseSuffixOrig;
+        VirtualProtect(g_pauseSuffixImm, 4, old, &old);
+    }
+    g_pauseSuffixImm = nullptr;
+}
+
 // the Options button: the page's file, then the dialog (the command string becomes the dialog's own, in place - the
 // button's message is a copy, "SoloOptionsPage" has room for "KeyboardMouse")
 static void SoloOptionsOpen(char* cmd) {
     PatchKbmTitle();
     if (!g_kbmTitleCall || !SoloOptionsRes()) return;   // no page: the button does nothing
     g_soloOptsPending = GetTickCount();
+    g_soloOptsGuide = false;
     strcpy_s(cmd, strlen("SoloOptionsPage") + 1, "KeyboardMouse");
+}
+
+// the pause menu's Guide button: InGameMainMenu::OnCommand opens the keyboard/mouse dialog on "KeyboardMouse" itself
+// (checked in client.dll: the compare right after "ReturnToGame"'s, OpenWindow type 0x12 with the menu as parent), so
+// closing the page goes back to the pause menu. "SoloGuidePage" is exactly as long as "KeyboardMouse".
+static void SoloGuideOpen(char* cmd) {
+    PatchKbmTitle();
+    if (!g_kbmTitleCall || !SoloGuideRes()) return;
+    g_soloOptsPending = GetTickCount();
+    g_soloOptsGuide = true;
+    strcpy_s(cmd, strlen("SoloGuidePage") + 1, "KeyboardMouse");
 }
 
 // ---- frame timing (real wall clock between GameFrame calls), for measuring script stalls ----
@@ -3158,7 +3289,7 @@ static void SoloOptionsDescribe(VPANEL from) {
     if (!IPanelOk()) return;
     __try {
         const char* n = PanelName(from);
-        if (!n || (strcmp(n, "BtnEditBindings") != 0 && strncmp(n, "DrpSolo_", 8) != 0)) return;
+        if (!n || (strcmp(n, "BtnEditBindings") != 0 && strncmp(n, "DrpSolo_", 8) != 0 && strncmp(n, "BtnSoloGuide_", 13) != 0)) return;
         VPANEL frame = IPanelCall<VPANEL>(20, from);   // GetParent
         if (!frame) return;
         const int c = PanelChildCount(frame);
@@ -4114,7 +4245,7 @@ public:
         if (g_engine) { SettingsLoad(); HookMenu(); LoadLocalization(); HookBotInput(); HookSound(); ModCmdKeyMake(); m_loaded = true; }
         return g_engine != nullptr;
     }
-    virtual void Unload() { UnpatchAchCheck(); UnpatchKbmTitle(); UnhookSound(); UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
+    virtual void Unload() { UnpatchAchCheck(); UnpatchKbmTitle(); UnpatchPauseMenuRes(); UnhookSound(); UnhookBotInput(); UnpatchWaitWheel(); UnpatchCatapultMenu(); UnpatchFunnelMenu(); UnpatchViewReset(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
@@ -4123,7 +4254,7 @@ public:
         g_coopView = map && _strnicmp(map, "mp_coop_", 8) == 0;
         g_mapCheated = false; g_mmAllowLogged = false;
         LoadLocalization(true);
-        if (g_coopView) { SigResolveAll(); ModCmdsLook(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); }
+        if (g_coopView) { SigResolveAll(); ModCmdsLook(); PatchPauseMenuRes(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu(); PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); }
         else HudUnpatch();
     }
     virtual void ServerActivate(void*, int, int) {                                 // 6
