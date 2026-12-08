@@ -14,6 +14,7 @@
       "migrations_dir": "./migrations"
     }
   ],
+  "triggers": { "crons": ["0 4 * * *"] },   // daily: clear the oldest bodies near D1's size limit
   "observability": { "enabled": true }
   // secret (not in this file): DISCORD_WEBHOOK - npx wrangler secret put DISCORD_WEBHOOK
 }
