@@ -14,7 +14,7 @@
 
 // the server (the Worker "p2alone-report" on the mod's own Cloudflare account); tests point it elsewhere
 // (solo_report_ui url <url>, e.g. a local "wrangler dev")
-static const wchar_t* kReportUrlDefault = L"https://p2alone-report.SUBDOMAIN.workers.dev/v1/report";
+static const wchar_t* kReportUrlDefault = L"https://p2alone-report.0xkodan.workers.dev/v1/report";
 static std::wstring g_reportUploadUrl = kReportUrlDefault;
 
 // the mod's build date as its version ("2026-12-09"): the server shows it next to each report
