@@ -39,6 +39,16 @@ static constexpr float LONGJUMP_MIN_ORANGE = 72.0f;
 static constexpr float LONGJUMP_TRIM_LO = 0.80f;
 static constexpr float LONGJUMP_TRIM_HI = 1.12f;
 static constexpr int LONGJUMP_CELLS = 40;
+// speed paint preference (official gel maps, solo_path_begin flag 8): a walking step off a speed painted cell costs this
+// much of its length (a run from walking speed at PROP_ACCEL averages ~0.6 of the time over 150u, ~0.45 over 300u)
+static constexpr float SPEED_WALK_COST = 0.5f;
+// speed paint patches the heuristic heads for: a floor survey around start and goal at search start
+static constexpr float SPEED_SCAN_STEP = 48.0f;
+static constexpr float SPEED_SCAN_MARGIN = 480.0f;
+static constexpr int SPEED_SCAN_MAX = 3600;
+static constexpr int SPEED_BLOB_MIN = 3;
+static constexpr int SPEED_BLOB_HINTS = 64;
+static constexpr int SPEED_HINTS_MAX = 256;
 static constexpr float HEURISTIC_W = 1.2f;
 static constexpr double SLICE_MS = 6.0;
 
@@ -366,6 +376,7 @@ struct OutWp {
     bool hasLane = false;
     float lane = 0.0f;
     float arrive = 0.0f;
+    bool speed = false; // on speed paint (only with preferSpeed)
     Vec gelTakeoff;
     float gelDelay = 0.0f;
     bool gelFromBridge = false;
@@ -382,6 +393,7 @@ struct SearchState {
     float dbgR = 0.0f;
     int dbgLeft = 0;
     bool enableGel = false;
+    bool preferSpeed = false;
     bool nativeJump = true;
     bool hasGuide = false;
     Vec guidePos;
@@ -413,6 +425,10 @@ struct SearchState {
     std::unordered_map<int64_t, unsigned int> paintCache;
     std::vector<PropRun> propRuns;
     std::vector<LongJump> longJumps;
+    // speed paint patches found by SurveySpeedPaint: hint points of each patch, and per patch its exit toward the goal
+    struct SpeedBlob { int first = 0, count = 0; Vec exit; float rest = 0.0f; };
+    std::vector<Vec> speedHints;
+    std::vector<SpeedBlob> speedBlobs;
     int expanded = 0;
     int nearestIdx = 0;
     float nearestDist = 1e30f;
@@ -427,6 +443,7 @@ struct SearchState {
         building = false;
         running = false;
         enableGel = false;
+        preferSpeed = false;
         nativeJump = true;
         hasGuide = false;
         keepStartOnPartial = false;
@@ -453,6 +470,8 @@ struct SearchState {
         paintCache.clear();
         propRuns.clear();
         longJumps.clear();
+        speedHints.clear();
+        speedBlobs.clear();
         expanded = 0;
         nearestIdx = 0;
         nearestDist = 1e30f;
@@ -792,6 +811,17 @@ struct SearchState {
         for (const auto& e : portals) {
             float via = Len(e.entry - pos) + e.costToGoal;
             if (via < est) est = via;
+        }
+        // across a speed paint patch: walk to its nearest point, run to its exit toward the goal, walk on
+        for (const auto& b : speedBlobs) {
+            if (b.rest >= est) continue;
+            float best = 1e30f;
+            for (int i = b.first; i < b.first + b.count; ++i) {
+                const Vec& s = speedHints[i];
+                float c = Len(s - pos) + SPEED_WALK_COST * Len(b.exit - s);
+                if (c < best) best = c;
+            }
+            if (best + b.rest < est) est = best + b.rest;
         }
         return est;
     }
@@ -1320,6 +1350,7 @@ struct SearchState {
 
     void ExpandNode(int curIdx) {
         const Vec p = nodes[curIdx].pos;
+        const float walkScale = preferSpeed && (NodeGel(curIdx) & 2u) ? SPEED_WALK_COST : 1.0f;
         for (int i = 0; i < 8; ++i) {
             const Vec& d = DIRS[i];
             float stepLen = i < 4 ? CELL : CELL * 1.41421356f;
@@ -1341,7 +1372,8 @@ struct SearchState {
             if (!alreadyClosed && !(!holes.empty() && InFloorHole(f)) && ClearBetween(p, f, dz > 0.0f ? dz + 4.0f : 0.0f)) {
                 WpType type = dz > STEP_UP ? WP_JUMP : (dz < -STEP_UP ? WP_DROP : WP_WALK);
                 if (type != WP_DROP || DropRoom(p, f)) {
-                    float cost = stepLen + (type == WP_JUMP ? 40.0f : 0.0f) + (type == WP_DROP ? 8.0f + (-dz) * 0.05f : 0.0f);
+                    float cost = stepLen * (type == WP_WALK ? walkScale : 1.0f) + (type == WP_JUMP ? 40.0f : 0.0f) +
+                        (type == WP_DROP ? 8.0f + (-dz) * 0.05f : 0.0f);
                     PushNode(curIdx, f, cost, type, -1, ob);
                 }
             }
@@ -1385,6 +1417,7 @@ struct SearchState {
             w.type = n.type;
             w.pos = n.pos;
             w.refIdx = n.refIdx;
+            w.speed = preferSpeed && n.type == WP_WALK && (NodeGel(idx) & 2u) != 0;
             if (n.type == WP_GEL) {
                 w.gelTakeoff = n.gelTakeoff;
                 w.gelDelay = n.gelDelay;
@@ -1404,7 +1437,7 @@ struct SearchState {
             const OutWp& prev = path[i - 1];
             OutWp& cur = path[i];
             const OutWp& next = path[i + 1];
-            if (cur.type != WP_WALK || next.type != WP_WALK || prev.refIdx != -1) continue;
+            if (cur.type != WP_WALK || next.type != WP_WALK || prev.refIdx != -1 || cur.speed) continue;
             Vec d = FlatNorm(next.pos - prev.pos);
             if (Len(d) < 0.5f) continue;
             Vec n = { -d.y, d.x, 0.0f };
@@ -1434,7 +1467,8 @@ struct SearchState {
         while (i + 1 < path.size()) {
             size_t maxK = path.size() - 1 < i + (size_t)12 ? path.size() - 1 : i + (size_t)12;
             size_t lim = i;
-            while (lim < maxK && path[lim + 1].type == WP_WALK) ++lim;
+            // a shortcut ends at the first waypoint on or off speed paint: it must not cut past the run along it
+            while (lim < maxK && path[lim + 1].type == WP_WALK && (lim == i || path[lim].speed == path[i].speed)) ++lim;
             size_t j = i + 1;
             for (size_t k = lim; k >= i + 2; --k) {
                 if (WalkableW(path[i].pos, path[k].pos, SMOOTH_HALF)) {
@@ -1584,6 +1618,78 @@ struct SearchState {
         FreePaintPowersSafe(&paintPowers);
     }
 
+    // The search only looks ahead along the straight line, so speed paint off to the side was never found. Survey the
+    // floor around start and goal once (the top floor of each column between their heights), group the speed painted
+    // samples into patches, and let Estimate head for each patch.
+    void SurveySpeedPaint() {
+        speedHints.clear();
+        speedBlobs.clear();
+        if (!preferSpeed || !paintWorld) return;
+        float x0 = (from.x < goal.x ? from.x : goal.x) - SPEED_SCAN_MARGIN, x1 = (from.x > goal.x ? from.x : goal.x) + SPEED_SCAN_MARGIN;
+        float y0 = (from.y < goal.y ? from.y : goal.y) - SPEED_SCAN_MARGIN, y1 = (from.y > goal.y ? from.y : goal.y) + SPEED_SCAN_MARGIN;
+        float zTop = (from.z > goal.z ? from.z : goal.z) + JUMP_UP + 20.0f;
+        float zBot = (from.z < goal.z ? from.z : goal.z) - 160.0f;
+        float step = SPEED_SCAN_STEP;
+        while (((x1 - x0) / step + 1.0f) * ((y1 - y0) / step + 1.0f) > (float)SPEED_SCAN_MAX) step *= 1.25f;
+        const int nx = (int)((x1 - x0) / step) + 1, ny = (int)((y1 - y0) / step) + 1;
+        struct Sample { int ix, iy; Vec pos; int parent; };
+        std::vector<Sample> found;
+        std::unordered_map<int64_t, int> byCell;
+        for (int ix = 0; ix < nx; ++ix) {
+            for (int iy = 0; iy < ny; ++iy) {
+                Vec f; bool ob = false;
+                if (!FindFloor(x0 + ix * step, y0 + iy * step, zTop, zBot, f, ob, false)) continue;
+                if (InHazard(f) || (ProbeFloorGelSafe(paintWorld, f, ob, &paintPowers) & 2u) == 0) continue;
+                byCell[(int64_t)ix << 32 | (uint32_t)iy] = (int)found.size();
+                found.push_back({ ix, iy, f, (int)found.size() });
+            }
+        }
+        auto root = [&found](int i) {
+            while (found[i].parent != i) {
+                const int up = found[found[i].parent].parent;
+                found[i].parent = up;
+                i = up;
+            }
+            return i;
+        };
+        for (int i = 0; i < (int)found.size(); ++i) {
+            for (int dx = 0; dx <= 1; ++dx) {
+                for (int dy = -1; dy <= 1; ++dy) {
+                    if (dx == 0 && dy <= 0) continue;
+                    auto it = byCell.find((int64_t)(found[i].ix + dx) << 32 | (uint32_t)(found[i].iy + dy));
+                    if (it == byCell.end() || fabsf(found[it->second].pos.z - found[i].pos.z) > STEP_UP) continue;
+                    int a = root(i), b = root(it->second);
+                    if (a != b) found[b].parent = a;
+                }
+            }
+        }
+        std::unordered_map<int, std::vector<int>> groups;
+        for (int i = 0; i < (int)found.size(); ++i) groups[root(i)].push_back(i);
+        int kept = 0;
+        for (auto& g : groups) {
+            if ((int)g.second.size() < SPEED_BLOB_MIN || (int)speedHints.size() >= SPEED_HINTS_MAX) continue;
+            SpeedBlob b;
+            b.first = (int)speedHints.size();
+            float bestRest = 1e30f;
+            for (int i : g.second) {
+                float r = Len(goal - found[i].pos);
+                if (r < bestRest) { bestRest = r; b.exit = found[i].pos; }
+            }
+            b.rest = bestRest;
+            int room = SPEED_HINTS_MAX - b.first;
+            int want = (int)g.second.size() < SPEED_BLOB_HINTS ? (int)g.second.size() : SPEED_BLOB_HINTS;
+            if (want > room) want = room;
+            for (int k = 0; k < want; ++k) speedHints.push_back(found[g.second[(size_t)k * g.second.size() / want]].pos);
+            b.count = (int)speedHints.size() - b.first;
+            speedBlobs.push_back(b);
+            kept += (int)g.second.size();
+        }
+        char line[160];
+        _snprintf_s(line, sizeof(line), _TRUNCATE, "path: speed paint survey %dx%d (step %.0f): %d painted, %d in %d patches",
+            nx, ny, step, (int)found.size(), kept, (int)speedBlobs.size());
+        Log(line);
+    }
+
     void StartSearch() {
         filter.skipPtrs = skipPtrs.empty() ? nullptr : skipPtrs.data();
         filter.skipCount = (int)skipPtrs.size();
@@ -1604,6 +1710,7 @@ struct SearchState {
         paintCache.clear();
         propRuns.clear();
         longJumps.clear();
+        SurveySpeedPaint();
 
         // Check if start pos is on a light bridge (for bounce gel)
         bool startBridge = false;
@@ -1705,6 +1812,7 @@ static bool HandlePathCommand(const CCommand& args) {
         if (g_path.maxNodes > 10000) g_path.maxNodes = 10000;
         int flags = atoi(args.argv[9]);
         g_path.enableGel = (flags & 1) != 0;
+        g_path.preferSpeed = g_path.enableGel && (flags & 8) != 0;
         g_path.nativeJump = (flags & 2) != 0;
         g_path.keepStartOnPartial = (flags & 4) != 0;
         g_path.building = true;
