@@ -45,8 +45,10 @@ TOKENS = {
                       "Change the keys, including Bot: stop, Stack actions, Swap and Bot's view, under 'Play Solo' in the list."),
     "Solo_DescStackEnd": ("쌓은 행동을 끝까지 실행한 뒤 어떻게 할지 정합니다.",
                           "What happens to the stacked actions once a run finishes."),
-    "Solo_DescAchievements": ("홀로 플레이 중에도 도전과제를 얻을 수 있게 합니다.\\n\\n바꾼 설정은 다음 맵부터 적용됩니다.",
-                              "Lets achievements unlock while playing solo.\\n\\nA change takes effect from the next map."),
+    "Solo_DescAchievements": ("일부 도전과제는 홀로 플레이에 맞춘 특별한 조건으로 얻습니다.\\n\\n"
+                              "바꾼 설정은 다음 맵부터 적용됩니다.",
+                              "Some achievements have special conditions for solo play.\\n\\n"
+                              "A change takes effect from the next map."),
     # the bug report window (F8: the plugin writes resource/solo/solo_report.res, SoloReportRes)
     "Solo_ReportTitle": ("버그 리포트", "Bug report"),
     "Solo_ReportPickInfo": ("최근 진행한 8개의 맵 중 문제가 발생했던 맵을 선택해 주세요.",
