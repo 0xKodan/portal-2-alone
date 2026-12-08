@@ -1177,19 +1177,26 @@ Solo.tickFns.append(SoloLaserTick)
 	return false
 }
 
-// After a turn or a slide, measure again as soon as the view is at the asked angles. A held cube in co-op does not
-// touch the world and sits at the hold point the moment the view gets there (user 2026-12-08), so there is nothing
-// else to wait for: the old fixed 0.8 s per step made a 6-8 step aim take 6-10 s (mp_coop_laser_crusher). The eye
-// tracker reads a tick late, so the view has to read right on 2 ticks in a row.
-::SOLO_LASER_VIEW_MAX <- 0.5
+// After a turn or a slide, measure again as soon as the held cube is at its new place instead of after a fixed wait
+// (0.8 s per step made a 6-8 step aim take 6-10 s, mp_coop_laser_crusher). On screen the cube sits in front of the
+// eyes at once (the client draws it there), but on the server it still flies to the hold point: read 0.05 s after
+// the view got there, a 66-degree turn found it 30u short mid-swing (the next step overshot the heading by 12
+// degrees), and an 86-degree one found it 44u off the hold point, taken for dropped. Ready = the view at the asked
+// angles (2 ticks: the eye tracker reads a tick late), the cube at the hold point and still for 3 ticks.
+::SOLO_LASER_STILL_U <- 0.3
+::SOLO_LASER_SETTLE_MAX <- 1.0
 ::SoloLaserSettleThen <- function(job, pitch, yaw, fn) {
-	local st = { t0 = Time(), ok = 0, poll = null }
-	st.poll = function() : (job, pitch, yaw, fn, st) {
+	local cube = job.cube
+	local st = { t0 = Time(), eyeOk = 0, still = 0, last = cube.IsValid() ? cube.GetCenter() : Vector(0, 0, 0), poll = null }
+	st.poll = function() : (job, cube, pitch, yaw, fn, st) {
 		if (SoloUse.laser != job) return
-		local el = Time() - st.t0, eye = SoloEyeAngles("bot")
-		st.ok = (fabs(eye.x - pitch) < 1.5 && fabs(SoloYawWrap(eye.y - yaw)) < 1.5) ? st.ok + 1 : 0
-		if (st.ok >= 2 || el >= SOLO_LASER_VIEW_MAX) {
-			SoloLog(format("laser aim: view set after %.2fs%s", el, st.ok >= 2 ? "" : " (timed out)"))
+		if (!cube.IsValid()) { fn(); return }
+		local el = Time() - st.t0, eye = SoloEyeAngles("bot"), c = cube.GetCenter(), moved = (c - st.last).Length()
+		st.last = c
+		st.eyeOk = (fabs(eye.x - pitch) < 1.5 && fabs(SoloYawWrap(eye.y - yaw)) < 1.5) ? st.eyeOk + 1 : 0
+		st.still = (st.eyeOk >= 2 && moved < SOLO_LASER_STILL_U && SoloHolding(cube)) ? st.still + 1 : 0
+		if (st.still >= 3 || el >= SOLO_LASER_SETTLE_MAX) {
+			SoloLog(format("laser aim: cube in place after %.2fs%s", el, st.still >= 3 ? "" : " (timed out)"))
 			fn()
 			return
 		}
@@ -1197,7 +1204,7 @@ Solo.tickFns.append(SoloLaserTick)
 	}
 	SoloLater(0.0, st.poll)
 }
-// setang the bot, then probe the beams once the view is there
+// setang the bot, then probe the beams once the cube is in place
 ::SoloLaserTurnThenProbe <- function(job, pitch, yaw) {
 	SoloBotCmd(format("setang %.2f %.2f 0", pitch, yaw))
 	SoloLaserSettleThen(job, pitch, yaw, function() : (job) { if (SoloUse.laser == job) SoloLaserProbe(job) })
@@ -1609,7 +1616,8 @@ Solo.tickFns.append(SoloLaserTick)
 	}
 	job.request = 0
 	local cube = job.cube
-	if (SoloUse.held != cube || !SoloHolding(cube)) { SoloLog("laser aim: the bot no longer holds " + cube); SoloUse.laser = null; return }
+	// (the engine's pickup events first: the geometry alone took a cube still flying to the hold point for dropped)
+	if (SoloUse.held != cube || (SoloCubeHeldBy(Solo.bot) != cube && !SoloHolding(cube))) { SoloLog("laser aim: the bot no longer holds " + cube); SoloUse.laser = null; return }
 	local c = cube.GetCenter(), best = null, bestBeam = null, nearest = 128.0
 	local goal = ("goal" in job) ? job.goal : job.target
 	local reflected = false, out = null, outDist = 64.0
