@@ -45,17 +45,19 @@
 
 // The "now" key (Alt by default, +solo_now: solo_binds.cfg) held in stack mode: a ping is done at once, not stacked;
 // stack mode stays with its actions. (A running stack still takes no pings.)
-// A key let go just before the ping still counts (the ping's signify can come after the key's release).
-::SoloNow <- { held = false, upAt = -100.0 }
-::SOLO_NOW_GRACE <- 0.3
-::SoloNowOn <- function() { SoloNow.held = true }
-::SoloNowOff <- function() { SoloNow.held = false; SoloNow.upAt = Time() }
-::SoloNowHeld <- function() { return SoloNow.held || Time() - SoloNow.upAt < SOLO_NOW_GRACE }
+// The plugin judges the key per ping (it gets the key and the ping's signify in the order the human did them) and
+// sets SoloRadialNow just before the ping; SoloNow.held is the key now (the ping menu's hand icons, use.nut).
+::SoloNow <- { held = false }
+::SoloRadialNow <- 0
+::SoloNowKey <- function(down) { SoloNow.held = down != 0 }
+::SoloNowHeld <- function() { return SoloNow.held }
 
 // Called first by the radial dispatch: true when the stack took the ping
 ::SoloStackIntercept <- function(sig) {
 	// the now key: past the stack (a wait is only a wait on the stack: still stacked)
-	if (sig.cmd != "countdown" && SoloNowHeld() && SoloStack.on && SoloStack.run == null) {
+	local now = ::SoloRadialNow == 1
+	::SoloRadialNow = 0
+	if (sig.cmd != "countdown" && now && SoloStack.on && SoloStack.run == null) {
 		::SoloRadialWaitSecs = 0
 		SoloLog("stack: " + sig.cmd + " done now (now key), " + SoloStack.items.len() + " action(s) kept")
 		return false

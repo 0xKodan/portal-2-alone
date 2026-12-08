@@ -2037,6 +2037,7 @@ static int RadialSlot() {
 // time the menu opens, latched by the menu's signify and handed to the script with the ping (ClientCommand)
 static int g_waitSecs = 3;
 static int g_signifyWait = 0;
+static bool g_nowHeld = false;   // the now key is down (solo_now, ClientCommand)
 static int g_stackWaitPicked = 3;   // the seconds of the last wait put on the stack with the ping menu (PartnerPing)
 static bool g_stackStacking = false;   // the stack box is up and taking pings (solo_stackhud with SkTitle=1 / SkUTitle=1)
 static bool g_stackTall = false;       // the taller box (a second icon row, SkU*: tools/stackhud.py)
@@ -4077,7 +4078,7 @@ public:
         SettingsPush();   // Options > Play Solo (solo/settings.nut)
     }
     virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); EdgeRefreshFrame(); BadgeFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
-    virtual void LevelShutdown() { g_serverActive = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
+    virtual void LevelShutdown() { g_serverActive = false; g_nowHeld = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {}                                        // 11
@@ -4090,6 +4091,14 @@ public:
         LearnEdicts(edict);
         if (solo_path::HandlePathCommand(args)) return PLUGIN_STOP;
         if (_stricmp(args.argv[0], "solo_do") == 0) { ModCmdRun(args, EdictSlot(edict)); return PLUGIN_STOP; }
+        // the now key (+solo_now: cfg/solo_binds.cfg sends "cmd1 solo_now 1/0"): it comes down the same way as the
+        // ping's signify, in the order the human did them, so each signify knows if the key was held when it was sent
+        if (_stricmp(args.argv[0], "solo_now") == 0 && args.argc >= 2) {
+            g_nowHeld = atoi(args.argv[1]) != 0;
+            ServerCommand(g_nowHeld ? "script if (\"SoloNowKey\" in getroottable()) SoloNowKey(1)\n"
+                                    : "script if (\"SoloNowKey\" in getroottable()) SoloNowKey(0)\n");
+            return PLUGIN_STOP;
+        }
         // a faith plate: origin, forward / left / up, entity index (solo/bot.nut SoloHookCatapults)
         if (_stricmp(args.argv[0], "solo_radial_catapult") == 0 && (args.argc == 13 || args.argc == 14)) {
             if (g_coopView && g_catapultMenuSite) {
@@ -4421,6 +4430,9 @@ public:
             _snprintf_s(wl, sizeof(wl), _TRUNCATE, "script ::SoloRadialWaitSecs <- %d\n", w >= 1 && w <= 9 ? w : 0);
             ServerCommand(wl);
         }
+        // the now key as it was when this ping was sent (solo/stack.nut SoloStackIntercept)
+        if (_stricmp(args.argv[0], "signify") == 0)
+            ServerCommand(g_nowHeld ? "script ::SoloRadialNow <- 1\n" : "script ::SoloRadialNow <- 0\n");
         _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloOnRadial\" in getroottable()) SoloOnRadial(%d, \"%s\")\n", g_cmdClient, raw);
         ServerCommand(line);
         // (stacking: the game shows the ping as always - a wait only its seconds, PartnerPing; the bot's ping comes when
