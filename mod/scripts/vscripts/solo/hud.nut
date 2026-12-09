@@ -1,35 +1,9 @@
 // On-screen text (game_text) + ping marker
 
-// SoloHud: the bot's status lines, a debugging aid - shown only in a developer install (tools/deploy.ps1 writes
-// solo/dev.nut: ::SOLO_DEV), never in a release; off for recording too: ::SOLO_HUD_OFF <- true in the local
-// solo/options.nut (kept by deploy), or live with   script SoloCmd_Hud(0)  /  script SoloCmd_Hud(1)
+// SoloHud: the bot's status lines - log only, never drawn on screen (the console and the report show them)
 // SoloNotice: a line the player must see (why a swap did not happen): always shown, in the player's language, as the
 // game's own instructor notice (the info icon in the middle of the screen, like its tutorial hints).
-::SoloHudOff <- !("SOLO_DEV" in getroottable()) || (("SOLO_HUD_OFF" in getroottable()) && ::SOLO_HUD_OFF)
-::SoloCmd_Hud <- function(on) { ::SoloHudOff = !on; SoloLog("hud " + (on ? "on" : "off")) }
-
-::SoloGameText <- function(msg, hold) {
-	local e = Entities.FindByName(null, "solo_hud")
-	if (e == null) {
-		e = Entities.CreateByClassname("game_text")
-		e.__KeyValueFromString("targetname", "solo_hud")
-		e.__KeyValueFromString("x", "-1")
-		e.__KeyValueFromString("y", "0.82")
-		e.__KeyValueFromString("channel", "3")
-		e.__KeyValueFromString("color", "255 210 120")
-		e.__KeyValueFromString("color2", "255 255 255")
-		e.__KeyValueFromString("effect", "0")
-		e.__KeyValueFromString("fadein", "0.05")
-		e.__KeyValueFromString("fadeout", "0.3")
-		e.__KeyValueFromString("spawnflags", "1")   // all players
-	}
-	e.__KeyValueFromString("message", msg)
-	e.__KeyValueFromString("holdtime", hold.tostring())
-	EntFireByHandle(e, "Display", "", 0, null, null)
-}
 ::SoloHud <- function(msg, hold) {
-	if (::SoloHudOff) { SoloLog("hud (off): " + msg); return }
-	SoloGameText(msg, hold)
 	SoloLog("hud: " + msg)
 }
 ::SoloNotice <- function(msg, hold) {
