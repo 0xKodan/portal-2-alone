@@ -1791,6 +1791,9 @@ static void PathFrame() {
     if (g_path.running) g_path.StepSlice();
 }
 
+// a funnel chain index from the script (fseg / fexit / fxfer): a map has a handful; anything past this is not one
+static const int kMaxFunnelChains = 256;
+
 static bool HandlePathCommand(const CCommand& args) {
     const char* cmd = args.argv[0];
     if (_strnicmp(cmd, "solo_path_", 10) != 0) return false;
@@ -1948,7 +1951,7 @@ static bool HandlePathCommand(const CCommand& args) {
         sg.s = { (float)atof(args.argv[3]), (float)atof(args.argv[4]), (float)atof(args.argv[5]) };
         sg.f = { (float)atof(args.argv[6]), (float)atof(args.argv[7]), (float)atof(args.argv[8]) };
         sg.len = (float)atof(args.argv[9]);
-        if (ci >= 0) {
+        if (ci >= 0 && ci < kMaxFunnelChains) {
             if ((size_t)ci >= g_path.funnels.size()) g_path.funnels.resize((size_t)ci + 1);
             g_path.funnels[(size_t)ci].segs.push_back(sg);
         }
@@ -1957,7 +1960,7 @@ static bool HandlePathCommand(const CCommand& args) {
     }
     if (_stricmp(sub, "fexit") == 0 && args.argc >= 8) {
         int ci = atoi(args.argv[1]);
-        if (ci >= 0) {
+        if (ci >= 0 && ci < kMaxFunnelChains) {
             if ((size_t)ci >= g_path.funnels.size()) g_path.funnels.resize((size_t)ci + 1);
             FunnelExit x;
             x.edgeIdx = atoi(args.argv[2]);
@@ -1970,7 +1973,7 @@ static bool HandlePathCommand(const CCommand& args) {
     }
     if (_stricmp(sub, "fxfer") == 0 && args.argc >= 11) {
         int ci = atoi(args.argv[1]);
-        if (ci >= 0) {
+        if (ci >= 0 && ci < kMaxFunnelChains) {
             if ((size_t)ci >= g_path.funnels.size()) g_path.funnels.resize((size_t)ci + 1);
             FunnelXfer xf;
             xf.edgeIdx = atoi(args.argv[2]);

@@ -1386,6 +1386,7 @@ static SetFiredByFn FindSetFiredBy(int off) {
 }
 static bool SetFirer(int portalIdx, int newIdx, int oldIdx) {
     if (!g_edictBase) { Log("setfirer: edicts unknown"); return false; }
+    if (portalIdx <= 0 || portalIdx >= 2048 || newIdx < 1 || newIdx > 2 || oldIdx < 0 || oldIdx > 2) { Log("setfirer: bad indices"); return false; }
     char* pe = g_edictBase + portalIdx * g_edictSize;
     void* portal = EdictEnt(pe);
     // oldIdx 0: "whichever player it is now, or none" (the portal's own firer may not be what the script believes)
@@ -3656,7 +3657,7 @@ static std::wstring ReportDesktopFile(const SYSTEMTIME& t, bool& onDesktop) {
 static SYSTEMTIME g_reportTime;       // when the report was built: the Desktop file's name
 static std::string ReportBuild(const std::string& note) {
     if (g_reportMaps.empty()) { Log("report: no map to save"); return std::string(); }
-    const int pick = g_reportPick < (int)g_reportMaps.size() ? g_reportPick : 0;
+    const int pick = g_reportPick >= 0 && g_reportPick < (int)g_reportMaps.size() ? g_reportPick : 0;
     const ReportMap& m = g_reportMaps[pick];
     SYSTEMTIME& t = g_reportTime;
     GetLocalTime(&t);
@@ -3989,6 +3990,7 @@ static void ReportDialogCommand(const char* cmd, unsigned int from) {
     g_reportCmdAt = GetTickCount();
     if (strncmp(cmd, "SoloReportMap", 13) == 0) {
         g_reportPick = atoi(cmd + 13);
+        if (g_reportPick < 0) g_reportPick = 0;
         char m[160]; _snprintf_s(m, sizeof(m), _TRUNCATE, "report: map %d picked (%s)", g_reportPick,
             g_reportPick < (int)g_reportMaps.size() ? g_reportMaps[g_reportPick].map.c_str() : "?"); Log(m);
         ReportShowNotePage(from);
@@ -4793,7 +4795,6 @@ static int g_botInputEnt = 0;
 static float g_botInputFwd = 0.0f, g_botInputSide = 0.0f;
 // The duration is counted in server ticks (GameFrame runs once per simulated tick), not wall-clock time, so it holds
 // the same game time under host_timescale (tests run sped up).
-static const float kTicksPerSec = 60.0f;   // Portal 2 tick interval 1/60 s
 static unsigned g_serverTicks = 0;
 static unsigned g_botInputUntil = 0;
 static int g_botInputHits = 0;
@@ -5417,7 +5418,7 @@ public:
         }
         return g_engine != nullptr;
     }
-    virtual void Unload() { ReportImeUnhook(); SoloDeactivate(true); UnpatchKbmTitle(); UnhookSound(); UnhookBotInput(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
+    virtual void Unload() { ReportUploadStop(); ReportImeUnhook(); SoloDeactivate(true); UnpatchKbmTitle(); UnhookSound(); UnhookBotInput(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
     virtual void Pause() {}                                                        // 2
     virtual void UnPause() {}                                                      // 3
     virtual const char* GetPluginDescription() { return "solo_radial (Portal 2 solo co-op)"; } // 4
@@ -5469,6 +5470,12 @@ public:
     virtual PLUGIN_RESULT ClientConnect(bool*, void*, const char*, const char*, char*, int) { return PLUGIN_CONTINUE; } // 15
     virtual PLUGIN_RESULT ClientCommand(void* edict, const CCommand& args) {      // 16
         if (args.argc <= 0 || !args.argv[0]) return PLUGIN_CONTINUE;
+        // the mod's own commands are for Play Solo's game alone (a local splitscreen game: every client is on this PC).
+        // Anywhere else - an online co-op game this PC hosts above all, where the friend's client can send any command -
+        // they are swallowed: none of them may run the host's console (solo_after), send its log out (solo_report_ui) or
+        // touch the bot's state. solo_session itself only asks (SoloActivate wants a game Play Solo started).
+        if (_strnicmp(args.argv[0], "solo_", 5) == 0 && _stricmp(args.argv[0], "solo_session") != 0 && !g_soloActive)
+            return PLUGIN_STOP;
         LearnEdicts(edict);
         if (solo_path::HandlePathCommand(args)) return PLUGIN_STOP;
         if (_stricmp(args.argv[0], "solo_do") == 0) { ModCmdRun(args, EdictSlot(edict)); return PLUGIN_STOP; }
@@ -5567,24 +5574,9 @@ public:
             if (idx > 0 && idx < 2048 && (firer == 1 || firer == 2)) QueueEdgeRefresh(idx, firer);
             return PLUGIN_STOP;
         }
-        if (_stricmp(args.argv[0], "solo_portaledge") == 0 && args.argc >= 3) {   // debug: 0 stop / 1 rebuild a portal's edge
-            int idx = atoi(args.argv[1]), mode = atoi(args.argv[2]);
-            char* stop = Sig(SIG_ClientEdgeStop);
-            char* rebuild = Sig(SIG_ClientEdgeRebuild);
-            char m[96] = "portaledge: fault";
-            __try {
-                char* e = static_cast<char*>(ClientEnt(idx));
-                typedef void(__thiscall * Fn0)(void*);
-                typedef void(__thiscall * Fn1)(void*, void*);
-                if (e && mode == 0 && stop) reinterpret_cast<Fn0>(stop)(e);
-                if (e && mode == 1 && rebuild) reinterpret_cast<Fn1>(rebuild)(e, nullptr);
-                _snprintf_s(m, sizeof(m), _TRUNCATE, "portaledge %d mode %d: edge now %d", idx, mode, e && *reinterpret_cast<void**>(e + 0x3528) ? 1 : 0);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {}
-            Log(m);
-            return PLUGIN_STOP;
-        }
         if (_stricmp(args.argv[0], "solo_clientportal") == 0 && args.argc >= 2) {   // debug: the client's copy of a portal
             int idx = atoi(args.argv[1]);
+            if (idx <= 0 || idx >= 2048) return PLUGIN_STOP;
             HMODULE cl = GetModuleHandleA("client.dll");
             CreateInterfaceFn ci = cl ? (CreateInterfaceFn)GetProcAddress(cl, "CreateInterface") : nullptr;
             void* list = ci ? ci("VClientEntityList003", nullptr) : nullptr;
@@ -5611,19 +5603,6 @@ public:
             _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloGelProbeDone\" in getroottable()) SoloGelProbeDone(%d, %u)\n",
                         atoi(args.argv[1]), mask);
             ServerCommand(line);
-            return PLUGIN_STOP;
-        }
-        if (_stricmp(args.argv[0], "solo_botinput") == 0 && args.argc >= 5) {
-            int ent = atoi(args.argv[1]);
-            float fwd = (float)atof(args.argv[2]), side = (float)atof(args.argv[3]), secs = (float)atof(args.argv[4]);
-            g_botInputFwd = fwd; g_botInputSide = side; g_botInputButtons = 0; g_botInputAngOn = false; g_botInputWorld = false;
-            g_botInputUntil = g_serverTicks + (unsigned)(secs * kTicksPerSec + 0.5f);
-            g_botInputEnt = (fwd != 0 || side != 0) && secs > 0 && g_setupMoveCall ? ent : 0;
-            if (g_botInputEnt) g_botInputHits = 0;
-            char line[160];
-            _snprintf_s(line, sizeof(line), _TRUNCATE, "bot input: ent %d forward %.0f side %.0f for %.1fs%s", ent, fwd, side, secs,
-                g_setupMoveCall ? "" : " (no hook!)");
-            Log(line);
             return PLUGIN_STOP;
         }
         // solo_botdrive <ent> <forward> <side> <buttons> <pitch> <yaw> <ticks>   - sent every script tick while driving:
