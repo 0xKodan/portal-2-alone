@@ -1652,6 +1652,15 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 
 ::SoloBotTickMove <- function(t) {
 	local m = SoloBot.move, bot = Solo.bot
+	// the bot died (goo, a turret, a course's end disassembly): a dead body standing still is no stuck walk - drop the
+	// move quietly (it used to jump, plan again and say "the way is blocked" over the body - mp_coop_fan's end). A full
+	// stop: a walk to a spot to shoot from, a reach for a cube and the like die with it (left alone, the fire walk kept
+	// the follow waiting forever). A stack run handles the death itself (stack.nut SoloStackTick).
+	if (bot.GetHealth() <= 0) {
+		SoloLog("bot died mid-move - stopped")
+		SoloBotStop()
+		return
+	}
 	if ("portalRun" in m) { SoloPortalRunTick(t, m); return }
 	if (bot.GetMoveParent() != null) { m.t0 = t; m.wpT0 = t; m.lastCheckT = t; m.lastOrg = bot.GetOrigin(); return }
 	if (SoloBotRideFling(t, m)) return

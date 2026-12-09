@@ -56,6 +56,8 @@
 	if (::SoloBadgeDone || ::SoloLevelEnding) { SoloFollowCancel("level over"); return }
 	local h = Solo.human, b = Solo.bot
 	if (h == null || b == null || !h.IsValid() || !b.IsValid()) return
+	// either one dead: nothing to walk after (or with) until the respawn - then plan afresh from there
+	if (h.GetHealth() <= 0 || b.GetHealth() <= 0) { SoloFollow.goal = null; SoloFollow.t = 0.0; return }
 	// a portal shot under way (aiming, or walking to a spot to shoot from): leave the bot to it
 	if (SoloFireShotBusy()) { SoloFollow.goal = null; return }
 	local ho = h.GetOrigin(), bo = b.GetOrigin()
