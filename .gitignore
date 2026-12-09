@@ -4,6 +4,8 @@ video/
 
 # --- test output ---
 tests/out/
+# tools/chamber_scan.py
+tools/out/
 
 # --- build intermediates (plugin/obj, MSVC) ---
 plugin/obj/

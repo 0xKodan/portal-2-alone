@@ -4,12 +4,14 @@
 Reads the game's VPK archives and loose BSP files (read only), parses the
 entity lump of every official co-op chamber and writes:
 
-  docs/chambers.md    Korean summary table + risk score + playtest checklist
-  docs/chambers.json  raw extracted data
+  tools/out/chambers.md    Korean summary table + risk score + playtest checklist
+  tools/out/chambers.json  raw extracted data
+
+(tools/out/ is not tracked: rerun the scan instead of keeping its output in git.)
 
 Standard library only. Intended invocation:
 
-  python -I tools/chamber_scan.py [--game "<Portal 2 dir>"] [--out <docs dir>]
+  python -I tools/chamber_scan.py [--game "<Portal 2 dir>"] [--out <output dir>]
 
 Nothing under the game folder is ever opened for writing.
 """
@@ -538,7 +540,7 @@ def render_md(rows, meta):
     L.append("# 협동 챔버 사전 분석")
     L.append("")
     L.append("`tools/chamber_scan.py`가 게임 VPK/BSP 엔티티 럼프를 읽어 자동 생성한 문서입니다. "
-             "손으로 고치지 말고 스크립트를 다시 실행하세요. 원시 데이터는 `docs/chambers.json`.")
+             "손으로 고치지 말고 스크립트를 다시 실행하세요. 원시 데이터는 같은 폴더의 `chambers.json`.")
     L.append("")
     L.append("## 스캔 정보")
     L.append("")
@@ -687,7 +689,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--game", default=DEFAULT_GAME)
     here = os.path.dirname(os.path.abspath(__file__))
-    ap.add_argument("--out", default=os.path.join(os.path.dirname(here), "docs"))
+    ap.add_argument("--out", default=os.path.join(here, "out"))
     args = ap.parse_args(argv)
 
     game = os.path.abspath(args.game)
