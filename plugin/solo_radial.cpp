@@ -5319,10 +5319,14 @@ static void UnpatchAchCheck() {
 }
 
 // ---- solo play on / off ----
-// The mod is installed for the whole game, but only a local splitscreen game on a co-op map is solo play. Single player,
-// an ordinary online co-op game (hosting it or joining one) and the main menu must run the game as it is. The scripts
-// decide: mapspawn.nut loads the mod only once the first player is in and IsLocalSplitScreen() says yes, and then
-// sends "solo_session 1" (the map's name alone cannot tell: an online co-op game loads the same mp_coop_* maps). Every
+// The mod is installed for the whole game, but only the game Play Solo started is solo play. Single player, the menu's
+// own co-op games (online, hosting it or joining one, and the "local splitscreen" button's two-player game) and the main
+// menu must run the game as it is. Play Solo starts its game with a bare "ss_map" (HookPostMessage): a local splitscreen
+// game with no match session - the engine prints "NO GAME SESSION" on every one of its maps. The menu's co-op games all
+// run in a match session (matchmaking creates it before the map loads, also for local splitscreen). So: mapspawn.nut
+// waits for the first player and IsLocalSplitScreen(), then sends "solo_session 1"; here the match framework's current
+// session (MatchSessionState) must be null too. Only then it is solo play, and the scripts are told to load the mod
+// (SoloGateGo). (The map's name alone cannot tell: every co-op game loads the same mp_coop_* maps.) Every
 // patch of the game's code that changes what a player sees or gets goes in here and comes out at the map's end
 // (LevelShutdown), so nothing is left behind for whatever is played next - a friend's game too, which never loads a map
 // of its own (no LevelInit there). The hooks that stay in for the whole run (sound, menu, bot input) look at g_soloActive.
@@ -5337,13 +5341,34 @@ static void SoloPushScriptState() {
     AchCheatsApply();
     SettingsPush();   // Options > Play Solo (solo/settings.nut)
 }
+// The match framework's current session (matchmaking.dll MATCHFRAMEWORK_001, CMatchFramework slot 12 GetMatchSession:
+// "mov eax, [ecx+8]; ret", the call the engine's "NO GAME SESSION" banner and SIG_MmAchCheck make): 1 a session, 0 none,
+// -1 the framework not found as expected
+static int MatchSessionState() {
+    HMODULE mm = GetModuleHandleA("matchmaking.dll");
+    CreateInterfaceFn ci = mm ? (CreateInterfaceFn)GetProcAddress(mm, "CreateInterface") : nullptr;
+    void* fw = ci ? ci("MATCHFRAMEWORK_001", nullptr) : nullptr;
+    if (!fw) return -1;
+    static const unsigned char kGetSession[4] = { 0x8B, 0x41, 0x08, 0xC3 };
+    __try {
+        void** vt = *reinterpret_cast<void***>(fw);
+        if (memcmp(vt[12], kGetSession, sizeof(kGetSession)) != 0) return -1;
+        return reinterpret_cast<void*(__thiscall*)(void*)>(vt[12])(fw) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
 static void SoloActivate() {
     if (g_soloActive) return;
     if (!g_coopMap || !g_serverActive) { Log("solo: solo_session outside a running co-op map - ignored"); return; }
+    const int session = MatchSessionState();
+    if (session == 1) { Log("solo: a match session is up (the menu's own co-op game) - not solo play, the mod stays off"); return; }
+    // (not found: taken as solo play, so a game update that changes the framework does not turn Play Solo off)
+    if (session < 0) Log("solo: match framework not found as expected - taken as solo play");
     g_soloActive = true;
-    Log("solo: solo play on (local splitscreen on a co-op map)");
+    Log("solo: solo play on (Play Solo's local splitscreen game on a co-op map)");
     SigResolveAll(); ModCmdsLook(); PatchPauseMenuRes(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu();
     PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); RadialFileSolo(true); LangSolo(true);
+    // the scripts load the mod now (mapspawn.nut), then get its state - in this order, the command buffer runs them so
+    ServerCommand("script if (\"SoloGateGo\" in getroottable()) SoloGateGo()\n");
     SoloPushScriptState();
 }
 // every solo patch out (each one does nothing when it is not in); unloading: the radial file's path only (no reload)
@@ -5407,7 +5432,7 @@ public:
         LearnEdicts(edict);
         if (solo_path::HandlePathCommand(args)) return PLUGIN_STOP;
         if (_stricmp(args.argv[0], "solo_do") == 0) { ModCmdRun(args, EdictSlot(edict)); return PLUGIN_STOP; }
-        // mapspawn.nut: this map is solo play (a local splitscreen game) - only then the game's code is patched
+        // mapspawn.nut: a local splitscreen game - solo play if no match session is up (SoloActivate), the mod loads then
         if (_stricmp(args.argv[0], "solo_session") == 0) {
             if (args.argc >= 2 && atoi(args.argv[1]) != 0) SoloActivate();
             return PLUGIN_STOP;
