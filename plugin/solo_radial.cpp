@@ -5431,7 +5431,16 @@ public:
         // a new game (the local client not connected - a changelevel keeps it) ends Play Solo's; the load Play Solo asked
         // for starts it again (a mark left by a button press that never loaded a map runs out)
         const int connected = EngineClientConnected();
-        if (connected == 0 && g_playSoloSession) { g_playSoloSession = false; Log("solo: a new game - Play Solo's game is over"); }
+        if (connected == 0 && g_playSoloSession) {
+            g_playSoloSession = false;
+            Log("solo: a new game - Play Solo's game is over");
+            // solo.cfg's console settings back to the game's defaults for a game that is not Play Solo's (Play Solo
+            // starting again just ran solo.cfg: leave them)
+            if (!g_playSoloPending) {
+                ServerCommand("ss_force_primary_fullscreen 0; ss_pipsplit 1; in_forceuser 0; sv_quota_stringcmdspersecond 40\n");
+                Log("solo: solo.cfg's splitscreen and command quota settings back to the game's defaults");
+            }
+        }
         if (connected < 0) { static bool logged = false; if (!logged) { logged = true; Log("solo: engine IsConnected not as expected - Play Solo's game ends only with a client leaving"); } }
         if (g_playSoloPending) {
             g_playSoloPending = false;
