@@ -76,7 +76,6 @@ Finishing a map with the badge intact earns that level's badge for good; the lev
 | `mod/vpk/` | Menu and HUD resources packed into `pak02_dir.vpk` (`tools/makevpk.py`; `deploy.ps1` packs it automatically) |
 | `tools/` | Deploy, launch, build and resource generation scripts |
 | `tests/` | Automated tests that run in game (`tests/README.md`) |
-| `docs/` | Research notes and the chamber matrix |
 
 ```powershell
 .\tools\test.ps1 -Name maze_stairs -Map mp_coop_tbeam_maze -TimeoutSec 200   # results: tests/out/<name>/
