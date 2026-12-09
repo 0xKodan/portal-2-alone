@@ -38,6 +38,10 @@
 ::SOLO_HUB_SEEN_TUBES <- 1 << 16
 // the hint pointing at the pause menu's Guide was shown (once ever: a new run keeps it, SoloGuideHintCheck)
 ::SOLO_HUB_SEEN_GUIDE <- 1 << 17
+// the laser hint was shown (once ever, solo/laserhint.nut)
+::SOLO_HUB_SEEN_LASER <- 1 << 18
+// what a new run keeps: the once-ever hints
+::SOLO_HUB_SEEN_KEEP <- SOLO_HUB_SEEN_GUIDE | SOLO_HUB_SEEN_LASER
 
 // keep the engine's own functions (only once each: the root table can outlive a map load)
 if (!("SoloNative" in getroottable())) ::SoloNative <- {}
@@ -112,12 +116,12 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 // but the wave, solo/gesture.nut) is locked again. Nothing to clear (a new player, or calibration loaded again
 // after the run was already cleared) = no-op, so the achievement run state set at the first entry stays.
 ::SoloProgressNewRun <- function() {
-	local any = (SoloProgress.hubSeen & ~SOLO_HUB_SEEN_GUIDE) != 0
+	local any = (SoloProgress.hubSeen & ~SOLO_HUB_SEEN_KEEP) != 0
 	for (local i = 0; i < SoloProgress.masks.len(); i++) if (SoloProgress.masks[i] != 0 || SoloProgress.badges[i] != 0) any = true
 	if (!any) { SoloLog("calibration entered: no course progress to reset"); return }
 	try { SoloAchRunReset() } catch (e) { SoloLog("achievement error: " + e) }   // reads the old progress first
 	for (local i = 0; i < SoloProgress.masks.len(); i++) { SoloProgress.masks[i] = 0; SoloProgress.badges[i] = 0 }
-	SoloProgress.hubSeen = SoloProgress.hubSeen & SOLO_HUB_SEEN_GUIDE   // a new run shows each course reveal once again (not the Guide hint)
+	SoloProgress.hubSeen = SoloProgress.hubSeen & SOLO_HUB_SEEN_KEEP   // a new run shows each course reveal once again (not the once-ever hints)
 	SoloProgressSave()
 	SoloLog("calibration entered: course progress reset")
 }
