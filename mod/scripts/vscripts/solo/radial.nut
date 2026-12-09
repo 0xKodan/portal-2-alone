@@ -348,7 +348,8 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	SoloRadialDo(sig)
 }
 ::SoloRadialDo <- function(sig) {
-	SoloFollowCancel(sig.cmd)   // any other order ends a follow (follow.nut)
+	// any other order ends a follow (follow.nut) - but a portal shot: the follow waits for it, then goes on
+	if (sig.cmd.find("portal_place") == 0) SoloFollowPause(); else SoloFollowCancel(sig.cmd)
 	local ping = SoloSigPing(sig)
 	if (sig.cmd != "look") { SoloUseCancel(); SoloBot.panelWait <- null }
 	if (sig.cmd != "look" && sig.cmd.find("portal") != 0) SoloUse.reach = null   // a button ping re-arms below

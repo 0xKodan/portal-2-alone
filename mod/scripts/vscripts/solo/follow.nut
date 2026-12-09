@@ -1,6 +1,8 @@
 // Follow ping: the ping menu's wait wedge outside stack mode (a wait means nothing there) is "follow" - the plugin sends
 // it as that command and draws its own icon (solo_radial.cpp SignifyFunnelRadial, cmd_follow). The bot walks after the
 // human until another order: any other ping (radial.nut SoloRadialDo) or the stop key (commands.nut SoloCmd_Stop).
+// A portal ping is not such an order: the bot shoots (walking to a spot to shoot from, if it has to) and then goes on
+// following - the follow plans nothing while a shot is under way (SoloFireShotBusy), then plans afresh.
 // It also ends once the bot is in its exit lift (exitlift.nut): the human has their own tube; and when the level is
 // over (badge.nut SoloBadgeDone), for an end that came another way.
 // While it follows the same wedge is "stop following" (follow_stop, its icon crossed out: the plugin hears of the state
@@ -30,6 +32,13 @@
 	SoloLog("follow: off (" + why + ")")
 }
 
+::SoloFollowPause <- function() {
+	if (!SoloFollow.on) return
+	SoloFollow.goal = null   // plan afresh once the shot is done
+	SoloFollow.t = 0.0
+	SoloLog("follow: waiting for a portal shot")
+}
+
 ::SoloFollowStop <- function() {
 	SoloFollowCancel("follow_stop ping")
 	SoloBotStop()
@@ -47,6 +56,8 @@
 	if (::SoloBadgeDone) { SoloFollowCancel("level over"); return }
 	local h = Solo.human, b = Solo.bot
 	if (h == null || b == null || !h.IsValid() || !b.IsValid()) return
+	// a portal shot under way (aiming, or walking to a spot to shoot from): leave the bot to it
+	if (SoloFireShotBusy()) { SoloFollow.goal = null; return }
 	local ho = h.GetOrigin(), bo = b.GetOrigin()
 	local d = SoloFlat(ho - bo).Length(), dz = fabs(ho.z - bo.z)
 	local near = d < SOLO_FOLLOW_NEAR && dz < 48 && !SoloTrace(b.EyePosition(), h.EyePosition(), SoloIgnore()).hit
