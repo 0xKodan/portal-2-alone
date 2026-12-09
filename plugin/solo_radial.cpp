@@ -113,6 +113,7 @@ static bool g_soloPageOpened = false;   // the Play Solo page was opened once th
 static void SoloOptionsDescribe(unsigned int from);
 static void SoloOptionsOpen(char* cmd);
 static void SoloGuideOpen(char* cmd);
+static void SoloResetAsk(unsigned int from);
 
 // the "command" string of a menu button's message (KeyValues "Command" { command = "..." }), writable; null if none
 static char* MessageCommand(void* kv) {
@@ -144,6 +145,8 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
         SoloGuideOpen(cmd);     // becomes "KeyboardMouse" for the pause menu (InGameMainMenu opens the dialog itself)
     } else if (cmd && strncmp(cmd, "SoloSet:", 8) == 0) {
         SettingsCommand(cmd + 8);
+    } else if (cmd && strcmp(cmd, "SoloResetAsk") == 0) {
+        SoloResetAsk(from);     // Options > Play Solo > Reset Play Solo: the game's message box asks first
     } else if (cmd && strncmp(cmd, "SoloReport", 10) == 0) {
         ReportDialogCommand(cmd, from);   // the bug report window's buttons
     }
@@ -398,6 +401,34 @@ static void MpStatsShutdown() {
     if (g_mpStatsDirty) MpStatsSave();
     g_mpStatsOn = false;
     g_mpStatsObj = nullptr;
+}
+
+// ---- Options > Play Solo > Reset Play Solo: what solo play kept about the player, gone ----
+// The progress file (course masks, no-swap badges, the hub's seen flags, the achievement state) and the hub scoreboard
+// file. Without a progress file the next Play Solo starts at calibration, like a new player (SoloCoopStart). Settings and
+// keys stay; the game's own achievements and co-op progress were never the mod's to touch. Each file is kept once as
+// <name>.bak, in case one was reset by mistake. The scripts of a solo map hold the progress while it runs (and would write
+// it back), so a reset asked for during one ends that game first and runs at its LevelShutdown (g_resetPending).
+static bool g_resetPending = false;
+static void SoloResetMove(const char* path) {
+    char bak[MAX_PATH + 80];
+    _snprintf_s(bak, sizeof(bak), _TRUNCATE, "%s.bak", path);
+    if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) return;
+    if (!MoveFileExA(path, bak, MOVEFILE_REPLACE_EXISTING) && !DeleteFileA(path)) {
+        char m[MAX_PATH + 64]; _snprintf_s(m, sizeof(m), _TRUNCATE, "reset: could not remove %s", path); Log(m);
+    }
+}
+static void SoloResetFiles() {
+    char path[MAX_PATH + 64];
+    ProgressPath(path, sizeof(path));
+    SoloResetMove(path);
+    MpStatsPath(path, sizeof(path));
+    SoloResetMove(path);
+    memset(g_mpStats, 0, sizeof(g_mpStats));
+    g_mpStatsLoaded = false;
+    g_mpStatsDirty = false;
+    g_resetPending = false;
+    Log("reset: Play Solo reset - progress, badges, achievement state and hub scoreboard cleared");
 }
 
 // ---- bug report (F8): the mod's log lines from a map the player picks ----
@@ -905,6 +936,7 @@ static bool SoloOptionsRes() {
     std::vector<std::string> names;
     names.push_back("BtnEditBindings");
     for (int i = 0; i < SOLO_SETTING_COUNT; i++) if (g_settings[i].shown) names.push_back(std::string("DrpSolo_") + g_settings[i].key);
+    names.push_back("BtnSoloReset");   // last: Reset Play Solo (SoloResetAsk)
     const int n = static_cast<int>(names.size());
     std::string r = "\"Resource/UI/BaseModUI/KeyboardMouse.res\"\n{\n";
     char buf[512];
@@ -944,12 +976,20 @@ static bool SoloOptionsRes() {
         r += "\t\t}\n\t}\n";
         row++; shown++;
     }
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+        "\t\"BtnSoloReset\"\n\t{\n\t\t\"ControlName\"\t\"BaseModHybridButton\"\n\t\t\"fieldName\"\t\"BtnSoloReset\"\n"
+        "\t\t\"xpos\"\t\"0\"\n\t\t\"ypos\"\t\"%d\"\n\t\t\"wide\"\t\"300\"\n\t\t\"tall\"\t\"20\"\n\t\t\"visible\"\t\"1\"\n\t\t\"enabled\"\t\"1\"\n"
+        "\t\t\"tabPosition\"\t\"0\"\n\t\t\"navUp\"\t\"%s\"\n\t\t\"navDown\"\t\"%s\"\n"
+        "\t\t\"labelText\"\t\"#Solo_OptReset\"\n\t\t\"style\"\t\"DefaultButton\"\n\t\t\"command\"\t\"SoloResetAsk\"\n\t}\n",
+        25 + 25 * row, names[row - 1].c_str(), names[(row + 1) % n].c_str());
+    r += buf;
     // the description on the right, as the advanced video page has it: a title and a text per control, all but the
     // selected one's hidden (SoloOptionsDescribe switches them as the selection moves)
     for (int k = 0; k < n; k++) {
         const char* title = "#L4D360UI_Controller_Edit_Keys_Buttons";
         const char* desc = "#Solo_DescKeys";
-        if (k > 0) {
+        if (k == n - 1) { title = "#Solo_OptReset"; desc = "#Solo_DescReset"; }
+        else if (k > 0) {
             int seen = 0;
             for (int i = 0; i < SOLO_SETTING_COUNT; i++) {
                 if (!g_settings[i].shown) continue;
@@ -3633,7 +3673,7 @@ static void SoloOptionsDescribe(VPANEL from) {
     if (!IPanelOk()) return;
     __try {
         const char* n = PanelName(from);
-        if (!n || (strcmp(n, "BtnEditBindings") != 0 && strncmp(n, "DrpSolo_", 8) != 0 && strncmp(n, "BtnSoloGuide_", 13) != 0)) return;
+        if (!n || (strcmp(n, "BtnEditBindings") != 0 && strcmp(n, "BtnSoloReset") != 0 && strncmp(n, "DrpSolo_", 8) != 0 && strncmp(n, "BtnSoloGuide_", 13) != 0)) return;
         VPANEL frame = IPanelCall<VPANEL>(20, from);   // GetParent
         if (!frame) return;
         const int c = PanelChildCount(frame);
@@ -4205,6 +4245,53 @@ static void ReportNoticeBox(int result) {
     *reinterpret_cast<void(**)()>(data + 0x10) = &ReportNoticeOkPressed;
     reinterpret_cast<SetFn>(Sig(SIG_UiConfirmSetData))(box, data);
 }
+// Options > Play Solo > Reset Play Solo (BtnSoloReset): the game's message box asks first, with Reset and Cancel, over
+// the page (its caller, hidden while the box is up and shown again when it closes). GenericConfirmation::Data_t as above,
+// and (checked in client.dll: SetUsageData copies byte +0x18 to the box's Cancel flag, its OnCommand calls +0x1C with a
+// null check) +0x18 Cancel button on, +0x1C Cancel callback, +0x20 Cancel button text. During a solo map Reset ends the
+// game first (SoloResetFiles at its LevelShutdown).
+static DWORD g_resetAskAt = 0;
+static void SoloResetCancelled() { Log("reset: cancelled"); }
+static void SoloResetConfirmed() {
+    if (g_soloActive) {
+        g_resetPending = true;
+        Log("reset: confirmed - ending the solo game first");
+        ServerCommand("disconnect\n");
+    } else SoloResetFiles();
+}
+static void SoloResetAsk(unsigned int from) {
+    if (GetTickCount() - g_resetAskAt < 1000) return;   // (one press can pass the hook more than once)
+    g_resetAskAt = GetTickCount();
+    char* site = Sig(SIG_UiConfirmOpenSite);
+    if (!site || !Sig(SIG_UiConfirmSetData) || !IPanelOk()) { Log("reset: no message box (a sig missing) - nothing reset"); return; }
+    void* page = nullptr;
+    __try {
+        VPANEL frame = from ? IPanelCall<VPANEL>(20, (VPANEL)from) : 0;   // GetParent: the page's dialog
+        page = frame ? PanelObject(frame, ".?AVKeyboardMouse@BaseModUI@@") : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { page = nullptr; }
+    typedef void* (*SingletonFn)();
+    typedef void* (__thiscall * OpenFn)(void*, const int*, void*, bool, void*);
+    typedef void(__thiscall * SetFn)(void*, const void*);
+    static const int kConfirm = 0xC;
+    void* box = nullptr;
+    __try {
+        void* panel = reinterpret_cast<SingletonFn>(CallTarget(site + 7))();
+        box = panel ? reinterpret_cast<OpenFn>(CallTarget(site + 14))(panel, &kConfirm, page, page != nullptr, nullptr) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { box = nullptr; }
+    if (!box) { Log("reset: no message box - nothing reset"); return; }
+    static char data[0x30];
+    memset(data, 0, sizeof(data));
+    *reinterpret_cast<const char**>(data + 0x0) = "#Solo_ResetTitle";
+    *reinterpret_cast<const char**>(data + 0x4) = g_soloActive ? "#Solo_ResetMsgGame" : "#Solo_ResetMsg";
+    data[0xC] = 1;
+    *reinterpret_cast<void(**)()>(data + 0x10) = &SoloResetConfirmed;
+    *reinterpret_cast<const char**>(data + 0x14) = "#Solo_ResetOk";
+    data[0x18] = 1;
+    *reinterpret_cast<void(**)()>(data + 0x1C) = &SoloResetCancelled;
+    reinterpret_cast<SetFn>(Sig(SIG_UiConfirmSetData))(box, data);
+    Log(g_soloActive ? "reset: asking (during a solo map)" : "reset: asking");
+}
+
 // steps 3 and 5: build the report and send it, then wait for the server (true: still waiting). Sets g_noticeResult.
 // (Its own function: ReportNoticeFrame's __try cannot hold the strings.)
 static bool ReportNoticeSend(DWORD now) {
@@ -5549,7 +5636,7 @@ public:
         g_serverActive = true;
     }
     virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
-    virtual void LevelShutdown() { g_radialMenu = nullptr; g_radialPanel = 0; g_stackPanel = 0; g_edgeRefreshN = 0; MpStatsShutdown(); SoloDeactivate(); g_coopMap = false; g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
+    virtual void LevelShutdown() { g_radialMenu = nullptr; g_radialPanel = 0; g_stackPanel = 0; g_edgeRefreshN = 0; MpStatsShutdown(); if (g_resetPending) SoloResetFiles(); SoloDeactivate(); g_coopMap = false; g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {                                         // 11
