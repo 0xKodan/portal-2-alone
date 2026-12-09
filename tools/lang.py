@@ -80,7 +80,7 @@ TOKENS = {
     "Solo_KeyNow": ("쌓지 않고 실행", "Run without stacking"),
     "Solo_KeySwap": ("스왑", "Swap"),
     "Solo_KeyPeek": ("봇 시점 보기", "Bot's view"),
-    "Solo_KeyReport": ("버그 리포트 저장", "Save bug report"),
+    "Solo_KeyReport": ("버그 리포트", "Bug report"),
     # the pause menu's Guide button (ingamemainmenu_solo.res) and its page (the plugin writes resource/solo/solo_guide.res:
     # SoloGuideRes): a topic per button on the left, its text on the right (written in GLaDOS's voice, talking to the
     # two robots, in Korean and English).

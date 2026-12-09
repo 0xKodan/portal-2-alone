@@ -18,6 +18,7 @@ for d, _, names in os.walk(SRC):
         full = os.path.join(d, n)
         rel = os.path.relpath(full, SRC).replace("\\", "/").lower()
         files.append((rel, open(full, "rb").read()))
+files.sort()
 
 tree = {}
 for rel, data in files:

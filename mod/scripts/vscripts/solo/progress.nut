@@ -413,6 +413,7 @@ Solo.tickFns.append(SoloProgressTick)
 		if (bd != null) bd.Destroy()
 		if (c in SoloSelState.badge) delete SoloSelState.badge[c]
 		if (c in SoloSelState.name) delete SoloSelState.name[c]
+		if (c in SoloSelState.icon) delete SoloSelState.icon[c]
 	}
 	SoloHud("허브 표지판: 게임 원본", 2.0)
 }

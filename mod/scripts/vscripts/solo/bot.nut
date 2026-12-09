@@ -46,12 +46,6 @@
 	SoloBotBrake()
 }
 
-::SoloBotMoveTo <- function(pos) {
-	local t = Time()
-	SoloBot.move = { target = pos, t0 = t, lastCheckT = t, lastCheckPos = Solo.bot.GetOrigin(), jumped = false, stuckChecks = 0 }
-	SoloLog("bot move -> " + SoloVecStr(pos))
-}
-
 ::SoloBotFace <- function(pos) {
 	local a = SoloVecAng(pos - Solo.bot.EyePosition())
 	SoloBotCmd(format("setang %.2f %.2f 0", a[0], a[1]))
