@@ -21,7 +21,7 @@
 		SoloPathStart(s.from, s.target, function(path, partial) : (s) {
 			SoloTest(path == null, "paint_bounce_dry_shelf", "ordinary path " + (path != null))
 			s.stage = 3
-		})
+		}, null)
 		break
 	case 3:
 		local sprayer = Entities.FindByName(null, "paint_sprayer")

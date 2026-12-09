@@ -22,7 +22,7 @@
 		}
 		foreach (p in [Vector(-470, -1632, 898), Vector(-384, -1632, 898), Vector(-470, -1560, 898), Vector(-392, -1620, 898)]) {
 			local tr = SoloTrace(p + Vector(0, 0, 15), p + Vector(0, 0, -17), SoloIgnore())
-			local ez = SoloEntFloorZ(p.x, p.y, 913, 881)
+			local ez = SoloEntFloorZ(p.x, p.y, 913, 881, null)
 			local up = SoloTrace(p + Vector(0, 0, 2), p + Vector(0, 0, SOLO_HEAD + 8), SoloIgnore())
 			local sol = ""
 			foreach (dz in [8.0, 36.0, 64.0]) sol += SoloInEntSolid(p + Vector(0, 0, dz), 0.0) ? "S" : "-"

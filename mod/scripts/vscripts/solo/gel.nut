@@ -177,7 +177,7 @@
 ::SoloGelArcWhy <- ""   // why the last SoloGelArcClear said no (descent diagnostics)
 
 // Validate the feet/head and both sides along the planned arc, including any vertical rise before steering.
-::SoloGelArcClear <- function(s, from, to, flight, delay, vz, board = null) {
+::SoloGelArcClear <- function(s, from, to, flight, delay, vz, board) {
 	local delta = SoloFlat(to - from), dir = SoloNorm(delta)
 	local side = Vector(-dir.y, dir.x, 0) * SOLO_HALF
 	local prev = from
@@ -336,9 +336,9 @@
 ::SoloGelDescentExpand <- function(s, cur) {
 	if (!("descent" in s)) return
 	local lip = s.descent.lip, d = (lip - cur.pos).Length()
-	if (d > SOLO_CELL * 1.5 || !SoloWalkable(cur.pos, lip) || SoloPathCrossesFunnel(s, cur.pos, lip)) return
+	if (d > SOLO_CELL * 1.5 || !SoloWalkable(cur.pos, lip) || SoloPathCrossesFunnel(s, cur.pos, lip, null)) return
 	local launch = { pos = lip, prev = cur, type = "walk", portal = null, g = cur.g + d }
-	foreach (x in s.descent.exits) SoloPathPush(s, launch, x.pos, x.cost, "funnel", x.waypoint)
+	foreach (x in s.descent.exits) SoloPathPush(s, launch, x.pos, x.cost, "funnel", x.waypoint, null)
 }
 
 ::SoloBotGelDescentTick <- function(t, m, descent, o, v) {
@@ -502,7 +502,7 @@
 				if (wait == 0.0) straightWhy = format("too far for the flight (%.0fu in %.2fs)", distance, flight)
 				continue
 			}
-			if (!SoloGelArcClear(s, p, f, flight, wait, SOLO_GEL_SPEED)) {
+			if (!SoloGelArcClear(s, p, f, flight, wait, SOLO_GEL_SPEED, null)) {
 				if (wait == 0.0) straightWhy = "straight arc " + ::SoloGelArcWhy
 				continue
 			}
@@ -575,11 +575,11 @@
 // button (solo_botdrive) goes into the usercmd only inside the movement code, after the player's own pressed buttons
 // were taken from the command: the body jumped, but the paint's bounce-on-jump never saw a press - an ordinary jump,
 // the bounce only on landing (log: "LANDING bounce: an ordinary jump first (rose 39u)", standing on paint mask 5).
-// Released by SoloLater, and again by the hop tick (a new order clears SoloLater's).
+// Released by SoloSysLater (a new order does not clear it), and again by the hop tick.
 ::SoloBotGelJump <- function(wish) {
 	SoloBotDriveWish(wish, 0)
 	SoloBotCmd("+jump")
-	SoloLater(0.1, function() { SoloBotCmd("-jump") })
+	SoloSysLater(0.1, function() { SoloBotCmd("-jump") })
 }
 
 // Running into the take-off. The paint is asked at once and answered while running (no stop to wait for it). A bot
@@ -775,7 +775,7 @@
 	foreach (entry in SoloWallJumpEntries(route, side))
 		if ((cur.pos - entry).Length() <= 32 && SoloClearBetween(cur.pos, entry, 0)) { near = true; break }
 	if (!near) return
-	if (SoloPathCrossesFunnel(s, side.launch, route.land)) return
+	if (SoloPathCrossesFunnel(s, side.launch, route.land, null)) return
 	SoloPathPush(s, cur, route.land, 360.0, "walljump", null, route)
 }
 
@@ -840,7 +840,7 @@
 				SoloLog("wall jump launch " + SoloVecStr(o) + " run " + SoloVecStr(run) + " speed " + format("%.0f", SoloFlat(v).Length()))
 				m.wpT0 = t   // the flight gets its own time (the run-up and paint check used up part of it)
 				SoloBotCmd("+jump")
-				SoloLater(0.1, function() { SoloBotCmd("-jump") })
+				SoloSysLater(0.1, function() { SoloBotCmd("-jump") })
 				return
 			}
 			local lane = off - run * along   // drift off the line through the launch spot

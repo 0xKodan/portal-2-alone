@@ -46,7 +46,7 @@
 	local tr = SoloTrace(top, Vector(x, y, zBottom), SoloIgnore())
 	local f = (tr.hit && tr.frac > 0.0005) ? tr.pos : null   // frac 0 = the probe started inside solid: no floor
 	// an entity floor (panel, platform ...) above the world floor wins (see entfloor.nut)
-	local ez = SoloEntFloorZ(x, y, zTop, f != null ? f.z + 0.5 : zBottom)
+	local ez = SoloEntFloorZ(x, y, zTop, f != null ? f.z + 0.5 : zBottom, null)
 	if (ez != null) f = Vector(x, y, ez)
 	if (f == null) return null
 	// headroom: nothing between the floor and head height (world, and entity solids such as a block above)
@@ -1024,7 +1024,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 
 ::SoloPathDoorsOpenNext <- false
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
-::SoloPathStart <- function(from, goal, done, goalWaypoint = null) {
+::SoloPathStart <- function(from, goal, done, goalWaypoint) {
 	SoloPathCancel()
 	SoloRefreshHazards()
 	SoloEntFloorFresh()
@@ -1070,7 +1070,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	SoloPath.search = null
 }
 
-::SoloPathFinish <- function(s, node, reached, waypoint = null) {
+::SoloPathFinish <- function(s, node, reached, waypoint) {
 	// unwind
 	local raw = []
 	for (local n = node; n != null; n = n.prev) raw.insert(0, n)
@@ -1253,7 +1253,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if (SoloGelFlush(s, t, false)) return
 		if (s.open.len() == 0 || s.expanded >= SoloPath.maxNodes) {
 			if (("gel" in s) && s.gel.nodes.len() > 0) return
-			if (!SoloGelFlush(s, t, true)) SoloPathFinish(s, s.nearest, false)
+			if (!SoloGelFlush(s, t, true)) SoloPathFinish(s, s.nearest, false, null)
 			return
 		}
 		local cur = SoloHeapPop(s.open)
@@ -1267,7 +1267,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			local waypoint = s.goalWaypoint(cur.pos)
 			if (waypoint != null) { s.cur = null; SoloPathFinish(s, cur, true, waypoint); return }
 		} else if (SoloFlat(s.goal - cur.pos).Length() < SOLO_CELL * 1.5 && fabs(s.goal.z - cur.pos.z) < SOLO_JUMP_UP
-			&& SoloClearBetween(cur.pos, s.goal, s.goal.z - cur.pos.z)) { s.cur = null; SoloPathFinish(s, cur, true); return }
+			&& SoloClearBetween(cur.pos, s.goal, s.goal.z - cur.pos.z)) { s.cur = null; SoloPathFinish(s, cur, true, null); return }
 		SoloPathExpand(s, cur)
 		SoloGelQueue(s, cur)
 		s.cur = null
@@ -1305,7 +1305,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 
 // a body moving from a to b (floor points) would pass through an excursion funnel (body centre within its radius):
 // it would be caught and carried off - only funnel edges may go there (mp_coop_tbeam_laser_1: a drop through a beam)
-::SoloPathCrossesFunnel <- function(s, a, b, board = null) {
+::SoloPathCrossesFunnel <- function(s, a, b, board) {
 	if (!("fsegs" in s) || s.fsegs.len() == 0) return false
 	for (local k = 0; k <= 4; k++) {
 		local p = a + (b - a) * (k / 4.0) + Vector(0, 0, 36)
@@ -1318,9 +1318,9 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	}
 	return false
 }
-::SoloPathPush <- function(s, cur, pos, cost, type, portal, gel = null) {
+::SoloPathPush <- function(s, cur, pos, cost, type, portal, gel) {
 	if (SoloInHazard(pos)) return
-	if (portal == null && gel == null && SoloPathCrossesFunnel(s, cur.pos, pos)) return
+	if (portal == null && gel == null && SoloPathCrossesFunnel(s, cur.pos, pos, null)) return
 	if (portal == null && SoloCrossesPlateZone(cur.pos, pos)) return
 	local key = SoloKey(pos)
 	if (key in s.closed) return
@@ -1359,7 +1359,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if (needJump && r.jump * 0.8 < L - len * 0.5) continue
 		if (!SoloClearBetween(p, f, h < 0 ? -h + 4 : 0)) continue
 		if (needJump && SoloTrace(Vector(p.x, p.y, p.z + SOLO_HEAD), Vector(c.x, c.y, p.z + SOLO_HEAD + 48), SoloIgnore()).hit) continue
-		SoloPathPush(s, cur, f, L + 30.0 + (needJump ? 20.0 : 0.0), needJump ? "leapjump" : "leap", null)
+		SoloPathPush(s, cur, f, L + 30.0 + (needJump ? 20.0 : 0.0), needJump ? "leapjump" : "leap", null, null)
 		return
 	}
 }
@@ -1392,7 +1392,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		local type = dz > SOLO_STEP_UP ? "jump" : (dz < -SOLO_STEP_UP ? "drop" : "walk")
 		if (type == "drop" && !SoloDropRoom(p, f)) continue
 		local cost = len + (type == "jump" ? 40 : 0) + (type == "drop" ? 8 + (-dz) * 0.05 : 0)
-		SoloPathPush(s, cur, f, cost, type, null)
+		SoloPathPush(s, cur, f, cost, type, null, null)
 		// a gap right in front (deep drop or nothing): try landing across it, 2-6 cells out
 		if (dz < -SOLO_JUMP_UP) SoloPathLeaps(s, cur, d, len, f.z)
 	}
@@ -1405,7 +1405,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if ("entryOnBridge" in e && e.entryOnBridge) {
 			if (fabs(e.entry.z - p.z) > 8 || !SoloWalkable(p, e.entry)) continue
 		} else if (fabs(e.entry.z - p.z) >= SOLO_JUMP_UP) continue
-		SoloPathPush(s, cur, e.exit, SOLO_PATH_PORTAL_COST, e.type, e.from)
+		SoloPathPush(s, cur, e.exit, SOLO_PATH_PORTAL_COST, e.type, e.from, null)
 	}
 	SoloPathFunnels(s, cur)   // excursion funnels (funnel.nut)
 	SoloGelDescentExpand(s, cur)

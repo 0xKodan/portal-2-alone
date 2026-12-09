@@ -147,7 +147,7 @@
 			SoloFireKeepMove(ping)
 			if (::SoloShotEngine == true) { SoloFireSpotNative(idx, ping, aimAt, Solo.bot.GetOrigin()); return }
 			local spot = SoloFireSpot(aimAt, null)
-			if (spot != null) { SoloFireGo(idx, ping, spot); return }
+			if (spot != null) { SoloFireGo(idx, ping, spot, null); return }
 		}
 		SoloHud(SoloBriefMsg("not_visible", "봇 위치에서 그 지점이 안 보임"), 1.5)
 		SoloFireResume(ping)
@@ -278,7 +278,7 @@
 
 // A floor spot near the bot from which its eye sees `aimAt` (rings around the target, nearest to the bot wins)
 // walk to `spot`, then shoot again (checked anew from there)
-::SoloFireGo <- function(idx, ping, spot, onUnreachable = null) { SoloFireGoVia(idx, ping, spot, [], onUnreachable) }
+::SoloFireGo <- function(idx, ping, spot, onUnreachable) { SoloFireGoVia(idx, ping, spot, [], onUnreachable) }
 // (tail: waypoints after `spot` - a last precise step over a ledge's edge, SoloFireLedgeSpots)
 ::SoloFireGoVia <- function(idx, ping, spot, tail, onUnreachable) {
 	if ("engineChecked" in ping) delete ping.engineChecked
@@ -886,7 +886,7 @@
 				if (SoloBot.move != null) SoloBot.move.nearOnly <- true
 			})
 		}
-	})
+	}, null)
 	if (SoloPath.search != null) SoloPath.search.retry <- function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }
 }
 
@@ -956,7 +956,7 @@
 		local before = path.slice(0, hit.i + 1)
 		SoloLog("doors-open search: the way goes through closed door " + hit.door)
 		SoloBotWaitAtDoor(hit.door, before, before[before.len() - 1].pos, dest, retry, fail)
-	})
+	}, null)
 	::SoloPathDoorsOpenNext = false   // (SoloPathStart took it; never left on for a later search)
 }
 
@@ -1056,7 +1056,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 }
 
 // Walk into a portal (entity). Path to the floor in front of it, then push through it.
-::SoloBotEnterPortal <- function(portal, onPassed = null) {
+::SoloBotEnterPortal <- function(portal, onPassed) {
 	SoloFireClearResume()
 	SoloFling.s = null
 	local n = portal.GetForwardVector(), o = portal.GetOrigin()
@@ -1445,7 +1445,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	return 0.0
 }
 
-::SoloBotPortalStep <- function(t, m, portal, o, v, boostJump = true) {
+::SoloBotPortalStep <- function(t, m, portal, o, v, boostJump) {
 	m.portalInVel <- v
 	local bot = Solo.bot, po = portal.GetOrigin(), pn = portal.GetForwardVector()
 	local wall = fabs(pn.z) < 0.5
@@ -1729,7 +1729,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if (!wp.portal.IsValid() || ((wp.portal in SoloPortal.info) && !SoloPortalOpen(wp.portal))) {
 			SoloBotMoveFail("portal_closed", "봇: 포탈이 닫힘"); return
 		}
-		SoloBotPortalStep(t, m, wp.portal, o, v)
+		SoloBotPortalStep(t, m, wp.portal, o, v, true)
 		return
 	}
 	m.lastOrg = o
@@ -1748,7 +1748,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		// A rising stair can fill the planned drop while the bot is walking to it (mp_coop_catapult_1).
 		// Give the floor geometry time to update, then keep the original destination and arrival action.
 		if (wp.type == "drop" && onGround && "retry" in m && ::SoloReplanBudget > 0 && SoloFlat(wp.pos - o).Length() < 64) {
-			local floorZ = SoloEntFloorZ(wp.pos.x, wp.pos.y, o.z + SOLO_JUMP_UP + 4, wp.pos.z + 24)
+			local floorZ = SoloEntFloorZ(wp.pos.x, wp.pos.y, o.z + SOLO_JUMP_UP + 4, wp.pos.z + 24, null)
 			if (floorZ != null) {
 				if (!("dropChangedAt" in m)) m.dropChangedAt <- t
 				SoloBotVel(Vector(0, 0, v.z))
@@ -1863,7 +1863,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			SoloLog("leap: jump at the edge " + SoloVecStr(o))
 			SoloBotCmd(format("setang 0 %.2f 0", SoloVecAng(SoloFlat(want))[1]))
 			SoloBotCmd("+jump")
-			SoloLater(0.1, function() { SoloBotCmd("-jump") })
+			SoloSysLater(0.1, function() { SoloBotCmd("-jump") })
 			m.lastCheckT = t; m.lastCheckPos = o
 			return
 		}
@@ -1927,7 +1927,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (wp.type == "jump" && !m.jumped && dist < 44 && SoloOnGround(bot)) {
 		m.jumped = true
 		// something low overhead (a light bridge: an entity floor 40-140u above us): jump crouched (36u hull)
-		local low = SoloEntFloorZ(o.x, o.y, o.z + 140, o.z + 40) != null || SoloEntFloorZ(wp.pos.x, wp.pos.y, wp.pos.z + 120, wp.pos.z + 30) != null
+		local low = SoloEntFloorZ(o.x, o.y, o.z + 140, o.z + 40, null) != null || SoloEntFloorZ(wp.pos.x, wp.pos.y, wp.pos.z + 120, wp.pos.z + 30, null) != null
 		// a native jump lifts the feet ~43u (tests/drive_measure): only a step up close to that needs the legs pulled up (crouch-jump)
 		if (low || (SOLO_NATIVE_MOVE && wp.pos.z - o.z > SOLO_DUCKJUMP_ABOVE)) SoloBotDuckJump(); else SoloBotJump()
 		v = bot.GetVelocity()   // keep the jump: the steering below writes v.z back
@@ -1942,7 +1942,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			local beam = SoloLaserAhead(o, dir0, dist, SoloDot(SoloFlat(v), dir0))
 			if (beam != null) {
 				m.laserJumpT <- t
-				local low = SoloEntFloorZ(o.x, o.y, o.z + 140, o.z + 40) != null
+				local low = SoloEntFloorZ(o.x, o.y, o.z + 140, o.z + 40, null) != null
 				if (low || beam.relZ > 26.0) SoloBotDuckJump(); else SoloBotJump()
 				SoloLog(format("bot jump over laser (dist %.0f, h %.0f)", beam.dist, beam.relZ))
 				v = bot.GetVelocity()
@@ -2132,7 +2132,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			if (::SoloShotEngine == true) SoloFireSpotNative(idx, ping, aimAt, Solo.bot.GetOrigin())
 			else {
 				local spot = SoloFireSpot(aimAt, Solo.bot.GetOrigin())
-				if (spot != null) SoloFireGo(idx, ping, spot); else SoloFireResume(ping)
+				if (spot != null) SoloFireGo(idx, ping, spot, null); else SoloFireResume(ping)
 			}
 		} else {
 			if (failKey != null) SoloBrief(failKey)   // (not when shooting again from elsewhere: that says fire_relocate)

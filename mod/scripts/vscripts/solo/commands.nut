@@ -69,7 +69,7 @@
 		if (!::SoloSwapQueued) {
 			::SoloSwapQueued = true
 			SoloHud("제스처가 끝나면 스위치", 1.2)
-			SoloLater(::SoloTauntBusyUntil - Time() + 0.1, function() { ::SoloSwapQueued = false; SoloCmd_Swap() })
+			SoloSysLater(::SoloTauntBusyUntil - Time() + 0.1, function() { ::SoloSwapQueued = false; SoloCmd_Swap() })
 		}
 		return
 	}
@@ -87,7 +87,7 @@
 	local e = null
 	while ((e = Entities.FindByClassname(e, "prop_portal")) != null)
 		if (e.GetOrigin().Length() > 1) SoloServerCmd("cmd1 solo_clientportal " + SoloEntIndex(e))
-	SoloLater(0.1, SoloReportFinish)
+	SoloSysLater(0.1, SoloReportFinish)
 }
 ::SoloReportFinish <- function() {
 	SoloReportState()

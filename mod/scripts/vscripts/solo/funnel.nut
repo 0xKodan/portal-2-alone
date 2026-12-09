@@ -242,7 +242,7 @@
 			if (x.along < a0 + (inside ? -320 : 16)) continue
 			local w = { funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q }
 			local ride = x.along - a0
-			SoloPathPush(s, cur, x.F, (ride >= 0 ? ride * 0.8 : -ride * 2.0) + 40.0 + (x.Q.z - x.F.z) * 0.05, "funnel", w)
+			SoloPathPush(s, cur, x.F, (ride >= 0 ? ride * 0.8 : -ride * 2.0) + 40.0 + (x.Q.z - x.F.z) * 0.05, "funnel", w, null)
 		}
 		// or change into another funnel on the way and get out of that one
 		foreach (xf in fe.xfers) {
@@ -251,7 +251,7 @@
 				if (x.along < xf.toAlong + 16) continue
 				local w = { funnel = true, chain = fe.chain, a1 = xf.from, Q = x.Q,
 					xfer = { funnel = true, chain = xf.chain, seg = xf.segObj, a1 = x.along, Q = x.Q, to = xf.to } }
-				SoloPathPush(s, cur, x.F, (xf.from - a0) * 0.8 + xf.d + (x.along - xf.toAlong) * 0.8 + 80.0, "funnel", w)
+				SoloPathPush(s, cur, x.F, (xf.from - a0) * 0.8 + xf.d + (x.along - xf.toAlong) * 0.8 + 80.0, "funnel", w, null)
 			}
 		}
 	}

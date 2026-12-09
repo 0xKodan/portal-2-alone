@@ -44,7 +44,7 @@ if ("*34" in SoloBrushFloorData) SoloBrushFloorData["*34"].bspYAxis <- true
 		if (f != null) return f
 		if (!tell) continue
 		local tr = SoloTrace(Vector(x, y, 150), Vector(x, y, 100), SoloIgnore())
-		local ez = SoloEntFloorZ(x, y, 150, 100)
+		local ez = SoloEntFloorZ(x, y, 150, 100, null)
 		local why = format("world hit=%s frac=%.3f z=%.1f, entity floor %s", tr.hit ? "yes" : "no", tr.frac, tr.pos.z, ez == null ? "none" : format("%.1f", ez))
 		local fz = ez != null ? ez : (tr.hit ? tr.pos.z : null)
 		if (fz != null) {

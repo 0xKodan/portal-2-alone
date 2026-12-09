@@ -404,7 +404,7 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 }
 
 // Highest entity floor at (x, y) with lo < z <= hi, or null
-::SoloEntFloorZ <- function(x, y, hi, lo, cls = null) {
+::SoloEntFloorZ <- function(x, y, hi, lo, cls) {
 	local key = floor(x / SOLO_EF_CELL).tointeger() + " " + floor(y / SOLO_EF_CELL).tointeger()
 	if (!(key in SoloEntFloor.grid)) return null
 	local bestZ = null

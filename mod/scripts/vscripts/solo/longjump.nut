@@ -29,7 +29,7 @@
 	for (local i = 1; i <= steps; i++) {
 		local t = flight * (i.tofloat() / steps)
 		local p = from + delta * (i.tofloat() / steps) + Vector(0, 0, vz * t - SOLO_GRAVITY * t * t * 0.5)
-		if (SoloInHazard(p) || SoloPathCrossesFunnel(s, prev, p)) return false
+		if (SoloInHazard(p) || SoloPathCrossesFunnel(s, prev, p, null)) return false
 		foreach (z in [6.0, 36.0, 70.0]) {
 			local a = prev + Vector(0, 0, z), b = p + Vector(0, 0, z)
 			if (z != 36.0 && (SoloSegmentBlocked(a, b) || SoloSegmentInEntSolid(a, b, 0.0))) return false

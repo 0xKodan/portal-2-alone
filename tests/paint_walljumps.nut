@@ -36,7 +36,7 @@
 			local wallJump = false
 			foreach (w in partial) if (w.type == "walljump") wallJump = true
 			SoloTest(!wallJump, "paint_walljumps_one_wall", "wall jump offered: " + wallJump)
-		})
+		}, null)
 		break
 	case 6:
 		if (SoloPath.search != null) return

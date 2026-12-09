@@ -23,7 +23,7 @@
 			foreach (wp in partial) if (wp.type == "propulsion") used = true
 			SoloTest(!used, "paint_propulsion_dry_ramp", "propulsion waypoint " + used)
 			s.stage = 3
-		})
+		}, null)
 		break
 	case 3:
 		SoloTestPortal(Solo.human, 0, Vector(326.6, 965.6, 900), Vector(0, 0, 1))

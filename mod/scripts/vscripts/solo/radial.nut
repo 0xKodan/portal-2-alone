@@ -492,7 +492,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		if (portal == null) { SoloHud("가리킨 포탈을 찾지 못함", 1.2); break }
 		SoloLog(sig.cmd + " -> " + portal + " (signify ent " + sig.ent + ")")
 		// portal_exit ("fly"): jump straight in from up high, keeping the fall speed (flings); portal_enter: walk in
-		if (sig.cmd == "portal_exit") SoloBotFlyIntoPortal(portal); else SoloBotEnterPortal(portal)
+		if (sig.cmd == "portal_exit") SoloBotFlyIntoPortal(portal); else SoloBotEnterPortal(portal, null)
 		break
 	case "box_pickup":
 		local cube = SoloSigEntity(sig, SOLO_CUBE_CLASSES, 96)

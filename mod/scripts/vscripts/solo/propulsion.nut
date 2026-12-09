@@ -95,7 +95,7 @@
 		local f = SoloPropulsionFloor(from + dir * (distance + 24), last.z)
 		if (f == null) break
 		if (fabs(f.z - last.z) > SOLO_STEP_UP || SoloInHazard(f) ||
-			!SoloClearBetween(last, f, f.z - last.z) || SoloPathCrossesFunnel(s, last, f)) return null
+			!SoloClearBetween(last, f, f.z - last.z) || SoloPathCrossesFunnel(s, last, f, null)) return null
 		last = f
 	}
 	if (distance < 72 || distance >= 576) return null
@@ -189,7 +189,7 @@
 			(f - s.goal).Length() >= (r.node.pos - s.goal).Length() - SOLO_CELL) continue
 		local flight = SoloFallTime(vz, r.lip.z - f.z)
 		if (flight <= 0 || distance > horizontal * flight || distance < 0.78 * horizontal * flight) continue
-		if (!SoloGelArcClear(s, r.lip, f, flight, 0.0, vz)) continue
+		if (!SoloGelArcClear(s, r.lip, f, flight, 0.0, vz, null)) continue
 		local run = { takeoff = r.node.pos, dir = r.dir, lip = r.lip, length = r.length, step = r.step,
 			slope = r.slope, profile = profile, horizontal = horizontal, samples = r.samples, paint = paint }
 		// Edge costs are in walking-distance units. The boost makes the flight much faster than walking.

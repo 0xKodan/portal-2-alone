@@ -196,15 +196,15 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 ::SoloGuideHintCheck <- function() {
 	if (!SoloProgressUsable() || GetMapName().find("lobby") == null) return
 	if ((SoloProgress.hubSeen & SOLO_HUB_SEEN_GUIDE) != 0) return
-	SoloLater(SOLO_GUIDE_HINT_DELAY, SoloGuideHintShow)
+	SoloSysLater(SOLO_GUIDE_HINT_DELAY, SoloGuideHintShow)
 }
 ::SoloGuideHintShow <- function() {
-	if (!Solo.ready) { SoloLater(1.0, SoloGuideHintShow); return }
+	if (!Solo.ready) { SoloSysLater(1.0, SoloGuideHintShow); return }
 	if ((SoloProgress.hubSeen & SOLO_HUB_SEEN_GUIDE) != 0) return
 	SoloProgress.hubSeen = SoloProgress.hubSeen | SOLO_HUB_SEEN_GUIDE
 	SoloProgressSave()
 	SoloHint("solo_hint_guide", SOLO_GUIDE_HINT, "cancelselect")
-	SoloLater(SOLO_GUIDE_HINT_SECS, function() { SoloHintEnd("solo_hint_guide") })
+	SoloSysLater(SOLO_GUIDE_HINT_SECS, function() { SoloHintEnd("solo_hint_guide") })
 	SoloLog("hub: guide hint shown")
 }
 

@@ -21,7 +21,7 @@
 		SoloPath.budget = P.budgets[P.bi]
 		P.maxFt = 0.0; P.sumFt = 0.0; P.n = 0; P.t0 = t
 		SoloServerCmd("cmd1 solo_perf_begin")
-		SoloPathStart(P.from, P.to, function(path, partial) {})
+		SoloPathStart(P.from, P.to, function(path, partial) {}, null)
 		P.stage = 2; break
 	case 2:
 		if (SoloPath.search != null && t < P.t0 + 40) return

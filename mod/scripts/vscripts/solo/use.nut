@@ -16,7 +16,12 @@
 	chase = null       // pick-up order: { cube, until, tryT, planT, goal, searching, fails, failPos } (SoloUseChaseTick)
 }
 
+// SoloLater: a step of the bot's current order - a new order or stop (SoloUseCancel) drops them all.
+// SoloSysLater: the mod's own upkeep that must run whatever the bot is told meanwhile (a key let go, teams or portals
+// mended, a queued swap, a hint's end, a request's timeout) - never dropped by an order.
 ::SoloLater <- function(delay, fn) { SoloUse.later.append({ t = Time() + delay, fn = fn }) }
+::SoloSysLaterQ <- []
+::SoloSysLater <- function(delay, fn) { ::SoloSysLaterQ.append({ t = Time() + delay, fn = fn }) }
 
 ::SOLO_PEDESTAL_CLASSES <- ["prop_button", "prop_under_button"]
 ::SOLO_FLOOR_BUTTON_CLASSES <- ["prop_floor_button", "prop_floor_cube_button", "prop_floor_ball_button", "prop_under_floor_button"]
@@ -812,7 +817,7 @@ Solo.tickFns.append(SoloLaserTick)
 	::SoloShotReq = req
 	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.bot.entindex(), from.x, from.y, from.z,
 		to.x, to.y, to.z, SOLO_LASER_MASK))
-	SoloLater(0.6, function() : (req) {
+	SoloSysLater(0.6, function() : (req) {
 		if (req.done) return
 		if (::SoloShotReq == req) ::SoloShotReq = null
 		req.cb(false, null)
@@ -2175,14 +2180,21 @@ Solo.tickFns.append(SoloSwapHandTick)
 
 // ---------------------------------------------------------------- tick
 
+// the due entries of a SoloLater / SoloSysLater queue, oldest first (one that throws does not stop the others)
+::SoloLaterRun <- function(q, t) {
+	if (q.len() == 0) return
+	local due = []
+	for (local i = q.len() - 1; i >= 0; i--)
+		if (t >= q[i].t) { due.insert(0, q[i]); q.remove(i) }
+	foreach (j in due) {
+		try { j.fn() } catch (e) { SoloLog("later: a timer failed: " + e) }
+	}
+}
+
 ::SoloUseTick <- function(t) {
 	if (!Solo.ready) return
-	if (SoloUse.later.len() > 0) {
-		local due = []
-		for (local i = SoloUse.later.len() - 1; i >= 0; i--)
-			if (t >= SoloUse.later[i].t) { due.insert(0, SoloUse.later[i]); SoloUse.later.remove(i) }
-		foreach (j in due) j.fn()
-	}
+	SoloLaterRun(::SoloSysLaterQ, t)
+	SoloLaterRun(SoloUse.later, t)
 	SoloCubesScanTick(t)
 	SoloUseTrackHeld(t)
 	SoloHumanHeldTick()

@@ -92,7 +92,7 @@
 		SoloLog("propulsion portal: walking to the loop start " + SoloVecStr(route.start))
 		SoloBotGoToThen(route.start, null, function(ok) : (portal) {
 			if (!ok) return
-			if (!SoloPortalRunPingAt(portal, false)) SoloBotEnterPortal(portal)
+			if (!SoloPortalRunPingAt(portal, false)) SoloBotEnterPortal(portal, null)
 		})
 		SoloHud("봇: 가속 루프 시작점으로 이동", 1.2)
 		return true
@@ -147,7 +147,7 @@
 	}
 	if (r.phase == "probe") {
 		if (r.probe.painted == null && t - r.probe.sent < 0.35) return
-		if (!r.probe.painted) { SoloBotEnterPortal(r.entry); return }
+		if (!r.probe.painted) { SoloBotEnterPortal(r.entry, null); return }
 		r.phase = "run"; m.wpT0 = t
 		m.lastOrg = o; m.lastCheckT = t
 		SoloLog("propulsion portal: " + (r.loop ? "loop" : "fling") + " via " + SoloVecStr(r.a))
