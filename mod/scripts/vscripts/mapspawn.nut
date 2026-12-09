@@ -8,12 +8,23 @@ printl("==== calling mapspawn.nut")
 if (("Entities" in getroottable()) && GetMapName().find("mp_coop_") != null)
 {
 	printl("[SOLO] mapspawn on " + GetMapName())
-	// Solo play is a local splitscreen game on a co-op map. An ordinary online co-op game (hosted here) loads the same
-	// mp_coop_* maps, so the map's name alone cannot tell: the mod waits for the first player and asks IsLocalSplitScreen()
-	// (false until a client is in). Only then it loads, and tells the plugin ("solo_session 1"), which patches the game's
-	// code for solo play only from then on (plugin SoloActivate). Anything else runs the game as it is: nothing of the mod
-	// is loaded, and this check's timer goes away.
+	// Solo play is the game Play Solo started: a local splitscreen game on a co-op map with no match session (the menu's
+	// own co-op games, online and local splitscreen alike, run in one). An ordinary co-op game loads the same mp_coop_*
+	// maps, so the map's name alone cannot tell: the mod waits for the first player and asks IsLocalSplitScreen() (false
+	// until a client is in), then the plugin ("solo_session 1"), which looks for a match session. Only when it finds none
+	// it patches the game's code for solo play (plugin SoloActivate) and answers with SoloGateGo(), which loads the mod.
+	// Anything else runs the game as it is: nothing of the mod is loaded, and this check's timer goes away.
 	::SoloGateDone <- false
+	::SoloGateLoaded <- false
+	::SoloGateGo <- function() {
+		if (::SoloGateLoaded) return
+		::SoloGateLoaded = true
+		// solo/test_config only exists in test deploys (defines SOLO_TEST); a missing include must not
+		// abort the gate before the mod itself is loaded.
+		try { IncludeScript("solo/test_config", getroottable()) } catch (e) {}
+		try { IncludeScript("solo/options", getroottable()) } catch (e) {}   // optional local switches (not shipped)
+		IncludeScript("solo/main", getroottable())
+	}
 	::SoloGateTick <- function() {
 		if (::SoloGateDone || Entities.FindByClassname(null, "player") == null) return
 		::SoloGateDone = true
@@ -25,15 +36,10 @@ if (("Entities" in getroottable()) && GetMapName().find("mp_coop_") != null)
 			printl("[SOLO] not a local splitscreen game - the mod stays off on " + GetMapName())
 			return
 		}
-		// the plugin first, ahead of anything the mod sends while it loads (main.nut's SoloServerCmd reuses this entity)
+		// ask the plugin (main.nut's SoloServerCmd reuses this entity); it answers with SoloGateGo() only for solo play
 		local cmd = Entities.CreateByClassname("point_servercommand")
 		cmd.__KeyValueFromString("targetname", "solo_servercmd")
 		EntFireByHandle(cmd, "Command", "cmd1 solo_session 1", 0, null, null)
-		// solo/test_config only exists in test deploys (defines SOLO_TEST); a missing include must not
-		// abort the gate before the mod itself is loaded.
-		try { IncludeScript("solo/test_config", getroottable()) } catch (e) {}
-		try { IncludeScript("solo/options", getroottable()) } catch (e) {}   // optional local switches (not shipped)
-		IncludeScript("solo/main", getroottable())
 	}
 	local gate = Entities.CreateByClassname("logic_timer")
 	gate.__KeyValueFromString("targetname", "solo_gate")
