@@ -11,7 +11,7 @@ The intended way to play is to **swap as little as possible**. Finish a map with
 ## Installation
 
 ### From a release
-Download the latest version from [Releases](https://github.com/0xKodan/portal-2-alone/releases) and follow the instructions there.
+Download the latest zip from [Releases](https://github.com/0xKodan/portal-2-alone/releases), close Portal 2 and extract it into the Portal 2 folder (Steam: right-click Portal 2 > Manage > Browse local files). To remove the mod, run `Portal 2 Alone uninstall.cmd` from that folder: it deletes only the mod's files and gives back the keys the mod bound.
 
 ### From source
 Requirements: Windows, Portal 2 (Steam), PowerShell, Python 3. Building the plugin yourself requires Visual Studio 2022 (Desktop development with C++).
@@ -21,10 +21,11 @@ Requirements: Windows, Portal 2 (Steam), PowerShell, Python 3. Building the plug
 .\tools\deploy.ps1           # mod/ -> <Portal 2>\update (adds only the mod's own files)
 ```
 - To uninstall, run `.\tools\deploy.ps1 -Uninstall`. It removes exactly the files the mod added.
-- The game is assumed to be at `C:\Program Files (x86)\Steam\steamapps\common\Portal 2` (`tools/common.ps1`).
+- The game is found through your Steam libraries (`tools/common.ps1`); set `PORTAL2_DIR` to point the tools at another copy.
+- `.\tools\release.ps1` builds the release zip in `dist/`.
 
 ## Getting started
-Main menu -> **Co-op** -> **혼자 플레이** (Play Alone). A new player starts at calibration (`mp_coop_start`); after that you start in the hub.
+Main menu -> **Co-op** -> **Play Solo** (홀로 플레이). A new player starts at calibration (`mp_coop_start`); after that you start in the hub.
 - You can also open a map from the console, e.g. `exec solo; ss_map mp_coop_lobby_3`.
 - For development, `.\tools\launch.ps1 -Map mp_coop_doors` launches the game straight into a map.
 
@@ -47,15 +48,17 @@ The game's own ping menu is used as is. The actions offered depend on what you p
 | Ride faith plate | Launches off an Aerial Faith Plate |
 | Ride funnel | Rides an Excursion Funnel |
 | Follow / Countdown | Outside stacking: the bot follows you until you give another order or press stop. While stacking: a wait in the action stack (1-9 s, set with the mouse wheel) |
+| Die | On goo or a deadly pit: the bot jumps into the nearest one it can reach (for when it has to respawn) |
 
 ### Keys
-Only keys that were unbound in your config are used. To undo the binds, enter `exec solo_unbind` in the console.
+The mod binds these keys once, on the first solo map; after that they are yours to change in Options > Keyboard/Mouse > Edit keys (Play Solo). To undo the binds, enter `exec solo_unbind` in the console. Outside Play Solo the keys do nothing (TAB keeps the game's own use).
 
 | Key | Action |
 |---|---|
 | H | Swap (Atlas <-> P-body) |
 | N | Action stack: press once to queue the following pings, press again to run them in order |
-| B | Stop the bot (also clears the stack) |
+| ALT | Hold while pinging during stacking to have the bot do that ping right away instead of queueing it |
+| B | Stop the bot (a running stack stops and stays). While stacking: tap to take the last action off, hold to empty the stack |
 | TAB | Hold to see the bot's view (split screen) |
 | F8 | Bug report: opens a window over the pause menu. Pick the map where the problem happened (from the last 8 maps you played), then describe what went wrong. Send uploads your note and the mod's own log lines from that map (nothing else from your console, and Windows user names in paths are masked) to the developer's report server, and shows a report number. If sending fails, the same text is saved on your desktop instead (`Portal 2 Alone bug report <date time>.txt`) |
 
