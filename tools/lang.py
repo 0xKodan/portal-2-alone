@@ -68,6 +68,9 @@ TOKENS = {
     "Solo_ReportSendFailMsg": ("알 수 없는 오류로 리포트가 전송되지 않았습니다. 대신 바탕 화면에 저장했습니다.",
                                "The report could not be sent because of an unknown error. It was saved on your desktop "
                                "instead."),
+    "Solo_ReportSendFailMsgGame": ("알 수 없는 오류로 리포트가 전송되지 않았습니다. 대신 게임 폴더 안의 portal2 폴더에 저장했습니다.",
+                                   "The report could not be sent because of an unknown error. It was saved in the "
+                                   "portal2 folder inside the game folder instead."),
     "Solo_ReportFailTitle": ("리포트 저장 실패", "Report not saved"),
     "Solo_ReportFailMsg": ("알 수 없는 오류로 리포트가 저장되지 않았습니다.", "The report could not be saved because of an unknown error."),
     # Options > Keyboard/Mouse > Edit keys: the mod's category (scripts/kb_act.lst in pak02_dir.vpk)
