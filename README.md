@@ -25,7 +25,7 @@ Requirements: Windows, Portal 2 (Steam), PowerShell, Python 3. Building the plug
 - `.\tools\release.ps1` builds the release zip in `dist/`.
 
 ## Getting started
-Main menu -> **Co-op** -> **Play Solo** (홀로 플레이). A new player starts at calibration (`mp_coop_start`); after that you start in the hub.
+Main menu -> **Co-op** -> **Play Solo**. A new player starts at calibration (`mp_coop_start`); after that you start in the hub.
 - You can also open a map from the console, e.g. `exec solo; ss_map mp_coop_lobby_3`.
 - For development, `.\tools\launch.ps1 -Map mp_coop_doors` launches the game straight into a map.
 
