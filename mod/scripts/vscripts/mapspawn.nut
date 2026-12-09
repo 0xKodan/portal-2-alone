@@ -23,6 +23,7 @@ if (("Entities" in getroottable()) && GetMapName().find("mp_coop_") != null)
 		// abort the gate before the mod itself is loaded.
 		try { IncludeScript("solo/test_config", getroottable()) } catch (e) {}
 		try { IncludeScript("solo/options", getroottable()) } catch (e) {}   // optional local switches (not shipped)
+		try { IncludeScript("solo/dev", getroottable()) } catch (e) {}   // a developer install (tools/deploy.ps1; not in a release)
 		IncludeScript("solo/main", getroottable())
 	}
 	::SoloGateTick <- function() {

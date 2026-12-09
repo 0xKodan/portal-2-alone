@@ -1,12 +1,13 @@
 // On-screen text (game_text) + ping marker
 
-// Off for recording: ::SOLO_HUD_OFF <- true in the local solo/options.nut (kept by deploy), or live with
-//   script SoloCmd_Hud(0)  /  script SoloCmd_Hud(1)
-::SoloHudOff <- ("SOLO_HUD_OFF" in getroottable()) && ::SOLO_HUD_OFF
+// SoloHud: the bot's status lines, a debugging aid - shown only in a developer install (tools/deploy.ps1 writes
+// solo/dev.nut: ::SOLO_DEV), never in a release; off for recording too: ::SOLO_HUD_OFF <- true in the local
+// solo/options.nut (kept by deploy), or live with   script SoloCmd_Hud(0)  /  script SoloCmd_Hud(1)
+// SoloNotice: a line the player must see (why a swap did not happen): always shown, in the player's language.
+::SoloHudOff <- !("SOLO_DEV" in getroottable()) || (("SOLO_HUD_OFF" in getroottable()) && ::SOLO_HUD_OFF)
 ::SoloCmd_Hud <- function(on) { ::SoloHudOff = !on; SoloLog("hud " + (on ? "on" : "off")) }
 
-::SoloHud <- function(msg, hold) {
-	if (::SoloHudOff) { SoloLog("hud (off): " + msg); return }
+::SoloGameText <- function(msg, hold) {
 	local e = Entities.FindByName(null, "solo_hud")
 	if (e == null) {
 		e = Entities.CreateByClassname("game_text")
@@ -24,7 +25,15 @@
 	e.__KeyValueFromString("message", msg)
 	e.__KeyValueFromString("holdtime", hold.tostring())
 	EntFireByHandle(e, "Display", "", 0, null, null)
+}
+::SoloHud <- function(msg, hold) {
+	if (::SoloHudOff) { SoloLog("hud (off): " + msg); return }
+	SoloGameText(msg, hold)
 	SoloLog("hud: " + msg)
+}
+::SoloNotice <- function(msg, hold) {
+	SoloGameText(msg, hold)
+	SoloLog("notice: " + msg)
 }
 
 // Short-lived marker at a ping location (reuses the stock co-op ping particle if present)
