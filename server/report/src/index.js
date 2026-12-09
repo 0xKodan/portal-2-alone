@@ -144,7 +144,7 @@ async function handleReport(request, env, ctx) {
   const ip = request.headers.get("cf-connecting-ip") || "local";
   const ipHash = (await sha256Hex(`${day}|${addressKey(ip)}`)).slice(0, 32);
 
-  // the cheap checks first, before compressing
+  // the cheap checks first, before compressing (only a quick answer: the insert below is the real check)
   const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE ip_hash = ? AND created > ?")
     .bind(ipHash, now - PER_ADDRESS_SECONDS).first("n");
   if (recent >= PER_ADDRESS) return json(429, { ok: false, error: "too many" });
@@ -164,11 +164,21 @@ async function handleReport(request, env, ctx) {
     version: clip((request.headers.get("x-solo-version") || "").replace(/[^\w.\-+ ]/g, "").trim(), 32),
     lang: clip((request.headers.get("x-solo-lang") || "").replace(/[^a-z]/g, ""), 8),
   };
+  // The limits are checked inside the insert itself: one statement, so two requests at once cannot both pass the
+  // counts above and both get in (SQLite runs one write at a time). No row back: a limit was reached meanwhile.
   const row = await env.DB.prepare(
     "INSERT INTO reports (created, ip_hash, version, lang, map, note, size, stored, body) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+      "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? " +
+      "WHERE (SELECT COUNT(*) FROM reports WHERE ip_hash = ? AND created > ?) < ? " +
+      "AND (SELECT COUNT(*) FROM reports WHERE created > ?) < ? " +
+      "AND (SELECT COALESCE(SUM(stored), 0) FROM reports WHERE created > ?) < ? " +
+      "RETURNING id",
   ).bind(now, ipHash, info.version, info.lang, info.map, clip(info.note, NOTE_KEEP), buf.byteLength,
-    packed.byteLength, packed).first();
+    packed.byteLength, packed,
+    ipHash, now - PER_ADDRESS_SECONDS, PER_ADDRESS,
+    now - 86400, PER_DAY,
+    now - 86400, PER_DAY_STORED).first();
+  if (!row) return json(429, { ok: false, error: "too many" });
   const id = row.id;
   ctx.waitUntil(postDiscord(env, id, info, body).catch((e) => console.log(`discord: ${e}`)));
   return json(200, { ok: true, id });
