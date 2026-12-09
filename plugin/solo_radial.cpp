@@ -3496,6 +3496,17 @@ static unsigned char* g_qiStub = nullptr;
 static bool g_qiPatched = false;
 static char* g_qiSite = nullptr;
 static unsigned char g_qiOrig[8];
+// The plugin's own code stubs (trampolines): allocated writable, filled, then made execute-only-read (never writable and
+// executable at once, which virus scanners flag); ExecOpen makes one writable again for a rewrite.
+static unsigned char* ExecAlloc(size_t n) {
+    return static_cast<unsigned char*>(VirtualAlloc(nullptr, n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+}
+static void ExecOpen(void* p, size_t n) { DWORD old; VirtualProtect(p, n, PAGE_READWRITE, &old); }
+static void ExecSeal(void* p, size_t n) {
+    DWORD old;
+    VirtualProtect(p, n, PAGE_EXECUTE_READ, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, n);
+}
 static void QuickInfoPatch() {
     if (g_qiPatched || !g_client) return;
     char* at = Sig(SIG_QuickInfoPlayerTest);
@@ -3503,8 +3514,9 @@ static void QuickInfoPatch() {
     if (!at || !engLoad) { Log("hud: quickinfo code not found - bot reticle stays"); return; }
     unsigned char eng[6];   // mov ecx, [engine client]
     memcpy(eng, engLoad, sizeof(eng));
-    if (!g_qiStub) g_qiStub = reinterpret_cast<unsigned char*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    if (!g_qiStub) g_qiStub = ExecAlloc(64);
     if (!g_qiStub) return;
+    ExecOpen(g_qiStub, 64);
     memcpy(g_qiOrig, at, sizeof(g_qiOrig));
     unsigned exitVa = (unsigned)(size_t)RelTarget(at + 4), backVa = (unsigned)(size_t)(at + 8);
     unsigned char* q = g_qiStub;
@@ -3517,7 +3529,7 @@ static void QuickInfoPatch() {
     q[22] = 0x83; q[23] = 0xF8; q[24] = 0x01;                             // cmp eax, 1
     q[25] = 0x0F; q[26] = 0x84; *reinterpret_cast<int*>(q + 27) = rel(q + 25, exitVa, 6);   // je exit
     q[31] = 0xE9; *reinterpret_cast<int*>(q + 32) = rel(q + 31, backVa, 5);              // jmp back
-    FlushInstructionCache(GetCurrentProcess(), g_qiStub, 64);
+    ExecSeal(g_qiStub, 64);
     unsigned char jmp[8] = { 0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90 };
     *reinterpret_cast<int*>(jmp + 1) = (int)((unsigned)(size_t)g_qiStub - ((unsigned)(size_t)at + 5));
     if (HudWrite(at, jmp, sizeof(jmp))) { g_qiPatched = true; g_qiSite = at; Log("hud: bot view's portal reticle hidden"); }
@@ -3828,7 +3840,7 @@ static bool SoloReportRes() {
     for (int i = 0; i < n; i++) {
         char cmd[32]; _snprintf_s(cmd, sizeof(cmd), _TRUNCATE, "SoloReportMap%d", i);
         std::string label = ReportMapLabel(g_reportMaps[i].map);
-        for (char& c : label) if (c == '"') c = '\'';
+        for (char& c : label) if (c == '"' || c == '\\') c = c == '"' ? '\'' : '/';   // (a workshop map has backslashes, which KeyValues reads as escapes)
         r += ReportResButton(names[i].c_str(), 50 + 22 * i, 478, true, names[(i + n - 1) % n].c_str(), names[(i + 1) % n].c_str(),
                              label, cmd);
     }
@@ -4795,9 +4807,10 @@ static void PatchWaitWheel() {
         return;
     }
     if (!g_armTramp) {
-        g_armTramp = static_cast<unsigned char*>(VirtualAlloc(nullptr, 16, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        g_armTramp = ExecAlloc(16);
         if (!g_armTramp) return;
     }
+    ExecOpen(g_armTramp, 16);
     g_radialArm = arm;
     g_kvGetString = getString;
     g_setImageFn = setImage;
@@ -4808,6 +4821,7 @@ static void PatchWaitWheel() {
     g_armTramp[5] = 0xE9;
     unsigned rel = reinterpret_cast<unsigned>(arm + 5) - reinterpret_cast<unsigned>(g_armTramp + 10);
     memcpy(g_armTramp + 6, &rel, 4);
+    ExecSeal(g_armTramp, 16);
     unsigned char jmp[5] = { 0xE9 };
     rel = reinterpret_cast<unsigned>(&RadialArmHook) - reinterpret_cast<unsigned>(arm + 5);
     memcpy(jmp + 1, &rel, 4);
@@ -5068,13 +5082,14 @@ static int __fastcall SndViewEntityHook(void* self, void*, int slot) {
 static bool SndDetour(int i, char* at, void* to) {
     if (!at || g_sndDetour[i]) return g_sndDetour[i] != nullptr;
     if (!g_sndTramp[i]) {
-        unsigned char* t = static_cast<unsigned char*>(VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        unsigned char* t = ExecAlloc(32);
         if (!t) return false;
         const int n = kSndTrampLen[i];
         memcpy(t, at, n);
         t[n] = 0xE9;
         const int back = static_cast<int>((at + n) - reinterpret_cast<char*>(t + n + 5));
         memcpy(t + n + 1, &back, 4);
+        ExecSeal(t, 32);
         g_sndTramp[i] = t;
     }
     memcpy(g_sndDetourOrig[i], at, 5);
@@ -5389,14 +5404,16 @@ static void PatchAchCheck() {
     g_mmGetString = reinterpret_cast<MmGetStringFn>(RelTarget(fn + 0x47));
     if (strcmp(g_mmKeyName, "name") != 0) { Log("achievements: the game's write check differs - its own rules stay"); return; }
     if (!g_mmCheckTramp) {
-        g_mmCheckTramp = static_cast<unsigned char*>(VirtualAlloc(nullptr, 16, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        g_mmCheckTramp = ExecAlloc(16);
         if (!g_mmCheckTramp) return;
     }
     memcpy(g_mmCheckOrig, fn, 9);
+    ExecOpen(g_mmCheckTramp, 16);
     memcpy(g_mmCheckTramp, fn, 9);
     g_mmCheckTramp[9] = 0xE9;
     const int back = static_cast<int>((fn + 9) - reinterpret_cast<char*>(g_mmCheckTramp + 14));
     memcpy(g_mmCheckTramp + 10, &back, 4);
+    ExecSeal(g_mmCheckTramp, 16);
     unsigned char jmp[5] = { 0xE9 };
     const int rel = static_cast<int>(reinterpret_cast<char*>(&AchCheckHook) - (fn + 5));
     memcpy(jmp + 1, &rel, 4);
