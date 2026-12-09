@@ -195,8 +195,10 @@ if (!("SoloSwapPlace" in getroottable())) ::SoloSwapPlace <- false
 	}
 	local j = R.cur
 	if (j.phase == "aim") {
+		local gun = SoloGunOf(j.shooter)
 		SoloPortalExpect(j.shooter, j.idx)
-		EntFireByHandle(SoloGunOf(j.shooter), j.idx == 0 ? "FirePortal1" : "FirePortal2", "", 0, null, null)
+		if (gun != null) EntFireByHandle(gun, j.idx == 0 ? "FirePortal1" : "FirePortal2", "", 0, null, null)
+		else SoloLog("swap: re-fire skipped - " + j.shooter + " has no gun")
 		j.phase = "back"; R.until = t + 0.07
 	} else {
 		local s = j.shooter

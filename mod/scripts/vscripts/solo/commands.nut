@@ -115,7 +115,8 @@
 	if (search != null) printl(format("[SOLO-REPORT] path search goal=%s expanded=%d elapsed=%.2fs",
 		SoloVecStr(search.goal), search.expanded, Time() - search.t0))
 	foreach (portal, k in SoloPortal.info)
-		printl("[SOLO-REPORT] portal " + portal + " group=" + k.group + " #" + k.idx + " firer=" + k.firer + " team=" + portal.GetTeam() + " open=" + k.open + " at " + SoloVecStr(portal.GetOrigin()) + " normal " + SoloVecStr(portal.GetForwardVector()))
+		if (!portal.IsValid()) printl("[SOLO-REPORT] portal (gone) group=" + k.group + " #" + k.idx + " open=" + k.open)
+		else printl("[SOLO-REPORT] portal " + portal + " group=" + k.group + " #" + k.idx + " firer=" + k.firer + " team=" + portal.GetTeam() + " open=" + k.open + " at " + SoloVecStr(portal.GetOrigin()) + " normal " + SoloVecStr(portal.GetForwardVector()))
 	local g = null
 	while ((g = Entities.FindByClassname(g, "weapon_portalgun")) != null)
 		printl("[SOLO-REPORT] gun " + g + " name=" + g.GetName() + " holder=" + SoloOwnerOfGun(g) + " team=" + g.GetTeam())

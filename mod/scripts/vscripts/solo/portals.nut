@@ -238,7 +238,7 @@
 }
 // The portal in `player`'s current set (the group their gun controls)
 ::SoloPortalOf <- function(player, idx) { return SoloPortalOfGroup(SoloLinkageOf(player), idx) }
-::SoloPortalOpen <- function(p) { return p != null && SoloPortal.info[p].open }
+::SoloPortalOpen <- function(p) { return p != null && (p in SoloPortal.info) && SoloPortal.info[p].open }
 
 ::SoloGunOf <- function(player) {
 	local g = null
