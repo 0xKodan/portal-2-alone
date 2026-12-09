@@ -69,7 +69,7 @@ TOKENS = {
                           "The current game ends and you go back to the main menu. The next Play Solo starts from "
                           "calibration.\\n\\nThis cannot be undone. Reset?"),
     "Solo_ResetOk": ("초기화", "Reset"),
-    # the bug report window (F8: the plugin writes resource/solo/solo_report.res, SoloReportRes)
+    # the bug report window (F8: the plugin builds (in memory) resource/solo/solo_report.res, SoloReportRes)
     "Solo_ReportTitle": ("버그 리포트", "Bug report"),
     "Solo_ReportPickInfo": ("최근 진행한 8개의 맵 중 문제가 발생했던 맵을 선택해 주세요.",
                             "Pick the map where the problem happened, from the last 8 maps you played."),
@@ -100,7 +100,7 @@ TOKENS = {
     "Solo_KeySwap": ("스왑", "Swap"),
     "Solo_KeyPeek": ("봇 시점 보기", "Bot's view"),
     "Solo_KeyReport": ("버그 리포트", "Bug report"),
-    # the pause menu's Guide button (ingamemainmenu_solo.res) and its page (the plugin writes resource/solo/solo_guide.res:
+    # the pause menu's Guide button (ingamemainmenu_solo.res) and its page (the plugin builds resource/solo/solo_guide.res in memory:
     # SoloGuideRes): a topic per button on the left, its text on the right. The texts are the author's own (GLaDOS
     # talking to the two robots), Korean and English.
     "Solo_GuideButton": ("가이드", "Guide"),

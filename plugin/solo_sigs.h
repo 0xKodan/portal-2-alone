@@ -107,7 +107,11 @@ enum SoloSigWhere { SIG_CODE, SIG_DATA };
     X(RadialMenuReload, "client.dll", "8B 0D ?? ?? ?? ?? 56 33 F6 3B CE 74 05 E8 ?? ?? ?? ?? 68 ?? ?? ?? ?? B9 ?? ?? ?? ?? 89 35 ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 3B CE 74 05 E8 ?? ?? ?? ?? 68", 0, SIG_CODE) \
     /* matchmaking.dll: may this stat or award be written ("Stats and achievements are disabled: cheats turned on in */ \
     /* this app session"): match session -> settings -> GetInt("game/sv_cheats") (AchCheckHook) */ \
-    X(MmAchCheck, "matchmaking.dll", "55 8B EC 8B 0D ?? ?? ?? ?? 8B 01 8B 50 30 FF D2 85 C0 74 ?? 8B 10 8B C8 8B 42 04 FF D0 6A 00 68 ?? ?? ?? ??", 0, SIG_CODE)
+    X(MmAchCheck, "matchmaking.dll", "55 8B EC 8B 0D ?? ?? ?? ?? 8B 01 8B 50 30 FF D2 85 C0 74 ?? 8B 10 8B C8 8B 42 04 FF D0 6A 00 68 ?? ?? ?? ??", 0, SIG_CODE) \
+    /* client.dll: KeyValues::LoadFromFile(fs, name, pathID, ...) - the Play Solo pages' .res come from memory */ \
+    /* client.dll: the key list's Use defaults (BaseModUI keybindings: unbindall, then cfg/config_default.cfg) */ \
+    X(KeysUseDefaults, "client.dll", "55 8B EC 81 EC 80 03 00 00 53 56 8B D9 8B 0D ?? ?? ?? ?? 8B 41 04 8B 50 08 6A 00 83 C1 04 68 ?? ?? ?? ?? 68 ?? ?? ?? ?? FF D2 8B F0 85 F6 0F 84 ?? ?? ?? ?? 57 8B CB C6 83 E8 12 00 00 01 E8", 0, SIG_CODE) \
+    X(KvLoadFromFile, "client.dll", "55 8B EC 83 EC 40 53 8B 5D 0C 56 57 8B 7D 08 8B 07 8B 50 08 89 4D F0 8B 4D 10 51 68 ?? ?? ?? ?? 53 8B CF FF D2", 0, SIG_CODE)
 
 enum SoloSigId {
 #define SOLO_SIG_ID(id, dll, pattern, offset, where) SIG_##id,
