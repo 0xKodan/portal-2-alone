@@ -144,6 +144,15 @@
 // shove a cube off it, then "close". Players walk through them, but their boxes became shut-door obstacles across the
 // exit corridor and the bot waited in front of an open exit door. (VScript cannot read spawnflags, so by name.)
 ::SOLO_DOOR_SKIP_ANY <- ["stair_ramp_door"]
+// Names containing these are left out on every map. mp_coop_teambts: the circuit breaker lever knobs
+// ("lever_N-push_button_knob") are func_door_rotating. A shut knob became a shut-door obstacle on the wall under the
+// lever, so a move ping below it came out partial and the bot said it would go on "once the door opens" - the lever.
+::SOLO_DOOR_SKIP_PART <- ["push_button_knob"]
+::SoloDoorSkipped <- function(n, skip) {
+	foreach (s in skip) if (n == s) return true
+	foreach (s in SOLO_DOOR_SKIP_PART) if (n.find(s) != null) return true
+	return false
+}
 ::SOLO_DOOR_SKIP <- {
 	mp_coop_paint_crazy_box = ["exit_ramp_box_push_door", "fling_lift_box_push_door"]
 }
@@ -172,9 +181,8 @@
 	foreach (cls in SOLO_DOOR_CLASSES) {
 		local e = null
 		while ((e = Entities.FindByClassname(e, cls)) != null) {
-			local n = e.GetName(), left = false
-			foreach (s in skip) if (n == s) left = true
-			if (left) {
+			local n = e.GetName()
+			if (SoloDoorSkipped(n, skip)) {
 				if (e in SoloDoors) delete SoloDoors[e]   // (scanned before the skip existed: a script reload)
 				continue
 			}
@@ -199,6 +207,7 @@
 ::SoloDoorFull <- {}
 ::SOLO_DOOR_OPEN_WAIT <- 0.7   // no OnFullyOpen seen this long after OnOpen: take it as open anyway
 ::SoloDoorState <- function(door) {
+	if (SoloDoorSkipped(door.GetName(), [])) return   // (outputs added before a skip existed: a script reload)
 	if (!(door in SoloDoors) || !SoloDoors[door]) {
 		SoloLog("door open: " + door)
 		SoloDoorOpenAt[door] <- Time(); SoloDoorFull[door] <- false
@@ -209,6 +218,7 @@
 	SoloDoors[door] <- true
 }
 ::SoloDoorShut <- function(door) {
+	if (SoloDoorSkipped(door.GetName(), [])) return
 	if (!(door in SoloDoors) || SoloDoors[door]) SoloLog("door shut: " + door)
 	SoloDoors[door] <- false
 	if (door in SoloDoorOpenAt) delete SoloDoorOpenAt[door]
