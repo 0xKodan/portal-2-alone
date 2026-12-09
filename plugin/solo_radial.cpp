@@ -421,7 +421,10 @@ static std::vector<ReportMap> g_reportMaps;   // newest first
 static void ReportDialogOpen();
 static int g_reportTries = 0;                     // GameFrame retries while the end line is not in the log yet
 static const int SOLO_REPORT_TRIES = 90;          // every 4 ticks: about 6 s at 60 ticks/s
-static const long SOLO_REPORT_TAIL = 32L << 20;   // read at most the log's last 32 MB
+static const long long SOLO_REPORT_TAIL = 32LL << 20;   // read at most the log's last 32 MB
+static const long long SOLO_REPORT_PEEK = 1LL << 20;    // while waiting for the end line: only the last 1 MB is looked at
+static const long long SOLO_LOG_ROTATE = 64LL << 20;    // a log past this at game start is moved aside (SoloLogRotate)
+static const size_t SOLO_REPORT_SEND_MAX = 900 * 1024;  // the report server takes 1 MB at most (server/report MAX_BYTES)
 
 static void GameDirFile(const char* rel, char* out, size_t size) {
     char dll[MAX_PATH] = {0};
@@ -435,29 +438,62 @@ static void GameDirFile(const char* rel, char* out, size_t size) {
 
 static bool StartsWith(const std::string& s, const char* p) { return s.compare(0, strlen(p), p) == 0; }
 
-// "...\Users\name\..." / ".../users/name/..." -> "...\Users\***\..."
+// "...\Users\name\..." / ".../users/name/..." / "\\Users\\name" / "/home/name/..." -> "...\Users\***\..."
+// A name runs to the next path separator or quote (it may hold spaces: "John Doe").
 static void MaskUserNames(std::string& s) {
-    for (size_t i = 0; i + 6 < s.size(); i++) {
-        if ((s[i] != '\\' && s[i] != '/') || _strnicmp(s.c_str() + i + 1, "users", 5) != 0) continue;
-        char sep = s[i + 6];
-        if (sep != '\\' && sep != '/') continue;
-        size_t a = i + 7, b = a;
-        while (b < s.size() && s[b] != '\\' && s[b] != '/' && s[b] != '"' && s[b] != '\'' && s[b] != ' ') b++;
-        if (b > a) { s.replace(a, b - a, "***"); i = a + 2; }
+    auto sep = [](char c) { return c == '\\' || c == '/'; };
+    for (size_t i = 0; i < s.size(); i++) {
+        if (!sep(s[i])) continue;
+        size_t w = i + 1;
+        while (w < s.size() && sep(s[w])) w++;   // (a doubled separator: "C:\\Users\\name")
+        size_t len = 0;
+        if (_strnicmp(s.c_str() + w, "users", 5) == 0) len = 5;
+        else if (_strnicmp(s.c_str() + w, "home", 4) == 0) len = 4;
+        if (!len || w + len >= s.size() || !sep(s[w + len])) continue;
+        size_t a = w + len;
+        while (a < s.size() && sep(s[a])) a++;
+        size_t b = a;
+        while (b < s.size() && !sep(s[b]) && s[b] != '"' && s[b] != '\'') b++;
+        if (b > a) s.replace(a, b - a, "***");
+        i = a + 2;
     }
 }
 
-static void ReportReadLog(std::string& text) {
+// portal2/SAVE holds the mod's progress, stats and settings files; a PC that never saved a game has none
+static void SoloSaveDirMake() {
+    char path[MAX_PATH + 64];
+    GameDirFile("SAVE", path, sizeof(path));
+    if (CreateDirectoryA(path, nullptr)) Log("save: made portal2/SAVE");
+}
+
+// The log keeps growing over every session (con_logfile appends): at game start (the plugin's Load, before solo.cfg
+// opens it) a log past SOLO_LOG_ROTATE is moved to solo_console.old.log, the one before it dropped.
+static void SoloLogRotate() {
+    char path[MAX_PATH + 64], old[MAX_PATH + 64];
+    GameDirFile("solo_console.log", path, sizeof(path));
+    GameDirFile("solo_console.old.log", old, sizeof(old));
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &a)) return;
+    const long long size = ((long long)a.nFileSizeHigh << 32) | a.nFileSizeLow;
+    if (size <= SOLO_LOG_ROTATE) return;
+    Log(MoveFileExA(path, old, MOVEFILE_REPLACE_EXISTING) ? "log: solo_console.log was too big - moved to solo_console.old.log"
+                                                          : "log: solo_console.log is too big but could not be moved");
+}
+
+// the log's last `tail` bytes (64-bit offsets: a log past 2 GB is read too)
+static void ReportReadLog(std::string& text, long long tail = SOLO_REPORT_TAIL) {
     char logPath[MAX_PATH + 64];
     GameDirFile("solo_console.log", logPath, sizeof(logPath));
     text.clear();
     FILE* f = nullptr;
     if (fopen_s(&f, logPath, "rb") != 0 || !f) return;
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f), from = size > SOLO_REPORT_TAIL ? size - SOLO_REPORT_TAIL : 0;
-    fseek(f, from, SEEK_SET);
+    _fseeki64(f, 0, SEEK_END);
+    const long long size = _ftelli64(f);
+    if (size <= 0) { fclose(f); return; }
+    const long long from = size > tail ? size - tail : 0;
+    _fseeki64(f, from, SEEK_SET);
     text.resize((size_t)(size - from));
-    if (!text.empty()) text.resize(fread(&text[0], 1, text.size(), f));
+    text.resize(fread(&text[0], 1, text.size(), f));
     fclose(f);
 }
 
@@ -514,8 +550,14 @@ static void ReportKeep(const std::string& text, size_t start, size_t stop, std::
 // true once the end line was found (the maps are cut then); with force they are cut anyway
 static bool ReportWrite(bool force) {
     std::string text;
-    ReportReadLog(text);
     std::string endLine = std::string("[SOLO-REPORT] end ") + g_reportId;
+    // the end line comes in at the log's end: look there first (this runs every 4 ticks while waiting), and read the
+    // whole tail only once it is in or the wait is over
+    if (!force) {
+        ReportReadLog(text, SOLO_REPORT_PEEK);
+        if (text.rfind(endLine) == std::string::npos) return false;
+    }
+    ReportReadLog(text);
     size_t endAt = text.rfind(endLine);
     bool found = endAt != std::string::npos;
     if (!found && !force) return false;
@@ -2130,14 +2172,15 @@ static void HandleFireSpotsCmd(const CCommand& args) {
         "script if (\"SoloFireSpotsDone\" in getroottable()) SoloFireSpotsDone(%d,%d,%d,[", reqId, outMode, checked);
     for (size_t i = 0; i < spots.size() && pos > 0 && pos < (int)sizeof(line) - 80; i++) {
         const auto& s = spots[i];
-        if (i > 0) line[pos++] = ',';
-        if (s.hasWalk) {
-            pos += _snprintf_s(line + pos, sizeof(line) - pos, _TRUNCATE,
-                "[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]", s.pos[0], s.pos[1], s.pos[2], s.walk[0], s.walk[1], s.walk[2]);
-        } else {
-            pos += _snprintf_s(line + pos, sizeof(line) - pos, _TRUNCATE,
-                "[%.1f,%.1f,%.1f]", s.pos[0], s.pos[1], s.pos[2]);
-        }
+        // each spot into a buffer of its own first: one that does not fit is left out whole (a cut one, or _TRUNCATE's
+        // -1 added to pos, would break the script line)
+        char one[200];
+        const int n = s.hasWalk
+            ? _snprintf_s(one, sizeof(one), _TRUNCATE, "%s[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]", i > 0 ? "," : "", s.pos[0], s.pos[1], s.pos[2], s.walk[0], s.walk[1], s.walk[2])
+            : _snprintf_s(one, sizeof(one), _TRUNCATE, "%s[%.1f,%.1f,%.1f]", i > 0 ? "," : "", s.pos[0], s.pos[1], s.pos[2]);
+        if (n <= 0 || pos + n >= (int)sizeof(line) - 4) break;
+        memcpy(line + pos, one, (size_t)n + 1);
+        pos += n;
     }
     if (pos > 0 && pos < (int)sizeof(line) - 4) {
         _snprintf_s(line + pos, sizeof(line) - pos, _TRUNCATE, "])\n");
@@ -3683,6 +3726,24 @@ static std::string ReportBuild(const std::string& note) {
     Log(msg);
     return out;
 }
+// the report as sent: past the server's limit, lines are dropped from the front of the map's lines (the state dump at
+// the end matters most); the saved files keep all of it
+static std::string ReportForSending(const std::string& out) {
+    if (out.size() <= SOLO_REPORT_SEND_MAX) return out;
+    // the header and note end at the first blank line after "Player's note" (or the first blank line)
+    size_t head = out.find("\n-------------\n\n");
+    if (head != std::string::npos) head += 16;
+    else { head = out.find("\n\n"); head = head != std::string::npos ? head + 2 : 0; }
+    if (head > SOLO_REPORT_SEND_MAX / 2) head = 0;
+    const size_t keep = SOLO_REPORT_SEND_MAX - head - 64;
+    size_t cut = out.size() - keep;
+    const size_t nl = out.find('\n', cut);
+    if (nl != std::string::npos) cut = nl + 1;
+    char note[64];
+    _snprintf_s(note, sizeof(note), _TRUNCATE, "(%d KB of earlier lines cut to fit)\n", (int)((cut - head) / 1024));
+    Log("report: too big to send whole - the earliest lines cut");
+    return out.substr(0, head) + note + out.substr(cut);
+}
 static bool ReportSaveDesktop(const std::string& out) {
     bool onDesktop = false;
     const std::wstring file = ReportDesktopFile(g_reportTime, onDesktop);
@@ -3838,9 +3899,11 @@ static void* ReportOpenWindow(int type, void* caller, bool hidePrevious) {
     return panel ? reinterpret_cast<OpenFn>(CallTarget(site + 14))(panel, &type, caller, hidePrevious, nullptr) : nullptr;
 }
 static bool g_reportMenuSeen = false;   // F8: the pause menu came up (and was hidden at once)
+static int g_reportMenuReshown = 0;     // F8: times the hidden pause menu was shown again (ReportDialogFrame; a few at most)
 static void ReportDialogOpen() {
     g_reportPage = 1;
     g_reportMenuSeen = false;
+    g_reportMenuReshown = 0;
     PatchKbmTitle();
     if (!g_kbmTitleCall || !IPanelOk() || !SoloReportRes()) { Log("report: no window (the dialog hook or vgui is missing)"); return; }
     ServerCommand("gameui_activate\n");
@@ -3870,11 +3933,12 @@ static void ReportDialogFrame() {
             // the pause menu only carries the dialog: hidden as soon as it shows, so only the blurred game is seen
             // until the dialog is up (the dialog hides it too, and its Done / Esc shows it again)
             if (IPanelCall<bool>(15, m)) { PanelSetVisible(m, false); g_reportMenuSeen = true; }
-            else if (!g_reportMenuSeen && GetTickCount() - g_reportDialogAt > 400) {
+            else if (!g_reportMenuSeen && GetTickCount() - g_reportDialogAt > 400 && g_reportMenuReshown < 3) {
                 // the menu was left hidden (it keeps its own visibility while the game UI is away): shown, so the
                 // game takes it as up, and hidden again next frame like any other time
                 PanelSetVisible(m, true);
-                g_reportDialogAt = GetTickCount() - 200;   // (no endless loop: the 5 s limit still counts from here)
+                g_reportDialogAt = GetTickCount() - 200;   // (three times at most: then the 5 s limit ends it)
+                ++g_reportMenuReshown;
                 Log("report: the pause menu was left hidden - shown again");
             }
             if (!g_reportMenuSeen) { g_reportDialogStep = 1; return; }
@@ -4136,7 +4200,7 @@ static bool ReportNoticeSend(DWORD now) {
         g_noticeText = ReportBuild(g_reportNote);
         g_noticeId = 0;
         if (g_noticeText.empty()) g_noticeResult = 2;
-        else if (ReportUploadStart(g_noticeText, g_langEn ? "en" : "ko")) {
+        else if (ReportUploadStart(ReportForSending(g_noticeText), g_langEn ? "en" : "ko")) {
             Log("report: sending");
             g_noticeStep = 5;
             g_noticeAt = now;
@@ -4842,7 +4906,9 @@ static void __fastcall HookSetupMove(void* self, void* /*edx*/, void* player, ch
                 char* pl = reinterpret_cast<char*>(player);
                 int cn = *reinterpret_cast<int*>(ucmd + 4), tc = *reinterpret_cast<int*>(ucmd + 8);
                 int off = 0;
-                if (s_copyOff && *reinterpret_cast<int*>(pl + s_copyOff) == cn && *reinterpret_cast<int*>(pl + s_copyOff + 4) == tc)
+                // (a command with no number yet would match any two zeros in the object: none then)
+                if (cn <= 0) {}
+                else if (s_copyOff && *reinterpret_cast<int*>(pl + s_copyOff) == cn && *reinterpret_cast<int*>(pl + s_copyOff + 4) == tc)
                     off = s_copyOff;
                 else __try {
                     for (int o = 0x20; o < 0x6000; o += 4) {
@@ -5406,8 +5472,9 @@ public:
         g_modelInfo = interfaceFactory ? interfaceFactory("VModelInfoServer002", nullptr) : nullptr;
         g_enginevgui = interfaceFactory ? interfaceFactory("VEngineVGui001", nullptr) : nullptr;
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
-        ServerCommand("echo [SOLO-PLUGIN] servercommand ok\n");
-        if (g_engine) { SettingsLoad(); HookMenu(); LoadLocalization(); HookBotInput(); HookSound(); ModCmdKeyMake(); m_loaded = true; }
+        // the mod's key commands (aliases) in every game, so a key the mod bound never comes up "Unknown command"
+        ServerCommand("exec solo_binds\n");
+        if (g_engine) { SoloSaveDirMake(); SoloLogRotate(); SettingsLoad(); HookMenu(); LoadLocalization(); HookBotInput(); HookSound(); ModCmdKeyMake(); m_loaded = true; }
         // a launch straight into Play Solo's game (tools/launch.ps1: "+exec solo ... +ss_map <map>"): the first map load is
         // its start ("+exec solo" itself, not solo_binds or the like)
         if (const char* cl = GetCommandLineA()) {
@@ -5456,7 +5523,7 @@ public:
         g_serverActive = true;
     }
     virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
-    virtual void LevelShutdown() { MpStatsShutdown(); SoloDeactivate(); g_coopMap = false; g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
+    virtual void LevelShutdown() { g_radialMenu = nullptr; g_radialPanel = 0; g_stackPanel = 0; g_edgeRefreshN = 0; MpStatsShutdown(); SoloDeactivate(); g_coopMap = false; g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {                                         // 11
@@ -5496,6 +5563,22 @@ public:
             g_nowHeld = atoi(args.argv[1]) != 0;
             ServerCommand(g_nowHeld ? "script if (\"SoloNowKey\" in getroottable()) SoloNowKey(1)\n"
                                     : "script if (\"SoloNowKey\" in getroottable()) SoloNowKey(0)\n");
+            return PLUGIN_STOP;
+        }
+        // the mod's keys (cfg/solo_binds.cfg: "cmd1 solo_key <name>"): the script's command, in solo play only (above)
+        if (_stricmp(args.argv[0], "solo_key") == 0 && args.argc >= 2) {
+            static const char* const kKeys[][2] = {
+                { "stop", "SoloCmd_Stop" }, { "stop_down", "SoloStopDown" }, { "stop_up", "SoloStopUp" },
+                { "swap", "SoloCmd_Swap" }, { "report", "SoloCmd_Report" }, { "stack", "SoloCmd_Stack" },
+                { "peek_on", "SoloPeekOn" }, { "peek_off", "SoloPeekOff" },
+            };
+            for (const auto& k : kKeys) {
+                if (_stricmp(args.argv[1], k[0]) != 0) continue;
+                char line[160];
+                _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"%s\" in getroottable()) %s()\n", k[1], k[1]);
+                ServerCommand(line);
+                break;
+            }
             return PLUGIN_STOP;
         }
         // a faith plate: origin, forward / left / up, entity index (solo/bot.nut SoloHookCatapults)
