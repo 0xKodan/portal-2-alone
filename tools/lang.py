@@ -50,6 +50,25 @@ TOKENS = {
                               "바꾼 설정은 다음 맵부터 적용됩니다.",
                               "Some achievements have special conditions for solo play.\\n\\n"
                               "A change takes effect from the next map."),
+    # Reset Play Solo: the page's last button and the game's message box asking first (SoloResetAsk)
+    "Solo_OptReset": ("홀로 플레이 초기화", "Reset Play Solo"),
+    "Solo_DescReset": ("코스 진행도, 노스왑 배지, 도전과제 진행 내역, 허브 점수판 기록을 모두 지우고 캘리브레이션부터 "
+                       "다시 시작합니다.\\n\\n설정과 키는 그대로 남고, 이미 해금한 도전과제는 취소되지 않습니다.",
+                       "Clears course progress, no-swap badges, achievement progress and the hub scoreboard, and starts "
+                       "over from calibration.\\n\\nSettings and keys stay, and achievements already unlocked stay "
+                       "unlocked."),
+    "Solo_ResetTitle": ("홀로 플레이 초기화", "Reset Play Solo"),
+    "Solo_ResetMsg": ("코스 진행도, 노스왑 배지, 도전과제 진행 내역, 허브 점수판 기록을 모두 지웁니다. 다음 홀로 플레이는 "
+                      "캘리브레이션부터 시작합니다.\\n\\n되돌릴 수 없습니다. 초기화할까요?",
+                      "This clears course progress, no-swap badges, achievement progress and the hub scoreboard. The "
+                      "next Play Solo starts from calibration.\\n\\nThis cannot be undone. Reset?"),
+    "Solo_ResetMsgGame": ("코스 진행도, 노스왑 배지, 도전과제 진행 내역, 허브 점수판 기록을 모두 지웁니다. 진행 중인 게임은 "
+                          "끝나고 메인 메뉴로 돌아가며, 다음 홀로 플레이는 캘리브레이션부터 시작합니다.\\n\\n되돌릴 수 "
+                          "없습니다. 초기화할까요?",
+                          "This clears course progress, no-swap badges, achievement progress and the hub scoreboard. "
+                          "The current game ends and you go back to the main menu. The next Play Solo starts from "
+                          "calibration.\\n\\nThis cannot be undone. Reset?"),
+    "Solo_ResetOk": ("초기화", "Reset"),
     # the bug report window (F8: the plugin writes resource/solo/solo_report.res, SoloReportRes)
     "Solo_ReportTitle": ("버그 리포트", "Bug report"),
     "Solo_ReportPickInfo": ("최근 진행한 8개의 맵 중 문제가 발생했던 맵을 선택해 주세요.",
