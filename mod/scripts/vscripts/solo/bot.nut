@@ -300,8 +300,13 @@
 ::SoloFireGoVia <- function(idx, ping, spot, tail, onUnreachable) {
 	if ("engineChecked" in ping) delete ping.engineChecked
 	if ("engineClear" in ping) delete ping.engineClear
-	SoloLog("fire: walking to " + SoloVecStr(tail.len() > 0 ? tail[tail.len() - 1].pos : spot) + " to shoot from there")
-	SoloHud(SoloBriefMsg("fire_relocate", "봇: 쏠 수 있는 자리로 이동"), 1.2)
+	local dest = tail.len() > 0 ? tail[tail.len() - 1].pos : spot
+	SoloLog("fire: walking to " + SoloVecStr(dest) + " to shoot from there")
+	// a few steps aside need no word - the walk shows it; only a long walk or one to another level is said
+	local from = SoloBotFloor()
+	if (SoloFlat(dest - from).Length() > SOLO_FIRE_RELOCATE_SAY_DIST || fabs(dest.z - from.z) > SOLO_FIRE_RELOCATE_SAY_RISE)
+		SoloBrief("fire_relocate")
+	SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
 	::SoloReplanBudget = 1
 	::SoloFireWalkPing = ping
 	// the bot has its other portal open: a way through a fizzler would take that one away - such a spot counts as out of reach
@@ -314,6 +319,8 @@
 		else { SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 자리까지 못 감"), 1.5); SoloFireResume(ping) }
 	})
 }
+::SOLO_FIRE_RELOCATE_SAY_DIST <- 200.0  // a walk to a spot to shoot from is said only past this far (flat)...
+::SOLO_FIRE_RELOCATE_SAY_RISE <- 64.0   // ...or this much up or down
 ::SoloFireWalkPing <- null   // the ping whose walk to a spot to shoot from is under way
 ::SoloFireWalkGuard <- null  // { ping, dest }: that walk must not cross a fizzler (SoloFireGoVia)
 // floor spots around the target (rings out to 700u, own level +-200), nearest to the bot first - not checked for sight
@@ -2118,7 +2125,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 				if (spot != null) SoloFireGo(idx, ping, spot, null); else SoloFireResume(ping)
 			}
 		} else {
-			if (failKey != null) SoloBrief(failKey)   // (not when shooting again from elsewhere: that says fire_relocate)
+			if (failKey != null) SoloBrief(failKey)   // (not when shooting again from elsewhere: a long walk there says fire_relocate)
 			SoloFireResume(null)
 		}
 	}
