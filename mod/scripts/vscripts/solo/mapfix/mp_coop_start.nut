@@ -315,6 +315,14 @@
 	// C_GameInstructor closes all open hints on player_death; re-show after respawn
 	if (Solo.human.GetHealth() <= 0) { SoloCalib.wasDead = true; return }
 	if (SoloCalib.wasDead) { SoloCalib.wasDead = false; SoloCalib.shown = "" }
+	// a swap changes the human's team, and the game's instructor closes its hints with it: show the step again a moment
+	// later (as the other maps' hints do; not for the gun room's own brief team flip, SoloTeamsFlipped)
+	if (!::SoloTeamsFlipped) {
+		local team = Solo.human.GetTeam()
+		if (!("team" in SoloCalib)) SoloCalib.team <- team
+		if (team != SoloCalib.team) { SoloCalib.team = team; SoloCalib.shown = ""; SoloCalib.reshowAt <- t + 0.2 }
+	}
+	if (("reshowAt" in SoloCalib) && t < SoloCalib.reshowAt) return
 	if (SoloCalib.gunRoom) {
 		// a script reload keeps the hook as the old function (it is running state): put the current one back
 		if (::SoloRadialOverride != SoloCalibGunPing) ::SoloRadialOverride = SoloCalibGunPing

@@ -2066,6 +2066,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (t < a.t) return
 	if (a.phase == "aim") {
 		local gun = SoloGunOf(Solo.bot)
+		if (gun == null) { SoloBot.act = null; SoloHud(SoloBriefMsg("no_gun", "봇이 포탈건을 가지고 있지 않음"), 1.5); SoloLog("bot fire #" + a.idx + ": no gun any more - shot dropped"); return }
 		// aimed a moment ago from where the eye was then: a bot on the move has walked on since (mp_coop_laser_2: a shot
 		// fired walking landed 28u off the ping, 4.4 degrees off). Check where the shot would meet the surface now and
 		// aim again - from where the eye will be when the new angle takes - until it lands on the spot (a few ticks at most)
