@@ -1252,6 +1252,23 @@ Solo.tickFns.append(SoloLaserTick)
 	}
 	return null
 }
+// A look ping on a portal with no receiver beyond it (job.portalAim): a beam the held cube bends (or its run on out
+// of other portals) enters that portal inside its opening (64 x 112, the beam's centre a few units in from the rim).
+::SoloLaserIntoPortal <- function(job) {
+	if (!("portalAim" in job) || job.portalAim == null || !job.portalAim.IsValid()) return false
+	local p = job.portalAim
+	if (!(p in SoloPortal.info) || !SoloPortal.info[p].open) return false
+	foreach (beam in job.beams) {
+		if (beam.reflector != job.index) continue
+		local hit = SoloLaserHitPortal(beam, p)
+		if (hit == null) continue
+		local v = hit - p.GetOrigin()
+		if (fabs(SoloDot(v, p.GetLeftVector())) > 28.0 || fabs(SoloDot(v, p.GetUpVector())) > 52.0) continue
+		SoloLog("laser aim: the bent beam enters " + p + " at " + SoloVecStr(hit) + " - done")
+		return true
+	}
+	return false
+}
 // a vector from portal p's frame into q's (in through the front of p = out of the front of q, turned around its up)
 ::SoloLaserThrough <- function(p, q, v) {
 	return q.GetForwardVector() * -SoloDot(v, p.GetForwardVector()) + q.GetLeftVector() * -SoloDot(v, p.GetLeftVector())
@@ -1651,6 +1668,14 @@ Solo.tickFns.append(SoloLaserTick)
 		best = p
 		bestBeam = beam
 		nearest = d
+	}
+	// Into a plain portal: the beam entering the portal's opening is the whole point. mp_coop_fan: the bent beam went
+	// in 7u off the centre and came out of the partner, but its heading was 0.9 degrees off square, the slide to fix
+	// that had no room by a wall, and the bot said it could not send the laser.
+	if (reflected && SoloLaserIntoPortal(job)) {
+		::SoloLaserBends++
+		SoloLaserFinish("봇: 레이저를 포탈로 보냄")
+		return
 	}
 	if (job.point == null) {
 		if (best == null) {
