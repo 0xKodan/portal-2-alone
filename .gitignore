@@ -35,3 +35,6 @@ mod/pak02_dir.vpk
 # --- nutcheck build (tools/nutcheck.ps1) ---
 tools/nutcheck/bin/
 tools/nutcheck/obj/
+
+# --- release zips (tools/release.ps1) ---
+dist/
