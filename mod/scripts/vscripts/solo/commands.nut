@@ -63,7 +63,7 @@
 	if (!SoloBodiesFree()) { SoloNotice(SoloL("튜브나 엘리베이터 안에서는 스왑할 수 없어요", "Can't swap while riding a tube or an elevator"), 1.5); return }
 	// right after the map loads the bodies are free for a moment before the drop-in tubes take them (the "has stood
 	// once" check never came true in the hub): just not in the first seconds
-	if (!("SoloReadyT" in getroottable()) || Time() - ::SoloReadyT < 5.0) { SoloNotice(SoloL("잠시 후에 스왑할 수 있어요", "You can swap in a moment"), 1.2); return }
+	if (!("SoloReadyT" in getroottable()) || Time() - ::SoloReadyT < 5.0) { SoloNotice(SoloL("맵이 시작한 직후에는 스왑할 수 없어요.", "You can't swap right after the map starts."), 1.5); return }
 	// during a gesture the body is locked in the animation with a third-person camera: swap once it is over
 	if (Time() < ::SoloTauntBusyUntil) {
 		if (!::SoloSwapQueued) {
