@@ -132,6 +132,8 @@ Solo.tickFns.append(SoloChatNameTick)
 // Say the line of `key`; the same key is quiet for SOLO_CHAT_COOLDOWN seconds.
 ::SoloBrief <- function(key) {
 	if (!(key in SOLO_CHAT_LINES)) { SoloLog("chat: unknown key " + key); return }
+	// the level is ending (badge.nut SoloLevelEnd): a walk or search cut short by the end scene is no failure to report
+	if (::SoloLevelEnding) { SoloLog("chat: " + key + " kept quiet (level ending)"); return }
 	local t = Time()
 	if (key in SoloChatLast && t - SoloChatLast[key] < SOLO_CHAT_COOLDOWN) return
 	if (t - ::SoloChatAnyT < SOLO_CHAT_GAP) return

@@ -7,6 +7,21 @@
 ::SoloSwapCount <- 0
 ::SoloBadgeDone <- false   // the map's result is in (the level ended)
 
+// The level is ending: the exit tube triggers are gone (both players stepped in). The end scene moves the bodies from
+// here, so the bot stops walking and following, and says no "can't find a way" lines: a follow that went on after the
+// tubes shut planned to the human through the closed glass and the bot said "I can't find a way there" from inside its
+// lift (mp_coop_race_2, laser_crusher, come_along), and a walk or search still running then failed the same way.
+::SoloLevelEnding <- false
+::SoloLevelEnd <- function(why) {
+	if (::SoloLevelEnding) return
+	::SoloLevelEnding = true
+	SoloLog("level ending (" + why + "): the bot stops, follow off, no more path lines")
+	SoloFollowCancel("level over")
+	SoloPathCancel()
+	SoloBot.move = null
+	SoloBot.pending = null
+}
+
 // a swap the player made
 ::SoloSwapCounted <- function() {
 	::SoloSwapCount++
@@ -76,6 +91,6 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	local n = 0
 	foreach (l in SoloExitLifts()) if (l.ent.IsValid()) n++
 	if (n > 0) { ::SoloBadgeLiftSeen = true; return }
-	if (::SoloBadgeLiftSeen) { SoloLog("exit tubes gone: level over"); SoloBadgeOnComplete(GetMapName()) }
+	if (::SoloBadgeLiftSeen) { SoloLog("exit tubes gone: level over"); SoloLevelEnd("exit tubes gone"); SoloBadgeOnComplete(GetMapName()) }
 }
 Solo.tickFns.append(SoloBadgeTick)

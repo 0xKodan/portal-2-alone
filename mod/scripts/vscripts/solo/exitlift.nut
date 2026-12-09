@@ -185,6 +185,9 @@
 	if (!lift.ent.IsValid()) {   // the tube triggers are killed when the level ends: stop walking right away
 		SoloExitLift.target = null
 		if (SoloBot.move != null) { SoloLog("exit lift trigger gone (level ending) - stop the bot"); SoloPathCancel(); SoloBot.move = null }
+		// only a real trigger_exit_lift goes away just at the level end (the gel elevators' and hub hatches'
+		// triggers are other entities, which a map may remove earlier)
+		if (!("entry" in lift)) SoloLevelEnd("exit lift trigger gone")
 		return
 	}
 	if (!SoloInLift(lift, Solo.bot)) return   // never placed inside: it walks in or it doesn't
