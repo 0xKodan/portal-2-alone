@@ -34,6 +34,35 @@
 #include <string>
 #include <algorithm>
 
+// ---- file paths: UTF-8 inside the plugin, wide at the Windows calls ----
+// The *A APIs and fopen go through the system code page, so a game folder (or user name) with letters outside it -
+// a Japanese folder name on a Korean Windows - came back as '?' and every file the mod keeps failed. The paths are
+// built from GetModuleFileNameW as UTF-8 and turned back into UTF-16 for each call.
+static constexpr size_t kPathU8 = MAX_PATH * 3 + 96;   // a MAX_PATH path in UTF-8 (3 bytes a letter) with room for a name
+static std::wstring PathW(const char* u8) {
+    const int n = MultiByteToWideChar(CP_UTF8, 0, u8, -1, nullptr, 0);
+    std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+    if (n > 1) MultiByteToWideChar(CP_UTF8, 0, u8, -1, &w[0], n);
+    return w;
+}
+static void ModuleFileU8(HMODULE m, char* out, size_t size) {
+    wchar_t w[MAX_PATH * 2] = {0};
+    GetModuleFileNameW(m, w, MAX_PATH * 2);
+    if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, out, (int)size, nullptr, nullptr) && size) out[0] = 0;
+}
+static FILE* FileOpenU8(const char* path, const char* mode) {
+    wchar_t wm[8] = {0};
+    for (int i = 0; mode[i] && i < 7; i++) wm[i] = (wchar_t)mode[i];
+    FILE* f = nullptr;
+    return _wfopen_s(&f, PathW(path).c_str(), wm) == 0 ? f : nullptr;
+}
+static bool FileExistsU8(const char* path) { return GetFileAttributesW(PathW(path).c_str()) != INVALID_FILE_ATTRIBUTES; }
+static bool FileMoveU8(const char* from, const char* to) {
+    return MoveFileExW(PathW(from).c_str(), PathW(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+}
+static bool FileDeleteU8(const char* path) { return DeleteFileW(PathW(path).c_str()) != 0; }
+static bool DirMakeU8(const char* path) { return CreateDirectoryW(PathW(path).c_str(), nullptr) != 0; }
+
 typedef void* (*CreateInterfaceFn)(const char* name, int* ret);
 typedef void (*MsgFn)(const char* fmt, ...);
 
@@ -132,9 +161,9 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
         g_soloStartTick = GetTickCount();
         // no progress file yet: calibration first (like a new co-op player). The script creates the file on the
         // first hub visit (progress.nut, SoloProgressLoaded).
-        char path[MAX_PATH + 64];
+        char path[kPathU8];
         ProgressPath(path, sizeof(path));
-        bool fresh = GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES;
+        bool fresh = !FileExistsU8(path);
         Log(fresh ? "menu: solo co-op start (no progress yet -> calibration)" : "menu: solo co-op start (hub)");
         PlaySoloMark(g_soloStartTick ? g_soloStartTick : 1);
         ServerCommand("exec solo\n");
@@ -261,11 +290,11 @@ static void UnhookMenu() {
 //   solo_progress_get          -> plugin answers with: script SoloProgressLoaded("<line>")
 //   solo_progress_set <n> ...  -> plugin stores the numbers
 static void ProgressPath(char* out, size_t size) {
-    char dll[MAX_PATH] = {0};
+    char dll[kPathU8] = {0};
     HMODULE self = nullptr;
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
         reinterpret_cast<LPCSTR>(&ProgressPath), &self);
-    GetModuleFileNameA(self, dll, MAX_PATH);
+    ModuleFileU8(self, dll, sizeof(dll));
     // ...\Portal 2\update\addons\solo_radial.dll -> ...\Portal 2
     for (int up = 0; up < 3; up++) { char* s = strrchr(dll, '\\'); if (s) *s = 0; }
     _snprintf_s(out, size, _TRUNCATE, "%s\\portal2\\SAVE\\solo_coop_progress.txt", dll);
@@ -283,17 +312,17 @@ static void SanitizeNumbers(const char* in, char* out, size_t size) {
 }
 
 static void ProgressGet() {
-    char path[MAX_PATH + 64], buf[256] = {0}, clean[256], line[400];
+    char path[kPathU8], buf[256] = {0}, clean[256], line[400];
     ProgressPath(path, sizeof(path));
     FILE* f = nullptr;
-    if (fopen_s(&f, path, "rb") == 0 && f) { fread(buf, 1, sizeof(buf) - 1, f); fclose(f); }
+    if ((f = FileOpenU8(path, "rb")) != nullptr) { fread(buf, 1, sizeof(buf) - 1, f); fclose(f); }
     SanitizeNumbers(buf, clean, sizeof(clean));
     _snprintf_s(line, sizeof(line), _TRUNCATE, "script SoloProgressLoaded(\"%s\")\n", clean);
     ServerCommand(line);
 }
 
 static void ProgressSet(const CCommand& args) {
-    char joined[256] = {0}, clean[256], path[MAX_PATH + 64];
+    char joined[256] = {0}, clean[256], path[kPathU8];
     size_t n = 0;
     for (int i = 1; i < args.argc && n < sizeof(joined) - 2; i++) {
         for (const char* p = args.argv[i]; p && *p && n < sizeof(joined) - 2; p++) joined[n++] = *p;
@@ -303,7 +332,7 @@ static void ProgressSet(const CCommand& args) {
     SanitizeNumbers(joined, clean, sizeof(clean));
     ProgressPath(path, sizeof(path));
     FILE* f = nullptr;
-    if (fopen_s(&f, path, "wb") == 0 && f) {
+    if ((f = FileOpenU8(path, "wb")) != nullptr) {
         fputs(clean, f); fclose(f);
         char msg[400]; _snprintf_s(msg, sizeof(msg), _TRUNCATE, "progress saved: %s", clean); Log(msg);
     } else Log("progress save FAILED");
@@ -338,10 +367,10 @@ static void MpStatsPath(char* out, size_t size) {
 static void MpStatsLoad() {
     if (g_mpStatsLoaded) return;
     g_mpStatsLoaded = true;
-    char path[MAX_PATH + 64], buf[256] = {0}, clean[256];
+    char path[kPathU8], buf[256] = {0}, clean[256];
     MpStatsPath(path, sizeof(path));
     FILE* f = nullptr;
-    if (fopen_s(&f, path, "rb") == 0 && f) { fread(buf, 1, sizeof(buf) - 1, f); fclose(f); }
+    if ((f = FileOpenU8(path, "rb")) != nullptr) { fread(buf, 1, sizeof(buf) - 1, f); fclose(f); }
     SanitizeNumbers(buf, clean, sizeof(clean));
     const char* p = clean;
     for (int i = 0; i < kMpStatN; i++) {
@@ -355,12 +384,12 @@ static void MpStatsLoad() {
     Log(m);
 }
 static void MpStatsSave() {
-    char path[MAX_PATH + 64], line[160];
+    char path[kPathU8], line[160];
     MpStatsPath(path, sizeof(path));
     _snprintf_s(line, sizeof(line), _TRUNCATE, "%d %d %d %d %d %d %d",
         g_mpStats[0], g_mpStats[1], g_mpStats[2], g_mpStats[3], g_mpStats[4], g_mpStats[5], g_mpStats[6]);
     FILE* f = nullptr;
-    if (fopen_s(&f, path, "wb") == 0 && f) { fputs(line, f); fclose(f); g_mpStatsDirty = false; }
+    if ((f = FileOpenU8(path, "wb")) != nullptr) { fputs(line, f); fclose(f); g_mpStatsDirty = false; }
     else Log("mpstats: save FAILED");
     g_mpStatsSavedAt = GetTickCount64();
 }
@@ -411,15 +440,15 @@ static void MpStatsShutdown() {
 // it back), so a reset asked for during one ends that game first and runs at its LevelShutdown (g_resetPending).
 static bool g_resetPending = false;
 static void SoloResetMove(const char* path) {
-    char bak[MAX_PATH + 80];
+    char bak[kPathU8 + 16];
     _snprintf_s(bak, sizeof(bak), _TRUNCATE, "%s.bak", path);
-    if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) return;
-    if (!MoveFileExA(path, bak, MOVEFILE_REPLACE_EXISTING) && !DeleteFileA(path)) {
-        char m[MAX_PATH + 64]; _snprintf_s(m, sizeof(m), _TRUNCATE, "reset: could not remove %s", path); Log(m);
+    if (!FileExistsU8(path)) return;
+    if (!FileMoveU8(path, bak) && !FileDeleteU8(path)) {
+        char m[kPathU8]; _snprintf_s(m, sizeof(m), _TRUNCATE, "reset: could not remove %s", path); Log(m);
     }
 }
 static void SoloResetFiles() {
-    char path[MAX_PATH + 64];
+    char path[kPathU8];
     ProgressPath(path, sizeof(path));
     SoloResetMove(path);
     MpStatsPath(path, sizeof(path));
@@ -459,11 +488,11 @@ static const long long SOLO_LOG_ROTATE = 64LL << 20;    // a log past this at ga
 static const size_t SOLO_REPORT_SEND_MAX = 900 * 1024;  // the report server takes 1 MB at most (server/report MAX_BYTES)
 
 static void GameDirFile(const char* rel, char* out, size_t size) {
-    char dll[MAX_PATH] = {0};
+    char dll[kPathU8] = {0};
     HMODULE self = nullptr;
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
         reinterpret_cast<LPCSTR>(&GameDirFile), &self);
-    GetModuleFileNameA(self, dll, MAX_PATH);
+    ModuleFileU8(self, dll, sizeof(dll));
     for (int up = 0; up < 3; up++) { char* s = strrchr(dll, '\\'); if (s) *s = 0; }   // ...\update\addons\x.dll -> ...\Portal 2
     _snprintf_s(out, size, _TRUNCATE, "%s\\portal2\\%s", dll, rel);
 }
@@ -493,32 +522,32 @@ static void MaskUserNames(std::string& s) {
 
 // portal2/SAVE holds the mod's progress, stats and settings files; a PC that never saved a game has none
 static void SoloSaveDirMake() {
-    char path[MAX_PATH + 64];
+    char path[kPathU8];
     GameDirFile("SAVE", path, sizeof(path));
-    if (CreateDirectoryA(path, nullptr)) Log("save: made portal2/SAVE");
+    if (DirMakeU8(path)) Log("save: made portal2/SAVE");
 }
 
 // The log keeps growing over every session (con_logfile appends): at game start (the plugin's Load, before solo.cfg
 // opens it) a log past SOLO_LOG_ROTATE is moved to solo_console.old.log, the one before it dropped.
 static void SoloLogRotate() {
-    char path[MAX_PATH + 64], old[MAX_PATH + 64];
+    char path[kPathU8], old[kPathU8];
     GameDirFile("solo_console.log", path, sizeof(path));
     GameDirFile("solo_console.old.log", old, sizeof(old));
     WIN32_FILE_ATTRIBUTE_DATA a;
-    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &a)) return;
+    if (!GetFileAttributesExW(PathW(path).c_str(), GetFileExInfoStandard, &a)) return;
     const long long size = ((long long)a.nFileSizeHigh << 32) | a.nFileSizeLow;
     if (size <= SOLO_LOG_ROTATE) return;
-    Log(MoveFileExA(path, old, MOVEFILE_REPLACE_EXISTING) ? "log: solo_console.log was too big - moved to solo_console.old.log"
+    Log(FileMoveU8(path, old) ? "log: solo_console.log was too big - moved to solo_console.old.log"
                                                           : "log: solo_console.log is too big but could not be moved");
 }
 
 // the log's last `tail` bytes (64-bit offsets: a log past 2 GB is read too)
 static void ReportReadLog(std::string& text, long long tail = SOLO_REPORT_TAIL) {
-    char logPath[MAX_PATH + 64];
+    char logPath[kPathU8];
     GameDirFile("solo_console.log", logPath, sizeof(logPath));
     text.clear();
     FILE* f = nullptr;
-    if (fopen_s(&f, logPath, "rb") != 0 || !f) return;
+    if ((f = FileOpenU8(logPath, "rb")) == nullptr) return;
     _fseeki64(f, 0, SEEK_END);
     const long long size = _ftelli64(f);
     if (size <= 0) { fclose(f); return; }
@@ -632,7 +661,7 @@ static void ReportFrame() {
 // ---- the mod's settings: Options > "Play Solo" (options.res in pak02_dir.vpk) ----
 // Stored in <Portal 2>\portal2\SAVE\solo_settings.txt, one "key value" line each. The page is the game's keyboard/mouse
 // dialog (BaseModUI KeyboardMouse) on a .res of our own: the Options button sends "SoloOptionsPage", which the menu hook
-// turns into the dialog's own "KeyboardMouse" command after writing resource/solo/solo_options.res (SoloOptionsRes) and
+// turns into the dialog's own "KeyboardMouse" command after building resource/solo/solo_options.res in memory (SoloOptionsRes) and
 // arming PatchKbmTitle's hook. That hook sits on the title call in the dialog's constructor, right after the frame base
 // stored "Resource/UI/BaseModUI/KeyboardMouse.res" at +0x22e (CBaseModFrame's constructor, 64 chars) and before the
 // layout loads from it: it puts our file name there and our title. The dialog's own code still drives the page, so its
@@ -682,10 +711,10 @@ static bool SettingSet(SoloSetting* s, const char* value) {
 }
 
 static void SettingsLoad() {
-    char path[MAX_PATH + 64];
+    char path[kPathU8];
     GameDirFile("SAVE\\solo_settings.txt", path, sizeof(path));
     FILE* f = nullptr;
-    if (fopen_s(&f, path, "rb") != 0 || !f) return;
+    if ((f = FileOpenU8(path, "rb")) == nullptr) return;
     char line[256];
     while (fgets(line, sizeof(line), f)) {
         char key[64] = {0}, value[64] = {0};
@@ -697,10 +726,10 @@ static void SettingsLoad() {
 }
 
 static void SettingsSave() {
-    char path[MAX_PATH + 64];
+    char path[kPathU8];
     GameDirFile("SAVE\\solo_settings.txt", path, sizeof(path));
     FILE* f = nullptr;
-    if (fopen_s(&f, path, "wb") != 0 || !f) { Log("settings: save FAILED"); return; }
+    if ((f = FileOpenU8(path, "wb")) == nullptr) { Log("settings: save FAILED"); return; }
     for (int i = 0; i < SOLO_SETTING_COUNT; i++) fprintf(f, "%s %s\n", g_settings[i].key, g_settings[i].values[g_settings[i].value]);
     fclose(f);
 }
@@ -739,10 +768,10 @@ static void SettingsCommand(const char* cmd) {
 // The stop key went from a plain bind (solo_stop) to a held one (+solo_stop: a tap and a hold do different things while
 // stacking): whatever key the player has it on (config.cfg) is moved over, so a key they changed stays theirs.
 static void SoloMoveStopBind() {
-    char path[MAX_PATH + 64];
+    char path[kPathU8];
     GameDirFile("cfg\\config.cfg", path, sizeof(path));
     FILE* f = nullptr;
-    if (fopen_s(&f, path, "rb") != 0 || !f) { Log("settings: no config.cfg for the stop key"); return; }
+    if ((f = FileOpenU8(path, "rb")) == nullptr) { Log("settings: no config.cfg for the stop key"); return; }
     char line[256];
     int moved = 0;
     while (fgets(line, sizeof(line), f)) {
@@ -1019,26 +1048,159 @@ static bool SoloOptionsRes() {
     return SoloWriteRes("solo_options.res", r);
 }
 
-// next to the plugin: ...\update\addons\solo_radial.dll -> ...\update\resource\solo\<file>
-static bool SoloWriteRes(const char* file, const std::string& r) {
-    char dll[MAX_PATH] = {0}, path[MAX_PATH + 64];
-    HMODULE self = nullptr;
-    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCSTR>(&SoloWriteRes), &self);
-    GetModuleFileNameA(self, dll, MAX_PATH);
-    for (int up = 0; up < 2; up++) { char* sl = strrchr(dll, '\\'); if (sl) *sl = 0; }
-    _snprintf_s(path, sizeof(path), _TRUNCATE, "%s\\resource\\solo", dll);
-    CreateDirectoryA(path, nullptr);
-    strcat_s(path, sizeof(path), "\\");
-    strcat_s(path, sizeof(path), file);
-    FILE* f = nullptr;
-    if (fopen_s(&f, path, "wb") != 0 || !f) {
-        char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "options: writing resource/solo/%s FAILED", file); Log(m);
-        return false;
+// ---- the Play Solo pages' .res, from memory ----
+// The pages (options, guide, report) are built at run time. They were written as files under update\resource\solo, the
+// game's install folder (often not writable, and checked by Steam's file verification); now they stay in memory and
+// client.dll's KeyValues::LoadFromFile (SIG_KvLoadFromFile, thiscall: fs, name, pathID, symbol fn; ret 10h) hands
+// them over: a name in g_soloRes goes to its own LoadFromBuffer with a CUtlBuffer on the text, as LoadFromFile does
+// after reading a file (the calls at +0xE3 CUtlBuffer(grow, size, flags), +0xFC SetExternalBuffer(p, size, put,
+// flags 9 = text | read only), +0x114 LoadFromBuffer(name, buf, fs, pathID, fn)). Every other name: the game's own
+// code (a trampoline holds the entry's first 6 bytes, "push ebp; mov ebp, esp; sub esp, 40h").
+static unsigned char* ExecAlloc(size_t n);
+static void ExecSeal(void* p, size_t n);
+static bool HudWrite(char* at, const unsigned char* with, size_t n);
+struct SoloResText { std::string name; std::vector<char> text; };
+static std::vector<SoloResText> g_soloRes;
+static unsigned char* g_kvLoadTramp = nullptr;
+static char* g_kvBufCtor = nullptr;
+static char* g_kvBufExternal = nullptr;
+static char* g_kvLoadBuffer = nullptr;
+static const SoloResText* SoloResFind(const char* name) {
+    for (const SoloResText& r : g_soloRes) {
+        const char* a = r.name.c_str();
+        const char* b = name;
+        for (; *a && *b; a++, b++) {
+            const char ca = *a == '\\' ? '/' : (char)tolower((unsigned char)*a);
+            const char cb = *b == '\\' ? '/' : (char)tolower((unsigned char)*b);
+            if (ca != cb) break;
+        }
+        if (!*a && !*b) return &r;
     }
-    fwrite(r.data(), 1, r.size(), f);
-    fclose(f);
+    return nullptr;
+}
+static bool KvLoadMemory(void* kv, void* fs, const char* name, const char* pathID, void* fn, const SoloResText* r) {
+    typedef void(__thiscall * CtorFn)(void*, int, int, int);
+    typedef void(__thiscall * ExternalFn)(void*, void*, int, int, int);
+    typedef bool(__thiscall * LoadFn)(void*, const char*, void*, void*, const char*, void*);
+    alignas(8) unsigned char buf[0x40] = {0};   // CUtlBuffer (LoadFromFile keeps it in 0x30 bytes of its frame)
+    __try {
+        reinterpret_cast<CtorFn>(g_kvBufCtor)(buf, 0, 0, 0);
+        reinterpret_cast<ExternalFn>(g_kvBufExternal)(buf, const_cast<char*>(r->text.data()), (int)r->text.size(),
+            (int)r->text.size() - 1, 9);
+        return reinterpret_cast<LoadFn>(g_kvLoadBuffer)(kv, name, buf, fs, pathID, fn);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("res: loading from memory faulted"); return false; }
+}
+static bool __fastcall KvLoadFromFileHook(void* kv, void*, void* fs, const char* name, const char* pathID, void* fn) {
+    const SoloResText* r = name ? SoloResFind(name) : nullptr;
+    if (r) return KvLoadMemory(kv, fs, name, pathID, fn, r);
+    return reinterpret_cast<bool(__thiscall*)(void*, void*, const char*, const char*, void*)>(g_kvLoadTramp)(kv, fs, name, pathID, fn);
+}
+static bool KvLoadHook() {
+    if (g_kvLoadTramp) return true;
+    static bool tried = false;
+    if (tried) return false;
+    tried = true;
+    char* at = Sig(SIG_KvLoadFromFile);
+    if (!at) return false;
+    char* calls[3] = { at + 0xE3, at + 0xFC, at + 0x114 };
+    for (char* c : calls) if ((unsigned char)*c != 0xE8) { Log("res: KeyValues::LoadFromFile is not as expected - pages from files"); return false; }
+    g_kvBufCtor = RelTarget(calls[0] + 1);
+    g_kvBufExternal = RelTarget(calls[1] + 1);
+    g_kvLoadBuffer = RelTarget(calls[2] + 1);
+    unsigned char* t = ExecAlloc(32);
+    if (!t) return false;
+    memcpy(t, at, 6);
+    t[6] = 0xE9;
+    const int back = static_cast<int>((at + 6) - reinterpret_cast<char*>(t + 11));
+    memcpy(t + 7, &back, 4);
+    ExecSeal(t, 32);
+    g_kvLoadTramp = t;
+    unsigned char jmp[5] = { 0xE9 };
+    const int rel = static_cast<int>(reinterpret_cast<char*>(&KvLoadFromFileHook) - (at + 5));
+    memcpy(jmp + 1, &rel, 4);
+    if (!HudWrite(at, jmp, 5)) { g_kvLoadTramp = nullptr; return false; }
+    Log("res: the Play Solo pages load from memory");
     return true;
+}
+// <file> as resource/solo/<file>, for the next dialog that loads it
+static bool SoloWriteRes(const char* file, const std::string& r) {
+    if (!KvLoadHook()) { char m[128]; _snprintf_s(m, sizeof(m), _TRUNCATE, "res: no LoadFromFile hook - resource/solo/%s not loaded", file); Log(m); return false; }
+    const std::string name = std::string("resource/solo/") + file;
+    SoloResText* slot = nullptr;
+    for (SoloResText& e : g_soloRes) if (e.name == name) slot = &e;
+    if (!slot) { g_soloRes.push_back(SoloResText{ name, {} }); slot = &g_soloRes.back(); }
+    slot->text.assign(r.begin(), r.end());
+    slot->text.push_back(0);
+    // (older versions wrote it as a file beside the plugin: gone, so nothing stale is ever read instead)
+    static bool swept = false;
+    if (!swept) {
+        swept = true;
+        char dll[kPathU8] = {0}, path[kPathU8];
+        HMODULE self = nullptr;
+        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCSTR>(&SoloWriteRes), &self);
+        ModuleFileU8(self, dll, sizeof(dll));
+        for (int up = 0; up < 2; up++) { char* sl = strrchr(dll, '\\'); if (sl) *sl = 0; }
+        static const char* const old[] = { "solo_options.res", "solo_guide.res", "solo_report.res" };
+        for (const char* o : old) {
+            _snprintf_s(path, sizeof(path), _TRUNCATE, "%s\\resource\\solo\\%s", dll, o);
+            if (FileExistsU8(path) && FileDeleteU8(path)) { char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "res: removed the old resource/solo/%s", o); Log(m); }
+        }
+    }
+    return true;
+}
+
+// ---- the key list's Use defaults: the mod's keys back ----
+// BaseModUI's keybindings dialog fills its defaults in one function (SIG_KeysUseDefaults, thiscall, no args): it runs
+// "unbindall" at once, then puts each "bind" of cfg/config_default.cfg (the game's own file, read in client.dll - not
+// scripts/kb_def.lst) on the list's rows, and toggleconsole / cancelselect on ` and ESCAPE. The mod's rows (kb_act.lst)
+// came out empty and their keys were gone. After it, the mod's default keys (cfg/solo_binds_default.cfg) go on their
+// rows the same way the game puts toggleconsole on its own - GetItemForBinding(binding, 0) at +0x1F4,
+// AddBinding(item, key) at +0x207 - and are bound now as well (the unbindall already happened).
+static unsigned char* g_keysDefTramp = nullptr;
+static char* g_keysGetItem = nullptr;
+static char* g_keysAddBinding = nullptr;
+static const char* const kSoloDefaultKeys[][2] = {
+    { "+solo_stop", "b" }, { "solo_stack", "n" }, { "+solo_now", "ALT" }, { "solo_swap", "h" }, { "+solo_peek", "TAB" },
+    { "solo_report", "F8" },
+};
+static void KeysDefaultsSolo(void* self) {
+    typedef void*(__thiscall * GetItemFn)(void*, const char*, int);
+    typedef void(__thiscall * AddBindingFn)(void*, void*, const char*);
+    int n = 0;
+    for (const auto& k : kSoloDefaultKeys) {
+        __try {
+            void* item = reinterpret_cast<GetItemFn>(g_keysGetItem)(self, k[0], 0);
+            if (item) { reinterpret_cast<AddBindingFn>(g_keysAddBinding)(self, item, k[1]); n++; }
+        } __except (EXCEPTION_EXECUTE_HANDLER) { Log("keys: putting a solo key on the list faulted"); return; }
+    }
+    char m[96]; _snprintf_s(m, sizeof(m), _TRUNCATE, "keys: Use defaults - the solo keys back (%d rows)", n); Log(m);
+}
+static void __fastcall KeysUseDefaultsHook(void* self, void*) {
+    reinterpret_cast<void(__thiscall*)(void*)>(g_keysDefTramp)(self);
+    KeysDefaultsSolo(self);
+    ServerCommand("exec solo_binds_default\n");
+}
+static void KeysDefaultsHook() {
+    if (g_keysDefTramp) return;
+    char* at = Sig(SIG_KeysUseDefaults);
+    if (!at) return;
+    if ((unsigned char)at[0x1F4] != 0xE8 || (unsigned char)at[0x207] != 0xE8) { Log("keys: Use defaults is not as expected - not hooked"); return; }
+    g_keysGetItem = RelTarget(at + 0x1F5);
+    g_keysAddBinding = RelTarget(at + 0x208);
+    unsigned char* t = ExecAlloc(32);
+    if (!t) return;
+    memcpy(t, at, 9);   // push ebp; mov ebp, esp; sub esp, 380h
+    t[9] = 0xE9;
+    const int back = static_cast<int>((at + 9) - reinterpret_cast<char*>(t + 14));
+    memcpy(t + 10, &back, 4);
+    ExecSeal(t, 32);
+    g_keysDefTramp = t;
+    unsigned char jmp[5] = { 0xE9 };
+    const int rel = static_cast<int>(reinterpret_cast<char*>(&KeysUseDefaultsHook) - (at + 5));
+    memcpy(jmp + 1, &rel, 4);
+    if (!HudWrite(at, jmp, 5)) { g_keysDefTramp = nullptr; return; }
+    Log("keys: Use defaults keeps the solo keys");
 }
 
 // ---- the pause menu's Guide (ingamemainmenu_mp.res in pak02_dir.vpk): the same keyboard/mouse dialog on
@@ -3738,11 +3900,11 @@ static std::wstring ReportDesktopFile(const SYSTEMTIME& t, bool& onDesktop) {
     onDesktop = !g_reportNoDesktop &&
         SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, SHGFP_TYPE_CURRENT, dir)) && dir[0];
     if (!onDesktop) {
-        char game[MAX_PATH + 64];
+        char game[kPathU8];
         GameDirFile("x", game, sizeof(game));
         char* sl = strrchr(game, '\\');
         if (sl) *sl = 0;
-        MultiByteToWideChar(CP_ACP, 0, game, -1, dir, MAX_PATH);
+        MultiByteToWideChar(CP_UTF8, 0, game, -1, dir, MAX_PATH);
     }
     wchar_t wname[96];
     MultiByteToWideChar(CP_ACP, 0, name, -1, wname, 96);
@@ -3771,10 +3933,10 @@ static std::string ReportBuild(const std::string& note) {
     if (!clean.empty()) out += "Player's note\n-------------\n" + clean + "\n-------------\n\n";
     for (const std::string& l : m.lines) { out += l; out += '\n'; }
 
-    char path[MAX_PATH + 64];
+    char path[kPathU8];
     GameDirFile("solo_report.txt", path, sizeof(path));
     FILE* f = nullptr;
-    if (fopen_s(&f, path, "wb") == 0 && f) { fwrite(out.data(), 1, out.size(), f); fclose(f); }
+    if ((f = FileOpenU8(path, "wb")) != nullptr) { fwrite(out.data(), 1, out.size(), f); fclose(f); }
     char msg[200];
     _snprintf_s(msg, sizeof(msg), _TRUNCATE, "report: built - map %s, %d lines, note %d bytes, %d bytes in all",
         m.map.c_str(), (int)m.lines.size(), (int)clean.size(), (int)out.size());
@@ -5695,7 +5857,7 @@ public:
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
         // the mod's key commands (aliases) in every game, so a key the mod bound never comes up "Unknown command"
         ServerCommand("exec solo_binds\n");
-        if (g_engine) { SoloSaveDirMake(); SoloLogRotate(); SettingsLoad(); HookMenu(); LoadLocalization(); HookBotInput(); HookSound(); ModCmdKeyMake(); m_loaded = true; }
+        if (g_engine) { SoloSaveDirMake(); SoloLogRotate(); SettingsLoad(); HookMenu(); KeysDefaultsHook(); LoadLocalization(); HookBotInput(); HookSound(); ModCmdKeyMake(); m_loaded = true; }
         // a launch straight into Play Solo's game (tools/launch.ps1: "+exec solo ... +ss_map <map>"): the first map load is
         // its start ("+exec solo" itself, not solo_binds or the like)
         if (const char* cl = GetCommandLineA()) {
