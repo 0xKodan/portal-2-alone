@@ -1,4 +1,4 @@
-// Public commands (bound to keys in cfg/solo_binds.cfg via `script SoloCmd_X()`).
+// Public commands (bound to keys in cfg/solo_binds.cfg, which go through the plugin: "cmd1 solo_key <name>").
 
 ::SoloRequireReady <- function() {
 	if (!Solo.ready) { SoloHud("아직 준비 안 됨 (스폰 대기 중)", 1.2); return false }
