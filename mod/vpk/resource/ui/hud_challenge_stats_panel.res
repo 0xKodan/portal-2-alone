@@ -2404,6 +2404,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk0_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_25"
+		"xpos"		"16"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_25R"
+		"xpos"		"16"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk0_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk0_25D"
+		"xpos"		"16"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk1_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -3574,6 +3621,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_25"
+		"xpos"		"42"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_25R"
+		"xpos"		"42"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk1_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk1_25D"
+		"xpos"		"42"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -4754,6 +4848,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk2_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_25"
+		"xpos"		"68"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_25R"
+		"xpos"		"68"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk2_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk2_25D"
+		"xpos"		"68"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk3_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -5924,6 +6065,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_25"
+		"xpos"		"94"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_25R"
+		"xpos"		"94"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk3_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk3_25D"
+		"xpos"		"94"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -7104,6 +7292,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk4_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_25"
+		"xpos"		"120"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_25R"
+		"xpos"		"120"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk4_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk4_25D"
+		"xpos"		"120"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk5_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -8274,6 +8509,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_25"
+		"xpos"		"146"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_25R"
+		"xpos"		"146"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk5_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk5_25D"
+		"xpos"		"146"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -9454,6 +9736,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk6_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_25"
+		"xpos"		"172"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_25R"
+		"xpos"		"172"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk6_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk6_25D"
+		"xpos"		"172"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk7_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -10624,6 +10953,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_25"
+		"xpos"		"198"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_25R"
+		"xpos"		"198"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk7_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk7_25D"
+		"xpos"		"198"
+		"ypos"		"402"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -11804,6 +12180,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk8_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk8_25"
+		"xpos"		"16"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk8_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk8_25R"
+		"xpos"		"16"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk8_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk8_25D"
+		"xpos"		"16"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk9_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -12974,6 +13397,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk9_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk9_25"
+		"xpos"		"42"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk9_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk9_25R"
+		"xpos"		"42"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk9_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk9_25D"
+		"xpos"		"42"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -14154,6 +14624,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk10_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk10_25"
+		"xpos"		"68"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk10_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk10_25R"
+		"xpos"		"68"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk10_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk10_25D"
+		"xpos"		"68"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk11_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -15324,6 +15841,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk11_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk11_25"
+		"xpos"		"94"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk11_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk11_25R"
+		"xpos"		"94"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk11_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk11_25D"
+		"xpos"		"94"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -16504,6 +17068,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk12_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk12_25"
+		"xpos"		"120"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk12_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk12_25R"
+		"xpos"		"120"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk12_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk12_25D"
+		"xpos"		"120"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk13_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -17674,6 +18285,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk13_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk13_25"
+		"xpos"		"146"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk13_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk13_25R"
+		"xpos"		"146"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk13_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk13_25D"
+		"xpos"		"146"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"
@@ -18854,6 +19512,53 @@
 		"enabled"		"1"
 	}
 
+	"Sk14_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk14_25"
+		"xpos"		"172"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk14_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk14_25R"
+		"xpos"		"172"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk14_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk14_25D"
+		"xpos"		"172"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
 	"Sk15_0"
 	{
 		"ControlName"		"ImagePanel"
@@ -20024,6 +20729,53 @@
 		"scaleImage"		"1"
 		"visible"		"0"
 		"image"		"solo/cmd_bot_die"
+		"drawcolor"		"70 160 255 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk15_25"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk15_25"
+		"xpos"		"198"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk15_25R"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk15_25R"
+		"xpos"		"198"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
+		"drawcolor"		"255 150 30 255"
+		"zpos"		"2"
+		"enabled"		"1"
+	}
+
+	"Sk15_25D"
+	{
+		"ControlName"		"ImagePanel"
+		"fieldName"		"Sk15_25D"
+		"xpos"		"198"
+		"ypos"		"428"
+		"wide"		"24"
+		"tall"		"24"
+		"scaleImage"		"1"
+		"visible"		"0"
+		"image"		"solo/cmd_funnel_ride"
 		"drawcolor"		"70 160 255 255"
 		"zpos"		"2"
 		"enabled"		"1"

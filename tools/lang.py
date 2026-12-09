@@ -28,8 +28,9 @@ TOKENS = {
     "Solo_StackCancel": ("실행 취소", "Undo"),
     "Solo_StackStop": ("정지", "Stop"),
     "Solo_Swaps": ("스왑:", "Swaps:"),
-    "Solo_LessonCountdown": ("카운트다운으로 동시 작동·포털 발사 지시",
-                             "Hold and select Countdown to time presses and portal shots together"),
+    # (the wheel's wait wedge is Countdown only while stacking - Follow otherwise)
+    "Solo_LessonCountdown": ("행동 쌓기 중에 카운트다운으로 동시 작동과 포털 발사 지시",
+                             "While stacking, hold and select Countdown to time presses and portal shots together"),
     # options: the Options dialog's button (options.res) and the settings page (the plugin writes
     # resource/solo/solo_options.res: SoloOptionsRes)
     "Solo_OptionsButton": ("홀로 플레이", "Play Solo"),

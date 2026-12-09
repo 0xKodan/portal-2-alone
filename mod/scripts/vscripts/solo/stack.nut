@@ -462,7 +462,7 @@ Solo.tickFns.append(SoloStackTick)
 	if (c == "move_here" && sig.ent >= 0 && SoloSigEntity(sig, SOLO_FLOOR_BUTTON_CLASSES, 0) != null) return 22   // stand on it
 	if (c == "look" && hands == 2) return 23              // bend the laser with the reflection cube
 	if (c.find("button") == 0) return 0
-	local m = { move_here = 1, funnel_walk = 1, funnel_ride = 1, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,
+	local m = { move_here = 1, funnel_walk = 1, funnel_ride = 25, portal_place_floor = 2, portal_place_wall = 3, portal_enter = 4, portal_exit = 5,
 		box_pickup = 6, box_putdown = 7, look = 8, countdown = 10, catapult_ride = 20, bot_die = 24 }
 	return c in m ? m[c] : 8
 }

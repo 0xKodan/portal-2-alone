@@ -19,6 +19,8 @@ function Remove-Owned {
     if (Test-Path $LegacyDir) { Remove-Item -Recurse -Force $LegacyDir; "Removed legacy $LegacyDir" }
 }
 
+# the game holds the DLL and the VPK open: an uninstall while it runs would stop halfway
+if ($Uninstall -and (Get-Process portal2 -ErrorAction SilentlyContinue)) { throw 'Portal 2 is running - close it before uninstalling' }
 if (-not (Test-Path (Join-Path $ModDir 'pak01_dir.vpk'))) { throw "Unexpected game layout: $ModDir has no pak01_dir.vpk" }
 if ((Test-Path (Join-Path $ModDir 'scripts\vscripts\mapspawn.nut')) -and -not (Test-Path (Join-Path $ModDir 'scripts\vscripts\solo'))) {
     throw 'update\scripts\vscripts\mapspawn.nut exists but is not ours (no solo\ next to it) - refusing to overwrite'
@@ -29,7 +31,17 @@ $optionsFile = Join-Path $ModDir 'scripts\vscripts\solo\options.nut'
 $options = if (Test-Path $optionsFile) { Get-Content -Raw $optionsFile } else { $null }
 
 Remove-Owned
-if ($Uninstall) { "Uninstalled from $ModDir"; return }
+if ($Uninstall) {
+    # the keys the mod bound go back to the game (B H N ALT F8 unbound, TAB +remote_view), as the release's uninstaller does
+    $cfg = Join-Path $GameDir 'portal2\cfg\config.cfg'
+    if (Test-Path $cfg) {
+        $q = [char]34
+        $t = Get-Content $cfg | Where-Object { $_ -notmatch "^bind $q[^$q]+$q $q(\+solo_stop|solo_stop|solo_swap|solo_stack|\+solo_now|solo_report)$q" } |
+            ForEach-Object { $_ -replace "^bind ${q}TAB$q $q\+solo_peek$q", "bind ${q}TAB$q $q+remote_view$q" }
+        Set-Content -Encoding ascii $cfg $t
+    }
+    "Uninstalled from $ModDir"; return
+}
 
 $src = Join-Path $RepoDir 'mod'
 New-Item -ItemType Directory -Force (Join-Path $ModDir 'scripts\vscripts') | Out-Null
@@ -44,6 +56,8 @@ Copy-Item (Join-Path $src 'scripts\mod_lessons.txt') (Join-Path $ModDir 'scripts
 Copy-Item (Join-Path $src 'scripts\signifier_textures.txt') (Join-Path $ModDir 'scripts\signifier_textures.txt')   # ping icons + 4..9 s countdown
 Copy-Item -Recurse (Join-Path $src 'scripts\screens') (Join-Path $ModDir 'scripts\screens')
 New-Item -ItemType Directory -Force (Join-Path $ModDir 'materials\vgui\solo') | Out-Null
+Get-ChildItem (Join-Path $ModDir 'materials\vgui\solo') -File | Where-Object { -not (Test-Path (Join-Path $src ('materials\vgui\solo\' + $_.Name))) } |
+    ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }   # gone from the mod
 Get-ChildItem (Join-Path $src 'materials\vgui\solo') -File | ForEach-Object {
     $to = Join-Path $ModDir ('materials\vgui\solo\' + $_.Name)
     # unchanged files are left alone (the game may hold them open)

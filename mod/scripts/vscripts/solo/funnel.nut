@@ -428,7 +428,7 @@
 			if (t - m.fpT > 1.0 && SoloOnGround(bot)) { SoloBotMoveFail("blocked", "봇이 유도 터널에서 떨어짐"); return }
 			return
 		}
-		if (SoloDot(v, w.chain[loc.i].f) < -40) {   // pushed the other way: a reversed beam
+		if (SoloDot(v, w.chain[loc.i].f) < -40 && !(w.chain[loc.i].ent in SoloFunnelRev)) {   // pushed the other way: a reversed beam
 			SoloFunnelRev[w.chain[loc.i].ent] <- true
 			SoloLog("funnel: " + w.chain[loc.i].ent + " flows backwards - left out of plans")
 		}
