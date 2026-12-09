@@ -85,6 +85,9 @@ if (Test-Path $dll) {
     Write-Warning "mod\$PluginRel not found - build it with tools/build_plugin.ps1 (or take it from a release)"
 }
 
+# a developer install: the bot's debug status lines (solo/hud.nut SoloHud) show. A release (tools/release.ps1) has none.
+Set-Content -Encoding ascii (Join-Path $ModDir 'scripts\vscripts\solo\dev.nut') '::SOLO_DEV <- true'
+
 # Test hooks: tests/*.nut -> scripts/vscripts/solo/tests, plus test_config.nut
 $testsTo = Join-Path $ModDir 'scripts\vscripts\solo\tests'
 New-Item -ItemType Directory -Force $testsTo | Out-Null

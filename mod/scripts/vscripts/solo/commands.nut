@@ -57,18 +57,18 @@
 ::SoloSwapQueued <- false
 ::SoloCmd_Swap <- function() {
 	if (!SoloRequireReady()) return
-	if (::SoloSwapBlock != null) { SoloHud(::SoloSwapBlock, 2.5); return }   // a map section that needs this character
+	if (::SoloSwapBlock != null) { SoloNotice(::SoloSwapBlock, 2.5); return }   // a map section that needs this character
 	// mid-air is fine (positions / velocities are exchanged, the plugin fixes portal colours without re-firing); only
 	// while a body rides something (arrival tube, elevator, drop-in) would swapping places break the ride
-	if (!SoloBodiesFree()) { SoloHud("튜브/엘리베이터 안에서는 스위치 불가", 1.2); return }
+	if (!SoloBodiesFree()) { SoloNotice(SoloL("튜브나 엘리베이터 안에서는 스왑할 수 없어요", "Can't swap while riding a tube or an elevator"), 1.5); return }
 	// right after the map loads the bodies are free for a moment before the drop-in tubes take them (the "has stood
 	// once" check never came true in the hub): just not in the first seconds
-	if (!("SoloReadyT" in getroottable()) || Time() - ::SoloReadyT < 5.0) { SoloHud("잠시 후 스위치 가능", 1.2); return }
+	if (!("SoloReadyT" in getroottable()) || Time() - ::SoloReadyT < 5.0) { SoloNotice(SoloL("잠시 후에 스왑할 수 있어요", "You can swap in a moment"), 1.2); return }
 	// during a gesture the body is locked in the animation with a third-person camera: swap once it is over
 	if (Time() < ::SoloTauntBusyUntil) {
 		if (!::SoloSwapQueued) {
 			::SoloSwapQueued = true
-			SoloHud("제스처가 끝나면 스위치", 1.2)
+			SoloNotice(SoloL("제스처가 끝나면 스왑해요", "Swapping once the gesture is over"), 1.2)
 			SoloSysLater(::SoloTauntBusyUntil - Time() + 0.1, function() { ::SoloSwapQueued = false; SoloCmd_Swap() })
 		}
 		return
