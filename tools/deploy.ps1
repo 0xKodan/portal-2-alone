@@ -26,7 +26,7 @@ if ((Test-Path (Join-Path $ModDir 'scripts\vscripts\mapspawn.nut')) -and -not (T
     throw 'update\scripts\vscripts\mapspawn.nut exists but is not ours (no solo\ next to it) - refusing to overwrite'
 }
 
-# local switches (solo/options.nut, e.g. ::SOLO_HUD_OFF <- true) are the player's own: keep them across deploys
+# local switches (solo/options.nut) are the player's own: keep them across deploys
 $optionsFile = Join-Path $ModDir 'scripts\vscripts\solo\options.nut'
 $options = if (Test-Path $optionsFile) { Get-Content -Raw $optionsFile } else { $null }
 
