@@ -26,7 +26,47 @@ const PRUNE_TO = 350 * 1024 * 1024;     // ... down to this
 const NOTE_KEEP = 4000;                 // characters of the note kept in its own column
 
 const json = (status, obj) =>
-  new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+  new Response(JSON.stringify(obj), {
+    status,
+    headers: { "content-type": "application/json", "x-content-type-options": "nosniff" },
+  });
+
+// The body, read as it comes in and given up past MAX_BYTES (a request without a Content-Length, or one that lies,
+// cannot fill the Worker's memory). null: too big. Compressed bodies are refused before this (Content-Encoding).
+async function readLimited(request) {
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
+}
+
+// The rate limit's key for an address: an IPv6 address by its /64 (one line hands out a whole /64, so counting single
+// addresses let one sender rotate through them)
+function addressKey(ip) {
+  if (!ip.includes(":")) return ip;
+  let [head, tail] = ip.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail !== undefined && tail ? tail.split(":") : [];
+  const groups = tail !== undefined ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
+  return groups.slice(0, 4).map((g) => (g || "0").toLowerCase().replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
 
 async function sha256Hex(text) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -39,14 +79,20 @@ async function gzip(text) {
 }
 
 // "Map: mp_coop_doors" / "Map: mp_coop_doors (not the map F8 was pressed on)"
+// (a workshop map's name has folders in it: workshop/123/name)
 function reportMap(body) {
-  const m = body.match(/^Map: ([A-Za-z0-9_?]+)(.*)$/m);
-  return m ? { map: m[1], other: m[2].trim() !== "" } : null;
+  const m = body.match(/^Map: ([A-Za-z0-9_?\/\\.\-]+)(.*)$/m);
+  return m ? { map: m[1].slice(0, 100), other: m[2].trim() !== "" } : null;
 }
 
+// the note runs to the LAST separator line followed by a blank line (the note itself may hold a separator line)
 function reportNote(body) {
-  const m = body.match(/Player's note\n-------------\n([\s\S]*?)\n-------------\n/);
-  return m ? m[1] : "";
+  const start = body.indexOf("Player's note\n-------------\n");
+  if (start < 0) return "";
+  const from = start + "Player's note\n-------------\n".length;
+  const head = body.slice(from, from + 64 * 1024);
+  const end = head.lastIndexOf("\n-------------\n\n");
+  return end >= 0 ? head.slice(0, end) : "";
 }
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -62,7 +108,7 @@ async function postDiscord(env, id, info, body) {
         description: info.note ? clip(info.note, 3500) : "_(no note)_",
         color: 0x3b9ad9,
         fields: [
-          { name: "Map", value: info.map + (info.other ? " (not the F8 map)" : ""), inline: true },
+          { name: "Map", value: clip(info.map + (info.other ? " (not the F8 map)" : ""), 1000), inline: true },
           { name: "Version", value: info.version || "?", inline: true },
           { name: "Language", value: info.lang || "?", inline: true },
         ],
@@ -78,17 +124,17 @@ async function postDiscord(env, id, info, body) {
 }
 
 async function handleReport(request, env, ctx) {
+  // the game sends no Origin: a web page's cross-site POST does
+  if (request.headers.get("origin")) return json(403, { ok: false, error: "not from a browser" });
+  const enc = (request.headers.get("content-encoding") || "identity").trim().toLowerCase();
+  if (enc !== "identity") return json(415, { ok: false, error: "no compressed bodies" });
   const declared = Number(request.headers.get("content-length") || 0);
   if (declared > MAX_BYTES) return json(413, { ok: false, error: "too big" });
-  const buf = await request.arrayBuffer();
+  const buf = await readLimited(request);
+  if (buf === null) return json(413, { ok: false, error: "too big" });
   if (buf.byteLength === 0) return json(400, { ok: false, error: "empty" });
-  if (buf.byteLength > MAX_BYTES) return json(413, { ok: false, error: "too big" });
-  let body;
-  try {
-    body = new TextDecoder("utf-8", { fatal: true }).decode(buf);
-  } catch {
-    return json(400, { ok: false, error: "not utf-8" });
-  }
+  // not fatal: a line cut in the middle of a character, or a path in the system's code page, must not lose the report
+  let body = new TextDecoder("utf-8").decode(buf);
   body = body.replace(/\r\n/g, "\n");
   const mapInfo = body.startsWith("Portal 2 Alone bug report") ? reportMap(body) : null;
   if (!mapInfo) return json(400, { ok: false, error: "not a report" });
@@ -96,7 +142,7 @@ async function handleReport(request, env, ctx) {
   const now = Math.floor(Date.now() / 1000);
   const day = new Date().toISOString().slice(0, 10);
   const ip = request.headers.get("cf-connecting-ip") || "local";
-  const ipHash = (await sha256Hex(`${day}|${ip}`)).slice(0, 32);
+  const ipHash = (await sha256Hex(`${day}|${addressKey(ip)}`)).slice(0, 32);
 
   // the cheap checks first, before compressing
   const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE ip_hash = ? AND created > ?")
@@ -115,7 +161,7 @@ async function handleReport(request, env, ctx) {
     map: mapInfo.map,
     other: mapInfo.other,
     note: reportNote(body),
-    version: clip((request.headers.get("x-solo-version") || "").replace(/[^\w.\-+ ]/g, ""), 32),
+    version: clip((request.headers.get("x-solo-version") || "").replace(/[^\w.\-+ ]/g, "").trim(), 32),
     lang: clip((request.headers.get("x-solo-lang") || "").replace(/[^a-z]/g, ""), 8),
   };
   const row = await env.DB.prepare(
