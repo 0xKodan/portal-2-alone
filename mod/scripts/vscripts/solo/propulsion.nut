@@ -237,8 +237,7 @@
 			}
 			local vz = r.slope > 0.0 ? r.horizontal * r.slope : SOLO_JUMP_SPEED
 			// native: a ramp throws the body by itself (keep the key on), a flat lip takes a real jump
-			if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(r.dir.x * r.horizontal, r.dir.y * r.horizontal, r.slope > 0.0 ? 0.0 : vz))
-			else bot.SetVelocity(Vector(r.dir.x * r.horizontal, r.dir.y * r.horizontal, vz))
+			SoloBotVel(Vector(r.dir.x * r.horizontal, r.dir.y * r.horizontal, r.slope > 0.0 ? 0.0 : vz))
 			g.launched = t
 			SoloLog("propulsion: launch " + SoloVecStr(o) + " v " + SoloVecStr(bot.GetVelocity()))
 			return

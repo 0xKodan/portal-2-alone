@@ -72,7 +72,6 @@
 //    run to 0 takes ~0.35 s, sideways it adds at most 60 u/s
 //  - funnel: the beam takes the forward key along the bot's real view and keeps the part across the flow (~130 u/s);
 //    side keys and the usercmd's angles do nothing there (tests/funnel_pin_probe), see SoloBotDriveWish
-::SOLO_NATIVE_MOVE <- true          // false: the old SetVelocity movement (A/B while converting)
 ::SOLO_NATIVE_JUMP_SPEED <- 217.0
 ::SOLO_AIR_WISH_CAP <- 60.0
 ::SOLO_AIR_ACCEL <- 875.0
@@ -81,7 +80,6 @@
 // acceleration gets there within a few ticks; in the air its air control does what it can.
 ::SoloBotVel <- function(want) {
 	local bot = Solo.bot
-	if (!SOLO_NATIVE_MOVE) { bot.SetVelocity(want); return }
 	local v = bot.GetVelocity(), hv = Vector(v.x, v.y, 0), d = Vector(want.x, want.y, 0)
 	local buttons = 0
 	if (want.z > 100 && v.z < 100 && SoloOnGround(bot)) { buttons = SOLO_IN_JUMP; SoloDrive.jumpT = Time() }
@@ -101,7 +99,6 @@
 // Stop: brake for a moment even when nobody drives afterwards (a move that just ended)
 ::SoloBotBrake <- function() {
 	local bot = Solo.bot
-	if (!SOLO_NATIVE_MOVE) { local v = bot.GetVelocity(); bot.SetVelocity(Vector(0, 0, v.z)); return }
 	SoloDrive.brakeUntil = Time() + 0.4
 	local v = bot.GetVelocity()
 	SoloBotDriveWish(SoloBrakeWish(Vector(v.x, v.y, 0)), 0)
@@ -139,11 +136,6 @@
 	local bot = Solo.bot, o = bot.GetOrigin(), v = bot.GetVelocity()
 	local tl = SoloFallTimeTo(o.z, v.z, to.z)
 	local vdes = SoloFlat(to - o) * (1.0 / tl)
-	if (!SOLO_NATIVE_MOVE) {
-		local cap = 260.0
-		if (vdes.Length() > cap) vdes = SoloNorm(vdes) * cap
-		bot.SetVelocity(Vector(vdes.x, vdes.y, v.z)); return
-	}
 	SoloBotDriveWish(SoloAirWish(SoloFlat(v), vdes), buttons)
 }
 
@@ -151,14 +143,12 @@
 // `secs` when nobody else drives - the old code zeroed the sideways speed on every pass; natively the air control has
 // to hold the body there, or it drifts a little per pass until it falls out of the loop (tests/ift_jump)
 ::SoloBotHoldOver <- function(pos, secs) {
-	if (!SOLO_NATIVE_MOVE) { local v = Solo.bot.GetVelocity(); Solo.bot.SetVelocity(Vector(0, 0, v.z)); return }
 	SoloDrive.holdOver = pos; SoloDrive.holdUntil = Time() + secs
 }
 
 // A jump from the ground keeping the current horizontal speed (the walking tick after it may steer on)
 ::SoloBotNativeJump <- function(duck) {
 	local bot = Solo.bot, v = bot.GetVelocity()
-	if (!SOLO_NATIVE_MOVE) { bot.SetVelocity(Vector(v.x, v.y, SOLO_JUMP_SPEED)); return }
 	SoloBotDriveJump(Vector(v.x, v.y, 0))
 }
 

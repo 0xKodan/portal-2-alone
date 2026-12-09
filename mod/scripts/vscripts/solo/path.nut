@@ -11,7 +11,7 @@
 // How far a wall portal's centre may be above the floor in front of it to walk / jump in: a native crouch-jump lifts the
 // feet ~60u (tests/hop_measure: 42 standing, 60 crouched), so the opening's bottom edge (centre - 54) at most ~56u up.
 // (The old scripted jump threw the body up to 120u.)
-::SOLO_PORTAL_ENTRY_RISE <- SOLO_NATIVE_MOVE ? 110.0 : 130.0
+::SOLO_PORTAL_ENTRY_RISE <- 110.0
 ::SOLO_MAX_DROP <- 1200.0   // no fall damage in Portal 2 (long fall boots); deadly pits are trigger_hurt hazards
 ::SOLO_KNEE <- 20.0
 ::SOLO_HEAD <- 60.0
@@ -827,7 +827,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	local id = ::SoloPathNativeId
 	local q = []
 	// 8: prefer walking over speed paint (official gel maps only for now; community maps later)
-	local flags = (("gel" in s) ? 1 : 0) | (SOLO_NATIVE_MOVE ? 2 : 0) | (("keepStartOnPartial" in s) ? 4 : 0) |
+	local flags = (("gel" in s) ? 1 : 0) | 2 | (("keepStartOnPartial" in s) ? 4 : 0) |
 		(("gel" in s) && SoloBranchLevel(GetMapName()) != null ? 8 : 0)
 	q.append(format("cmd1 solo_path_begin %d %.1f %.1f %.1f %.1f %.1f %.1f %d %d",
 		id, from.x, from.y, from.z, s.goal.x, s.goal.y, s.goal.z, SoloPath.maxNodes, flags))

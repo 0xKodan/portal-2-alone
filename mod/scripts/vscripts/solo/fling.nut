@@ -6,7 +6,7 @@
 // into the portal; walk there, launch with the computed horizontal speed, steer in the air toward the portal.
 
 // native: the run-up's ground speed is what the jump keeps, and a held key tops out at 175
-::SOLO_FLING_MAX_HSPEED <- SOLO_NATIVE_MOVE ? 170.0 : 320.0
+::SOLO_FLING_MAX_HSPEED <- 170.0
 ::SOLO_FLING_RUNUP <- 40.0         // native: walk this far before the takeoff point so the jump leaves at the planned speed
 ::SOLO_FLING_MAX_EVALS <- 24       // launch search: parabola checks (SoloFlingFrom) per order, under the script time limit
 ::SOLO_FLING_MAX_LEDGES <- 120     // launch search: ledge walks (SoloFlingLedge) per order
@@ -95,7 +95,6 @@
 // part. Returns the walk-off velocity (horizontal), or null.
 ::SoloFlingDropVelocity <- function(L, P) {
 	SoloFlingDropStat.dirs = 0; SoloFlingDropStat.blocked = 0; SoloFlingDropStat.traced = false
-	if (!SOLO_NATIVE_MOVE) return null
 	local h = L.z - P.z
 	if (h < SOLO_FLING_DROP_MIN_H) return null
 	if (!SoloFlingRoom(L)) return null
@@ -426,7 +425,6 @@
 		f.phase = "nrun"; f.t0 = Time(); f.last = Solo.bot.GetOrigin()
 		f.air <- false; f.peak <- 0.0
 		SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
-		if (!SOLO_NATIVE_MOVE) { local v = Solo.bot.GetVelocity(); Solo.bot.SetVelocity(Vector(0, 0, v.z)) }
 		SoloPropFlingSteer(f)
 		SoloBotHoldForward(true)
 		f.held <- true
@@ -524,7 +522,7 @@
 	// native: a standing jump leaves with no horizontal speed and the air control adds it slowly (60 u/s at most along
 	// the key), so the body covered half the planned arc and came back down on the ledge. Run up to the takeoff point
 	// at the planned speed and jump there: the jump keeps the ground speed.
-	local start = SOLO_NATIVE_MOVE ? SoloFlingRunupStart(L) : L.pos
+	local start = SoloFlingRunupStart(L)
 	f.start <- start
 	if (SoloSettled() && (Solo.bot.GetOrigin() - start).Length() < 4) { SoloFlingRunOrLaunch(f); return }
 	SoloBotGoToThen(start, [{ pos = start, type = "walk", portal = null, arrive = 4.0 }], function(ok) : (f) {
@@ -567,12 +565,12 @@
 // The planned speed is reached within a few units (0 -> 175 in ~13u), so a short run-up is enough.
 ::SOLO_FLING_MIN_RUNUP <- 16.0
 ::SoloFlingRunupOk <- function(f, v) {
-	if (!SOLO_NATIVE_MOVE || SoloFlat(v).Length() < 1.0) return true
+	if (SoloFlat(v).Length() < 1.0) return true
 	return SoloFlat(SoloFlingRunupFrom(f, v) - f).Length() >= SOLO_FLING_MIN_RUNUP - 0.5
 }
 
 ::SoloFlingRunOrLaunch <- function(f) {
-	if (!SOLO_NATIVE_MOVE || SoloFlat(f.start - f.launch.pos).Length() < 4) { SoloFlingLaunchNow(); return }
+	if (SoloFlat(f.start - f.launch.pos).Length() < 4) { SoloFlingLaunchNow(); return }
 	f.phase = "run"; f.t0 = Time(); f.last = Solo.bot.GetOrigin()
 	SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
 	SoloBotFace(f.portal.GetOrigin())
@@ -619,8 +617,7 @@
 	SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
 	SoloBotFace(f.portal.GetOrigin())
 	// native: a real jump; the air control below (SoloBotAirSteer) carries it onto the portal
-	if (SOLO_NATIVE_MOVE) SoloBotDriveJump(Vector(v.x, v.y, 0))
-	else Solo.bot.SetVelocity(v)
+	SoloBotDriveJump(Vector(v.x, v.y, 0))
 	SoloHud("봇: 포탈로 뛰어듦", 1.0)
 	SoloLog("fling: jumped from " + SoloVecStr(o) + " v " + SoloVecStr(v))
 }
@@ -707,17 +704,14 @@
 	}
 	// the first ticks: keep the jump's key held (a tick without input lets go of it and the jump left with less speed)
 	if (t - f.t0 < 0.05) {
-		if (SOLO_NATIVE_MOVE && "jumpV" in f) SoloBotDriveWish(Vector(f.jumpV.x, f.jumpV.y, 0), 0)
+		if ("jumpV" in f) SoloBotDriveWish(Vector(f.jumpV.x, f.jumpV.y, 0), 0)
 		return
 	}
 	// air control: head for the portal centre so it lands inside
 	local P = f.portal.GetOrigin()
 	local tl = SoloFallTime(v.z, o.z - P.z)
 	if (tl <= 0.05) return
-	if (SOLO_NATIVE_MOVE) { SoloBotAirSteer(P, 0); return }
-	local d = SoloFlat(P - o) * (1.0 / tl)
-	if (d.Length() > SOLO_FLING_MAX_HSPEED) d = SoloNorm(d) * SOLO_FLING_MAX_HSPEED
-	bot.SetVelocity(Vector(d.x, d.y, v.z))
+	SoloBotAirSteer(P, 0)
 }
 Solo.tickFns.append(SoloFlingTick)
 
