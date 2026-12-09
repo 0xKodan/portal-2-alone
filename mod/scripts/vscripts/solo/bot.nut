@@ -911,7 +911,10 @@
 			})
 		}
 	}, null)
-	if (SoloPath.search != null) SoloPath.search.retry <- function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }
+	if (SoloPath.search != null) {
+		SoloPath.search.retry <- function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }
+		SoloPath.search.onDone <- onDone   // (use.nut SoloBotMoveIs)
+	}
 }
 
 // Walk up to a closed door (the first floor outside its frame-sized box, on our side), wait there, and run

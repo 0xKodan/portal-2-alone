@@ -71,11 +71,14 @@
 }
 
 // Walk to `spot` (path search), then onArrive(). Fails with a HUD message.
+// Returns the move's onDone, by which SoloBotMoveIs tells whether that walk is still the bot's move.
 ::SoloBotGoThenDo <- function(spot, failKey, failMsg, onArrive) {
-	SoloBotGoToThen(spot, [], function(ok) : (failKey, failMsg, onArrive) {
+	local fn = function(ok) : (failKey, failMsg, onArrive) {
 		if (!ok) { SoloHud(SoloBriefMsg(failKey, failMsg), 1.5); return }
 		onArrive()
-	})
+	}
+	SoloBotGoToThen(spot, [], fn)
+	return fn
 }
 
 // ---------------------------------------------------------------- buttons
@@ -108,7 +111,8 @@
 	}
 	SoloLog("pedestal button " + btn + " at " + SoloVecStr(o) + " -> spot " + SoloVecStr(spot))
 	SoloHud("봇: 버튼 누르러 감", 1.0)
-	SoloBotGoThenDo(spot, "cant_reach_use", "봇이 버튼까지 못 감 - 근처로 날아가면 누름", function() : (btn, target) {
+	local r = SoloUse.reach
+	r.walk <- SoloBotGoThenDo(spot, "cant_reach_use", "봇이 버튼까지 못 감 - 근처로 날아가면 누름", function() : (btn, target) {
 		if (!btn.IsValid()) return
 		if ((Solo.bot.GetOrigin() - btn.GetOrigin()).Length() > 110) { SoloHud(SoloBriefMsg("cant_reach_use", "봇이 버튼까지 못 감 - 근처로 날아가면 누름"), 1.5); return }
 		SoloUse.reach = null
@@ -120,6 +124,7 @@
 			SoloHud("봇: 버튼 누름", 1.0)
 		})
 	})
+	if (SoloBot.move == null && SoloBot.pending == null && SoloPath.search == null) r.walk = null   // over already (no way)
 }
 
 // ---------------------------------------------------------------- cubes
@@ -2248,6 +2253,20 @@ Solo.tickFns.append(SoloUseTick)
 	EntFireByHandle(r.btn, "Press", "", 0, Solo.bot, Solo.bot)
 	SoloLog("bot pressed " + r.btn + " (within reach" + (SoloOnGround(Solo.bot) ? "" : ", in the air") + ")")
 	SoloHud("봇: 버튼 누름", 1.0)
+	// pressed in flight while the walk up to it was still waiting for the landing (mp_coop_fling_1: bouncing on gel,
+	// the press came mid-air, then the landed walk found no way and said it could not reach the button): that walk
+	// has nothing left to do
+	if ("walk" in r && r.walk != null && SoloBotMoveIs(r.walk)) {
+		SoloLog("button pressed on the way - the walk up to it is dropped")
+		SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
+	}
+}
+// Is the move with this onDone still the bot's move (walking, waiting to land, or its path being searched)?
+::SoloBotMoveIs <- function(onDone) {
+	if (SoloBot.move != null && "onDone" in SoloBot.move && SoloBot.move.onDone == onDone) return true
+	if (SoloBot.pending != null && SoloBot.pending.onDone == onDone) return true
+	local s = SoloPath.search
+	return s != null && "onDone" in s && s.onDone == onDone
 }
 ::SoloReachTick <- function(t) {
 	local r = SoloUse.reach
