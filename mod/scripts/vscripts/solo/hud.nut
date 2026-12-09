@@ -3,7 +3,8 @@
 // SoloHud: the bot's status lines, a debugging aid - shown only in a developer install (tools/deploy.ps1 writes
 // solo/dev.nut: ::SOLO_DEV), never in a release; off for recording too: ::SOLO_HUD_OFF <- true in the local
 // solo/options.nut (kept by deploy), or live with   script SoloCmd_Hud(0)  /  script SoloCmd_Hud(1)
-// SoloNotice: a line the player must see (why a swap did not happen): always shown, in the player's language.
+// SoloNotice: a line the player must see (why a swap did not happen): always shown, in the player's language, as the
+// game's own instructor notice (the info icon in the middle of the screen, like its tutorial hints).
 ::SoloHudOff <- !("SOLO_DEV" in getroottable()) || (("SOLO_HUD_OFF" in getroottable()) && ::SOLO_HUD_OFF)
 ::SoloCmd_Hud <- function(on) { ::SoloHudOff = !on; SoloLog("hud " + (on ? "on" : "off")) }
 
@@ -32,7 +33,25 @@
 	SoloLog("hud: " + msg)
 }
 ::SoloNotice <- function(msg, hold) {
-	SoloGameText(msg, hold)
+	local e = Entities.FindByName(null, "solo_notice")
+	if (e == null) {
+		e = Entities.CreateByClassname("env_instructor_hint")
+		e.__KeyValueFromString("targetname", "solo_notice")
+		e.__KeyValueFromString("hint_icon_onscreen", "icon_info")
+		e.__KeyValueFromString("hint_icon_offscreen", "icon_info")
+		e.__KeyValueFromString("hint_color", "255 255 255")
+		e.__KeyValueFromString("hint_static", "1")
+		e.__KeyValueFromString("hint_local_player_only", "1")
+		e.__KeyValueFromString("hint_allow_nodraw_target", "1")
+	}
+	// (whole seconds: the instructor's timeout; the same notice again starts over)
+	local secs = hold.tointeger()
+	if (secs < hold) secs++
+	e.__KeyValueFromString("hint_timeout", (secs < 2 ? 2 : secs).tostring())
+	e.__KeyValueFromString("hint_caption", msg)
+	e.__KeyValueFromString("hint_activator_caption", msg)
+	EntFireByHandle(e, "EndHint", "", 0, Solo.human, Solo.human)
+	EntFireByHandle(e, "ShowHint", "", 0.05, Solo.human, Solo.human)
 	SoloLog("notice: " + msg)
 }
 
