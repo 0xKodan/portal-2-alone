@@ -9,7 +9,7 @@
 		local b = Entities.FindByName(null, "brush_door_floor_" + n)
 		local zd = SoloEntFloorZ(c, -1632, 1000.0, 600.0, "func_door_rotating")
 		local zb = SoloEntFloorZ(c, -1632, 1000.0, 600.0, "func_brush")
-		local zany = SoloEntFloorZ(c, -1632, 1000.0, 600.0)
+		local zany = SoloEntFloorZ(c, -1632, 1000.0, 600.0, null)
 		local ff = SoloFindFloor(c, -1632, 913, 881)
 		local up = SoloLjPanelUp(c)
 		SoloLog(format("ljp %s t=%.2f p%d door ang=%s org=%s | brush org=%s ang=%s fwd=%s up=%s | zDoor=%s zBrush=%s zAny=%s find=%s | Up=%s",

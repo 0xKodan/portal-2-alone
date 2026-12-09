@@ -59,8 +59,8 @@ if (!("SoloSwapPlace" in getroottable())) ::SoloSwapPlace <- false
 	// ...which also re-stamps the portals that gun made (they now belong to the other character): set each back to
 	// its owner's team, now and once the linkage changes have landed
 	local mendTeams = function() { foreach (p, k in SoloPortal.info) if (p.IsValid()) SoloEnsureTeam(p) }
-	SoloLater(0.0, mendTeams)
-	SoloLater(0.6, mendTeams)
+	SoloSysLater(0.0, mendTeams)
+	SoloSysLater(0.6, mendTeams)
 
 	// --- guns: each now controls the group of its new identity
 	SoloGunGroup.clear()   // linkages go back to the colours below
@@ -162,7 +162,7 @@ if (!("SoloSwapPlace" in getroottable())) ::SoloSwapPlace <- false
 	gun.Destroy()
 	SoloServerCmd(slot + " give weapon_portalgun")
 	// a given gun may only fire the first portal: allow both (co-op guns are dual) once it exists
-	SoloLater(0.2, function() : (to) {
+	SoloSysLater(0.2, function() : (to) {
 		local g = SoloGunOf(to)
 		if (g == null) { SoloLog("swap: gun give failed for " + to); return }
 		g.__KeyValueFromString("CanFirePortal1", "1")

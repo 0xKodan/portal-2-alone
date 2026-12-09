@@ -9,7 +9,7 @@
 		local y = 1488.0
 		local tr = SoloTrace(Vector(x, y, -380), Vector(x, y, -700), SoloIgnore())
 		local f = (tr.hit && tr.frac > 0.0005) ? tr.pos : null
-		local ez = SoloEntFloorZ(x, y, -380, f != null ? f.z + 0.5 : -700)
+		local ez = SoloEntFloorZ(x, y, -380, f != null ? f.z + 0.5 : -700, null)
 		local fz = ez != null ? ez : (f ? f.z : -9999)
 		local p = Vector(x, y, fz)
 		local up = SoloTrace(p + Vector(0, 0, 2), p + Vector(0, 0, SOLO_HEAD + 8), SoloIgnore())

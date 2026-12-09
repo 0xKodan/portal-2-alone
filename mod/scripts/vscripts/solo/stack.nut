@@ -195,7 +195,7 @@
 	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, over = false, started = false, cdUntil = 0.0, landing = landing,
 		cdRaw = null, cdShown = 0, cdNext = null, cdMerged = false, flight = -1, flown = false, air = null, flip = flip }
 	SoloLog("stack: run " + items.len() + " action(s)" + (flip ? " (now key: the end the other way round)" : ""))
-	if (landing == null) SoloStackDo()
+	if (landing == null) SoloStackDo(false)
 	else SoloLog("stack: waiting for propulsion landing")
 	SoloStackShow(true)
 }
@@ -234,7 +234,7 @@
 	if (n >= 1 && n <= 9 && n != r.cdShown) { r.cdShown = n; SoloStackCountdownPing(r.cdRaw, "countdown_" + n) }
 }
 // start action r.i
-::SoloStackDo <- function(landed = false) {
+::SoloStackDo <- function(landed) {
 	local r = SoloStack.run, it = r.items[r.i]
 	SoloLog("stack: action " + (r.i + 1) + " " + it.cmd)
 	if (it.cmd != "countdown") SoloStackPing(it)
@@ -330,7 +330,7 @@
 		else SoloStackHalt("")
 		return
 	}
-	SoloStackDo()
+	SoloStackDo(false)
 }
 Solo.tickFns.append(SoloStackTick)
 

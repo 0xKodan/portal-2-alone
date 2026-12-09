@@ -72,4 +72,4 @@
 	if ((SoloProgress.ach & SOLO_ACH_TEACHER_PENDING) != 0 && GetMapName().find("lobby") != null) SoloAchUnlock("ACH.TEACHER")
 	if (SoloAchHugRuns() >= SOLO_ACH_HUG_RUNS) SoloAchUnlock("ACH.SPREAD_THE_LOVE")
 }
-SoloProgress.waiters.append(function() { SoloLater(2.0, function() { SoloAchCheck() }) })
+SoloProgress.waiters.append(function() { SoloSysLater(2.0, function() { SoloAchCheck() }) })

@@ -41,7 +41,7 @@
 		foreach (i, offset in offs) {
 			local a = prev + offset, b = p + offset
 			if (SoloTrace(a, b, Solo.bot).hit) return false
-			if (i >= 4 && b.z < a.z && SoloEntFloorZ(b.x, b.y, a.z, b.z) != null) return false
+			if (i >= 4 && b.z < a.z && SoloEntFloorZ(b.x, b.y, a.z, b.z, null) != null) return false
 		}
 		// entity walls and world player clips (railings) are not seen by the trace
 		local mid = p + Vector(0, 0, 36)
@@ -510,7 +510,7 @@
 ::SoloBotFlyIntoPortal <- function(portal) {
 	if (SoloPortalRunPing(portal)) return
 	local n = portal.GetForwardVector()
-	if (n.z < 0.5) { SoloBotEnterPortal(portal); return }   // the wall approach uses any propulsion paint underfoot
+	if (n.z < 0.5) { SoloBotEnterPortal(portal, null); return }   // the wall approach uses any propulsion paint underfoot
 	if (SoloPropFlingTry(portal, null, null)) return
 	SoloFlingOrdinary(portal)
 }
@@ -634,7 +634,7 @@
 		if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { SoloFling.s = null; return }
 		local plannedMove = ("plannedMove" in f) ? f.plannedMove : null
 		if (t - f.t0 > (plannedMove != null ? 6.0 : 4.0)) {
-			SoloFling.s = null; SoloHud(SoloBriefMsg("blocked", "봇: 포탈에서 나온 뒤 착지하지 못함"))
+			SoloFling.s = null; SoloHud(SoloBriefMsg("blocked", "봇: 포탈에서 나온 뒤 착지하지 못함"), 3)
 			if (plannedMove != null && plannedMove.onDone != null) plannedMove.onDone(false)
 			return
 		}

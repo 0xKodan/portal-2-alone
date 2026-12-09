@@ -68,7 +68,7 @@
 	// orange gun stamped Atlas's open portal 1 (set 1) with the human as firer - its team was mended but the client drew
 	// it in its firer's colours, P-body's yellow (F8 report 2026-12-03). So once both commands are through, every open
 	// portal's firer is made its set's owner again (its field now holds a player, so the plugin also learns the offset).
-	SoloLater(0.2, function() {
+	SoloSysLater(0.2, function() {
 		foreach (p, k in SoloPortal.info) if (k.open && p.IsValid()) SoloEnsureFirer(p)
 	})
 }
