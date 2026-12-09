@@ -53,7 +53,7 @@
 	if (on != ::SoloFollowSent) { ::SoloFollowSent = on; SoloServerCmd("cmd1 solo_follow " + on) }
 	if (!SoloFollow.on) return
 	// the level is over (both in their tubes: badge.nut): the end scene moves them, nothing to walk after
-	if (::SoloBadgeDone) { SoloFollowCancel("level over"); return }
+	if (::SoloBadgeDone || ::SoloLevelEnding) { SoloFollowCancel("level over"); return }
 	local h = Solo.human, b = Solo.bot
 	if (h == null || b == null || !h.IsValid() || !b.IsValid()) return
 	// a portal shot under way (aiming, or walking to a spot to shoot from): leave the bot to it
