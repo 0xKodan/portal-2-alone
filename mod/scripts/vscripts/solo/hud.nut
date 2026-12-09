@@ -37,13 +37,15 @@
 	if (e == null) {
 		e = Entities.CreateByClassname("env_instructor_hint")
 		e.__KeyValueFromString("targetname", "solo_notice")
-		e.__KeyValueFromString("hint_icon_onscreen", "icon_info")
-		e.__KeyValueFromString("hint_icon_offscreen", "icon_info")
 		e.__KeyValueFromString("hint_color", "255 255 255")
 		e.__KeyValueFromString("hint_static", "1")
 		e.__KeyValueFromString("hint_local_player_only", "1")
 		e.__KeyValueFromString("hint_allow_nodraw_target", "1")
 	}
+	// the info icon: icon_tip, as the game's own "Look up" hint (sp_a1_intro1); set every time, so a notice made before
+	// a script reload takes it too
+	e.__KeyValueFromString("hint_icon_onscreen", "icon_tip")
+	e.__KeyValueFromString("hint_icon_offscreen", "icon_tip")
 	// (whole seconds: the instructor's timeout; the same notice again starts over)
 	local secs = hold.tointeger()
 	if (secs < hold) secs++
