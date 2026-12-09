@@ -79,6 +79,14 @@ typedef void(__thiscall* PostMessageFn)(void* self, unsigned int target, void* k
 static PostMessageFn g_origPostMessage = nullptr;
 static void* g_vgui = nullptr;
 static DWORD g_soloStartTick = 0;
+// Play Solo's game (SoloActivate): the Play Solo button (or a launch with "+exec solo", tools/launch.ps1) marks the next
+// map load as its start; that load (LevelInit) makes it this run's solo session, which carries over the co-op map
+// changes and ends when a client leaves the server (ClientDisconnect: back to the menu, the server shutting down -
+// a changelevel keeps its clients). The menu's own co-op games (local splitscreen too) never set it.
+static bool g_playSoloPending = false;
+static DWORD g_playSoloPendingAt = 0;   // GetTickCount when the button set it (0: the launch's, no expiry)
+static bool g_playSoloSession = false;
+static void PlaySoloMark(DWORD at) { g_playSoloPending = true; g_playSoloPendingAt = at; }
 
 static void SettingsCommand(const char* cmd);
 static void ReportDialogCommand(const char* cmd, unsigned int from);
@@ -110,6 +118,7 @@ static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int t
         ProgressPath(path, sizeof(path));
         bool fresh = GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES;
         Log(fresh ? "menu: solo co-op start (no progress yet -> calibration)" : "menu: solo co-op start (hub)");
+        PlaySoloMark(g_soloStartTick ? g_soloStartTick : 1);
         ServerCommand("exec solo\n");
         ServerCommand(fresh ? "ss_map mp_coop_start\n" : "ss_map mp_coop_lobby_3\n");
     } else if (cmd && strcmp(cmd, "SoloOptionsPage") == 0) {
@@ -5321,12 +5330,12 @@ static void UnpatchAchCheck() {
 // ---- solo play on / off ----
 // The mod is installed for the whole game, but only the game Play Solo started is solo play. Single player, the menu's
 // own co-op games (online, hosting it or joining one, and the "local splitscreen" button's two-player game) and the main
-// menu must run the game as it is. Play Solo starts its game with a bare "ss_map" (HookPostMessage): a local splitscreen
-// game with no match session - the engine prints "NO GAME SESSION" on every one of its maps. The menu's co-op games all
-// run in a match session (matchmaking creates it before the map loads, also for local splitscreen). So: mapspawn.nut
-// waits for the first player and IsLocalSplitScreen(), then sends "solo_session 1"; here the match framework's current
-// session (MatchSessionState) must be null too. Only then it is solo play, and the scripts are told to load the mod
-// (SoloGateGo). (The map's name alone cannot tell: every co-op game loads the same mp_coop_* maps.) Every
+// menu must run the game as it is. The game itself cannot tell Play Solo's game from the menu's local splitscreen one
+// (both are a local splitscreen game with no match session - checked: a match session test let the menu's splitscreen
+// game in), so the plugin remembers who started it (g_playSoloSession: the Play Solo button, or "+exec solo" on the
+// command line). mapspawn.nut waits for the first player and IsLocalSplitScreen(), then sends "solo_session 1"; only in
+// Play Solo's session it is solo play, and the scripts are told to load the mod (SoloGateGo). (The map's name alone
+// cannot tell either: every co-op game loads the same mp_coop_* maps.) Every
 // patch of the game's code that changes what a player sees or gets goes in here and comes out at the map's end
 // (LevelShutdown), so nothing is left behind for whatever is played next - a friend's game too, which never loads a map
 // of its own (no LevelInit there). The hooks that stay in for the whole run (sound, menu, bot input) look at g_soloActive.
@@ -5341,28 +5350,10 @@ static void SoloPushScriptState() {
     AchCheatsApply();
     SettingsPush();   // Options > Play Solo (solo/settings.nut)
 }
-// The match framework's current session (matchmaking.dll MATCHFRAMEWORK_001, CMatchFramework slot 12 GetMatchSession:
-// "mov eax, [ecx+8]; ret", the call the engine's "NO GAME SESSION" banner and SIG_MmAchCheck make): 1 a session, 0 none,
-// -1 the framework not found as expected
-static int MatchSessionState() {
-    HMODULE mm = GetModuleHandleA("matchmaking.dll");
-    CreateInterfaceFn ci = mm ? (CreateInterfaceFn)GetProcAddress(mm, "CreateInterface") : nullptr;
-    void* fw = ci ? ci("MATCHFRAMEWORK_001", nullptr) : nullptr;
-    if (!fw) return -1;
-    static const unsigned char kGetSession[4] = { 0x8B, 0x41, 0x08, 0xC3 };
-    __try {
-        void** vt = *reinterpret_cast<void***>(fw);
-        if (memcmp(vt[12], kGetSession, sizeof(kGetSession)) != 0) return -1;
-        return reinterpret_cast<void*(__thiscall*)(void*)>(vt[12])(fw) ? 1 : 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
-}
 static void SoloActivate() {
     if (g_soloActive) return;
     if (!g_coopMap || !g_serverActive) { Log("solo: solo_session outside a running co-op map - ignored"); return; }
-    const int session = MatchSessionState();
-    if (session == 1) { Log("solo: a match session is up (the menu's own co-op game) - not solo play, the mod stays off"); return; }
-    // (not found: taken as solo play, so a game update that changes the framework does not turn Play Solo off)
-    if (session < 0) Log("solo: match framework not found as expected - taken as solo play");
+    if (!g_playSoloSession) { Log("solo: this game was not started by Play Solo (the menu's own co-op game) - the mod stays off"); return; }
     g_soloActive = true;
     Log("solo: solo play on (Play Solo's local splitscreen game on a co-op map)");
     SigResolveAll(); ModCmdsLook(); PatchPauseMenuRes(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu();
@@ -5400,6 +5391,14 @@ public:
         Log(g_engine ? "loaded (engine ok)" : "loaded but VEngineServer022 missing!");
         ServerCommand("echo [SOLO-PLUGIN] servercommand ok\n");
         if (g_engine) { SettingsLoad(); HookMenu(); LoadLocalization(); HookBotInput(); HookSound(); ModCmdKeyMake(); m_loaded = true; }
+        // a launch straight into Play Solo's game (tools/launch.ps1: "+exec solo ... +ss_map <map>"): the first map load is
+        // its start ("+exec solo" itself, not solo_binds or the like)
+        if (const char* cl = GetCommandLineA()) {
+            for (const char* p = strstr(cl, "+exec solo"); p; p = strstr(p + 1, "+exec solo")) {
+                const char after = p[10];
+                if (after == 0 || after == ' ' || after == '\t' || after == '"' || after == '.') { PlaySoloMark(0); Log("solo: launched with +exec solo - the first map is Play Solo's"); break; }
+            }
+        }
         return g_engine != nullptr;
     }
     virtual void Unload() { ReportImeUnhook(); SoloDeactivate(true); UnpatchKbmTitle(); UnhookSound(); UnhookBotInput(); UnhookMenu(); m_loaded = false; Log("unloaded"); } // 1
@@ -5413,6 +5412,14 @@ public:
         // end already took everything out, this is for a level that was loaded without one
         SoloDeactivate();
         g_coopMap = map && _strnicmp(map, "mp_coop_", 8) == 0;
+        // the load Play Solo asked for starts its session (a mark left by a button press that never loaded a map runs out)
+        if (g_playSoloPending) {
+            g_playSoloPending = false;
+            if (g_playSoloPendingAt == 0 || GetTickCount() - g_playSoloPendingAt < 180000) {
+                g_playSoloSession = true;
+                Log("solo: Play Solo's game starts");
+            }
+        }
     }
     virtual void ServerActivate(void*, int, int) {                                 // 6
         // (the scripts' language, solo_do key and settings go to them once they say this is solo play: SoloActivate)
@@ -5422,7 +5429,11 @@ public:
     virtual void LevelShutdown() { MpStatsShutdown(); SoloDeactivate(); g_coopMap = false; g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
-    virtual void ClientDisconnect(void*) {}                                        // 11
+    virtual void ClientDisconnect(void*) {                                         // 11
+        // a client leaving ends Play Solo's game (the server shutting down or going back to the menu; a co-op changelevel
+        // keeps its clients). The game after it is not solo play unless Play Solo starts it again.
+        if (g_playSoloSession) { g_playSoloSession = false; Log("solo: Play Solo's game is over (a client left)"); }
+    }
     virtual void ClientPutInServer(void*, const char*) {}                          // 12
     virtual void SetCommandClient(int index) { g_cmdClient = index; }              // 13
     virtual void ClientSettingsChanged(void*) {}                                   // 14
