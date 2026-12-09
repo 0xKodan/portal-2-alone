@@ -15,7 +15,7 @@
 
 ::SOLO_WALK_SPEED <- 175.0
 ::SOLO_ARRIVE_DIST <- 14.0
-::SOLO_JUMP_SPEED <- SOLO_NATIVE_MOVE ? SOLO_NATIVE_JUMP_SPEED : 240.0   // native: what the engine's jump gives (drive.nut)
+::SOLO_JUMP_SPEED <- SOLO_NATIVE_JUMP_SPEED   // what the engine's jump gives (drive.nut)
 ::SOLO_GRAVITY <- 600.0
 ::SOLO_PORTAL_HALF_H <- 54.0
 
@@ -110,11 +110,10 @@
 	local aimAt = tpos + ping.normal * 1.5, past = SoloShotPast(eye, tpos)
 	if (::SoloShotEngine != false && !("engineChecked" in ping)) {
 		local req = { idx = idx, ping = ping, aimAt = aimAt, target = tpos, eye = eye, t = Time() }
-		::SoloShotReq = req
-		SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", bot.entindex(), eye.x, eye.y, eye.z, past.x, past.y, past.z))
+		SoloShotAsk(req, bot.entindex(), eye, past, 0)
 		SoloLater(0.6, function() : (idx, ping, req) {
-			if (::SoloShotReq != req) return
-			::SoloShotReq = null
+			if (!SoloShotPendingIs(req)) return
+			SoloShotDrop(req)
 			SoloLog("shot line: no answer from the plugin - estimating this shot")
 			ping.engineChecked <- true
 			SoloBotFire(idx, ping)
@@ -154,7 +153,27 @@
 
 // the plugin's answer to solo_shottrace: where a portal shot from the bot's eye would stop, and that surface
 ::SoloShotEngine <- null   // null untried, true answering, false not available
-::SoloShotReq <- null
+::SoloShotReq <- null      // a trace asked and not answered yet (any of SoloShotReqs), for "is one pending" checks
+::SoloShotReqs <- {}       // shot id -> request: every engine trace asked and not answered yet
+::SoloShotNextId <- 0
+// Ask the plugin's engine trace (mask 0: the portal-shot mask). The answer names the request's id, so traces asked in
+// the same frame (a bot shot, a move ping's floor, a laser part) each get their own answer.
+::SoloShotAsk <- function(req, ent, from, to, mask) {
+	::SoloShotNextId++
+	req.shotId <- ::SoloShotNextId
+	::SoloShotReqs[req.shotId] <- req
+	::SoloShotReq = req
+	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d %d", ent, from.x, from.y, from.z,
+		to.x, to.y, to.z, mask, req.shotId))
+}
+::SoloShotPendingIs <- function(req) {
+	return "shotId" in req && req.shotId in ::SoloShotReqs
+}
+::SoloShotDrop <- function(req) {
+	if ("shotId" in req && req.shotId in ::SoloShotReqs) delete ::SoloShotReqs[req.shotId]
+	::SoloShotReq = null
+	foreach (k, v in ::SoloShotReqs) { ::SoloShotReq = v; break }
+}
 ::SoloHoleReq <- null
 ::SoloFireSpotReq <- null
 ::SoloFireSpotId <- 0
@@ -163,10 +182,14 @@
 	if ((flags & 0x20) != 0 || (contents & 0x2) != 0) return false   // SURF_NOPORTAL, CONTENTS_WINDOW
 	return frac < 0.999 && SoloShotLands(hit, hitN, target, normal)
 }
-::SoloShotTraceDone <- function(ok, frac, x, y, z, nx, ny, nz, contents, flags, surface) {
+::SoloShotTraceDone <- function(ok, frac, x, y, z, nx, ny, nz, contents, flags, surface, ...) {
 	local r = ::SoloShotReq
+	if (vargc > 0) {   // (the id SoloShotAsk sent; a request that timed out meanwhile is gone)
+		if (!(vargv[0] in ::SoloShotReqs)) return
+		r = ::SoloShotReqs[vargv[0]]
+	}
 	if (r == null) return
-	::SoloShotReq = null
+	SoloShotDrop(r)
 	if ("kind" in r && r.kind == "spot") {   // a candidate spot to shoot from (SoloFireSpotEngine)
 		r.cb(ok && SoloShotEngineClear(frac, Vector(x, y, z), Vector(nx, ny, nz), r.target, r.normal, contents, flags) && SoloFizzOnShot(r.eye, r.aimAt, null) == null)
 		return
@@ -246,8 +269,8 @@
 }
 ::SoloFireShotBusy <- function() {
 	if (SoloBot.act != null || ::SoloFireWalkPing != null || ::SoloHoleReq != null || ::SoloFireSpotReq != null) return true
-	local r = ::SoloShotReq
-	return r != null && (!("kind" in r) || r.kind == "spot")
+	foreach (k, r in ::SoloShotReqs) if (!("kind" in r) || r.kind == "spot") return true
+	return false
 }
 ::SoloFireKeepMove <- function(ping) {
 	if (::SoloFireResumeMove != null || ::SoloFireWalkPing != null) return   // (the first one only: later ones are the walk to the spot itself)
@@ -453,7 +476,7 @@
 	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
 	local aim = "aim" in list[i] ? list[i].aim : aimAt   // (spots from SoloFireSpotsThrough carry their own aim)
 	local target = aim - ping.normal * 1.5, past = SoloShotPast(e, target)
-	::SoloShotReq = { kind = "spot", aimAt = aim, target = target, normal = ping.normal, eye = e, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
+	local spotReq = { kind = "spot", aimAt = aim, target = target, normal = ping.normal, eye = e, t = Time(), cb = function(clear) : (idx, ping, aimAt, list, i) {
 		local next = function() : (idx, ping, aimAt, list, i) { SoloFireSpotEngine(idx, ping, aimAt, list, i + 1) }
 		if (!clear) { next(); return }
 		// a spot that sees the target but has no way to it: try the next, up to SOLO_FIRE_UNREACH_MAX of them
@@ -470,7 +493,7 @@
 		if ("walk" in list[i]) SoloFireGoVia(idx, ping, list[i].walk, [{ pos = list[i].pos, type = "walk", portal = null, arrive = 3.0 }], unreach)
 		else SoloFireGo(idx, ping, list[i].pos, unreach)
 	} }
-	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f", Solo.bot.entindex(), e.x, e.y, e.z, past.x, past.y, past.z))
+	SoloShotAsk(spotReq, Solo.bot.entindex(), e, past, 0)
 }
 
 // ---- shooting through a small opening -------------------------------------------------------------------
@@ -1467,30 +1490,13 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// sized to clear the edge with margin and started early enough to reach that height at the wall.
 	if (wall && SoloOnGround(bot) && (!("pjT" in m) || t - m.pjT > 0.8)) {
 		local need = po.z - SOLO_PORTAL_HALF_H - o.z
-		// (old SetVelocity movement only: natively the engine takes a fast run into a floor-level wall portal as it
-		// is, like a player's - a jump here went through the portal too and threw an angled exit's fling far higher
-		// than a run can, mp_coop_paint_speed_fling: exit vz ~400 -> ~590)
-		if (!SOLO_NATIVE_MOVE && boostJump && speed > SOLO_WALK_SPEED + 40 && gap < speed * 0.15 + 16 && need < 20 && po.z - o.z >= 20) {
-			local rise = po.z - o.z - 36.0
-			if (rise < 8.0) rise = 8.0
-			local vz = rise / 0.15 + SOLO_GRAVITY * 0.075
-			if (vz > SOLO_JUMP_SPEED) vz = SOLO_JUMP_SPEED
-			m.pjT <- t
-			SoloLog(format("propulsion: portal jump at speed %.0f (gap %.0f)", speed, gap))
-			if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(want.x, want.y, vz))   // a plain jump (the engine's 217 u/s)
-			else bot.SetVelocity(Vector(want.x, want.y, vz))
-			return
-		}
 		// native: a crouch-jump (feet up ~60u at the top), started where the feet reach the edge at the wall
 		// a ledge just above the exit's mouth: cross higher so the feet come out above the ledge's top
-		local raise = 0.0
-		if (SOLO_NATIVE_MOVE) {
-			if (!("pexRaise" in m) || m.pexRaise.portal != portal || t - m.pexRaise.t > 0.25)
-				m.pexRaise <- { portal = portal, t = t, v = SoloPortalExitRaise(portal) }
-			raise = m.pexRaise.v
-			if (need + raise > SOLO_PORTAL_RAISE_MAX) raise = 0.0   // out of the jump's reach: walk in as before
-		}
-		if (SOLO_NATIVE_MOVE && need + raise > SOLO_STEP_UP) {
+		if (!("pexRaise" in m) || m.pexRaise.portal != portal || t - m.pexRaise.t > 0.25)
+			m.pexRaise <- { portal = portal, t = t, v = SoloPortalExitRaise(portal) }
+		local raise = m.pexRaise.v
+		if (need + raise > SOLO_PORTAL_RAISE_MAX) raise = 0.0   // out of the jump's reach: walk in as before
+		if (need + raise > SOLO_STEP_UP) {
 			local duck = need + raise > SOLO_DUCKJUMP_ABOVE
 			local h = (raise > 0.0 ? need + raise : need + 6.0) - (duck ? 18.0 : 0.0), vz = SOLO_NATIVE_JUMP_SPEED
 			local disc = vz * vz - 2.0 * SOLO_GRAVITY * (h > 0 ? h : 0.0)
@@ -1519,7 +1525,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 	// raised floor portal (on a step/platform up to SOLO_JUMP_UP above our floor - the search links it straight from
 	// the low floor, mp_coop_catapult_1): walking in only bumps the step, so jump onto the platform from its edge
-	if (!wall && SOLO_NATIVE_MOVE && SoloOnGround(bot) && (!("pjT" in m) || t - m.pjT > 0.8)) {
+	if (!wall && SoloOnGround(bot) && (!("pjT" in m) || t - m.pjT > 0.8)) {
 		local need = po.z - o.z
 		if (need > SOLO_STEP_UP) {
 			// the platform's edge along the way in: the first spot with floor at the portal's height
@@ -1584,20 +1590,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (t - h.t0 > 3.0) { delete m.hop; SoloBotMoveFail("blocked", "봇: 바닥 포탈에서 빠져나오지 못함"); return }
 	// native: the engine throws the body straight up out of a floor-to-floor pair (300 u/s, no sideways speed) and the
 	// air control steers it onto the landing (tests/hop_measure: within 1u at 52-72u out, standing or crouched)
-	if (SOLO_NATIVE_MOVE) { SoloBotAirSteer(to, 0); return }
-	local vz = v.z
-	// a slow walk-in comes out slow: give it a pop that clears the opening's rim
-	if (t - h.t0 < 0.1 && vz < 220.0) vz = 220.0
-	// time left until back down at the landing's height
-	local g = SOLO_GRAVITY, disc = vz * vz + 2.0 * g * (o.z - to.z)
-	local tl = disc > 0 ? (vz + sqrt(disc)) / g : 0.1
-	if (tl < 0.1) tl = 0.1
-	local d = SoloFlat(to - o), dist = d.Length()
-	local want = dist < 4.0 ? Vector(0, 0, 0) : SoloNorm(d) * (dist / tl)
-	// still coming up through the opening: sideways the rim around it is in the way
-	if (o.z < h.qz + 4.0) want = Vector(0, 0, 0)
-	if (want.Length() > 260.0) want = SoloNorm(want) * 260.0
-	bot.SetVelocity(Vector(want.x, want.y, vz))
+	SoloBotAirSteer(to, 0)
 }
 
 // Coming down at sideways speed v with tl seconds left, aimed at landing point wp: is there floor at wp's height all
@@ -1780,7 +1773,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			// bridge 15u higher that left ~0.1 s of air control, and a jump taken just after a corner (little speed
 			// along the leap) fell into the gap (mp_coop_catapult_2: jumped at -461 for the bridge at -358, fell short).
 			// Air control keeps adding speed with the key turned off the motion (SoloAirWish), so it can catch up.
-			if (leap && SOLO_NATIVE_MOVE && (v.z > 0 || o.z > wp.pos.z)) {
+			if (leap && (v.z > 0 || o.z > wp.pos.z)) {
 				local ld = SoloNorm(SoloFlat(wp.pos - segPrev))
 				local aimL = ld.Length() > 0.5 ? wp.pos + ld * 8.0 : wp.pos
 				local toL = SoloFlat(aimL - o), distL = toL.Length()
@@ -1809,11 +1802,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 					local need = SoloFlat(wp.pos - o) * (1.0 / tl), cap = SoloFlat(v).Length()
 					if (cap < SOLO_WALK_SPEED) cap = SOLO_WALK_SPEED
 					if (need.Length() > cap) need = SoloNorm(need) * cap
-					// ease into it: snapping there in one tick halved the speed at the top of a leap jump - a visible
-					// brake in the air
-					local cur = SoloFlat(v)
-					if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(need.x, need.y, v.z))   // the engine's air control eases by itself
-					else { need = cur + (need - cur) * 0.25; bot.SetVelocity(Vector(need.x, need.y, v.z)) }
+					SoloBotVel(Vector(need.x, need.y, v.z))   // the engine's air control eases into it by itself
 				}
 			}
 			return
@@ -1923,7 +1912,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		// something low overhead (a light bridge: an entity floor 40-140u above us): jump crouched (36u hull)
 		local low = SoloEntFloorZ(o.x, o.y, o.z + 140, o.z + 40, null) != null || SoloEntFloorZ(wp.pos.x, wp.pos.y, wp.pos.z + 120, wp.pos.z + 30, null) != null
 		// a native jump lifts the feet ~43u (tests/drive_measure): only a step up close to that needs the legs pulled up (crouch-jump)
-		if (low || (SOLO_NATIVE_MOVE && wp.pos.z - o.z > SOLO_DUCKJUMP_ABOVE)) SoloBotDuckJump(); else SoloBotJump()
+		if (low || wp.pos.z - o.z > SOLO_DUCKJUMP_ABOVE) SoloBotDuckJump(); else SoloBotJump()
 		v = bot.GetVelocity()   // keep the jump: the steering below writes v.z back
 	}
 
@@ -1993,8 +1982,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		local h = SoloFlat(v), dv = want - h
 		local maxStep = 12.0
 		if (dv.Length() > maxStep) dv = SoloNorm(dv) * maxStep
-		if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(want.x, want.y, v.z))   // the engine's own air control
-		else bot.SetVelocity(Vector(v.x + dv.x, v.y + dv.y, v.z))
+		SoloBotVel(Vector(want.x, want.y, v.z))   // the engine's own air control
 	}
 
 	// look where we're going (cosmetic + so the bot's view isn't stale), unless aiming - turned smoothly by SoloLookTick.
@@ -2194,8 +2182,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local want = dist < 4.0 ? Vector(0, 0, 0) : SoloNorm(d) * (dist * 2.0 < SOLO_WALK_SPEED ? dist * 2.0 : SOLO_WALK_SPEED)
 	local h = SoloFlat(v), dv = want - h, maxStep = 8.0
 	if (dv.Length() > maxStep) dv = SoloNorm(dv) * maxStep
-	if (SOLO_NATIVE_MOVE) SoloBotVel(Vector(want.x, want.y, v.z))
-	else bot.SetVelocity(Vector(v.x + dv.x, v.y + dv.y, v.z))
+	SoloBotVel(Vector(want.x, want.y, v.z))
 }
 ::SoloHookCatapults <- function() {
 	::SoloCatapultsHooked = true

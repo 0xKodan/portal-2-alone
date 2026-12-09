@@ -287,7 +287,8 @@ def main():
             out.append(image("Sk%d_%d" % (i, t), x, y, ICON, ICON, img=icon, z=2))
             out.append(image("Sk%d_%dR" % (i, t), x, y, ICON, ICON, img=icon, z=2, tint=TINT_RUN))
             out.append(image("Sk%d_%dD" % (i, t), x, y, ICON, ICON, img=icon, z=2, tint=TINT_DONE))
-    # hint row: [N] Run   [B] Cancel   (running: [B] Stop only); the texts are #tokens (tools/lang.py)
+    # hint row: [N] Run   [B] Cancel   (running: [B] Stop only); the texts are #tokens (tools/lang.py). N and B are the
+    # default keys: the plugin writes the keys the player bound onto the caps (solo_radial.cpp StackKeyLabels)
     hx = tx
     out.append(image("SkHintCd", hx, ROW_HINT - 1, 15, 15, img="solo/stack_key", z=2))
     out.append(label("SkHintCdN", hx, ROW_HINT, 15, 13, "N", align="center", color="20 20 22 255", z=3))

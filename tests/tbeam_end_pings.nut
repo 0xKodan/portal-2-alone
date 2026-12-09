@@ -53,7 +53,7 @@
 	case 5:
 		// Lose one trace reply after the engine has already answered a shot.
 		TP.savedTrace <- ::SoloShotTraceDone
-		::SoloShotTraceDone = function(ok, frac, x, y, z, nx, ny, nz, contents, flags, surface) {}
+		::SoloShotTraceDone = function(ok, frac, x, y, z, nx, ny, nz, contents, flags, surface, ...) {}
 		SoloRadialDispatch({ cmd = "portal_place_wall", ent = -1, value = 0.0, pos = target, normal = Vector(0, 0, -1) })
 		TP.until = t + 0.85
 		break

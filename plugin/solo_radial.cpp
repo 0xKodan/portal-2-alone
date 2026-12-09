@@ -1603,7 +1603,9 @@ static bool Handover(const CCommand& args) {
 // four VectorAligned, then a world-axis-transform pointer at 0x40 and the bools at 0x44 (the trace code tests
 // [ray+0x44]). trace_t (CGameTrace): endpos 12, plane normal 24, fraction 44, contents 48, startsolid 55,
 // surface.name 60, surface.flags 66, hit entity 76.
-//   solo_shottrace <skip entity> sx sy sz ex ey ez [mask] -> script SoloShotTraceDone(ok, frac, x, y, z, nx, ny, nz, contents, flags, "surface")
+//   solo_shottrace <skip entity> sx sy sz ex ey ez [mask [id]] -> script SoloShotTraceDone(ok, frac, x, y, z, nx, ny, nz,
+//   contents, flags, "surface"[, id]). Mask 0 (or none): the portal-shot mask. The id keeps traces asked in one frame
+//   apart (solo/bot.nut SoloShotAsk).
 static void* g_enginetrace = nullptr;
 static void* g_modelInfo = nullptr;
 static void* g_memAlloc = nullptr;
@@ -4696,13 +4698,67 @@ static void HoldFrame() {
     if (f != g_holdShown) HoldShow(f);
 }
 
+// The key bound to a command, as the engine names it ("n", "ALT", "MOUSE4"; null: unbound): engine.dll CEngineClient
+// (VEngineClient015) slot 21 Key_LookupBinding(const char*) - "push ebp; mov ebp, esp; mov eax, [ebp+8]; push -1;
+// push 0; push -1; push eax; call Key_NameForBinding" (any player's binding; a '+' command matches as it is)
+static const char* KeyForBinding(const char* binding) {
+    HMODULE en = GetModuleHandleA("engine.dll");
+    CreateInterfaceFn ci = en ? (CreateInterfaceFn)GetProcAddress(en, "CreateInterface") : nullptr;
+    void* ec = ci ? ci("VEngineClient015", nullptr) : nullptr;
+    if (!ec) return nullptr;
+    static const unsigned char kHead[14] = { 0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x6A, 0xFF, 0x6A, 0x00, 0x6A, 0xFF, 0x50, 0xE8 };
+    __try {
+        const unsigned char* fn = static_cast<const unsigned char*>((*reinterpret_cast<void***>(ec))[21]);
+        if (memcmp(fn, kHead, sizeof(kHead)) != 0) return nullptr;
+        return reinterpret_cast<const char*(__thiscall*)(void*, const char*)>((void*)fn)(ec, binding);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
+// What a 15px key cap can hold: the name in capitals, a long one shortened (MOUSE4 -> M4, KP_5 -> K5, SHIFT -> SHF)
+static std::string KeyCapText(const char* key) {
+    if (!key || !*key) return "?";
+    std::string k;
+    for (const char* c = key; *c; c++) k += (char)toupper((unsigned char)*c);
+    static const struct { const char* from; const char* to; } kShort[] = {
+        { "MOUSE", "M" }, { "MWHEELUP", "WU" }, { "MWHEELDOWN", "WD" }, { "KP_", "K" }, { "SHIFT", "SHF" },
+        { "RSHIFT", "SHF" }, { "CTRL", "CTL" }, { "RCTRL", "CTL" }, { "RALT", "ALT" }, { "SPACE", "SPC" },
+        { "ENTER", "ENT" }, { "CAPSLOCK", "CAP" }, { "BACKSPACE", "BSP" }, { "SEMICOLON", ";" },
+    };
+    for (const auto& s : kShort) {
+        const size_t n = strlen(s.from);
+        if (k.compare(0, n, s.from) == 0 && (k.size() == n || s.from[n - 1] == '_' || isdigit((unsigned char)k[n])))
+            return s.to + k.substr(n);
+    }
+    return k.size() > 3 ? k.substr(0, 3) : k;
+}
+static void LabelSetText(void* lbl, const char* text) {   // vgui::Label::SetText = +0x2E0 (as HudLabel)
+    __try { VCall<const char*>(lbl, 0x2E0, text); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: key label fault"); }
+}
+// The hint row's key caps take the keys the player bound (the .res holds the default letters N and B)
+static void StackKeyLabels(VPANEL panel) {
+    const std::string stack = KeyCapText(KeyForBinding("solo_stack"));
+    const std::string stop = KeyCapText(KeyForBinding("+solo_stop"));
+    const struct { const char* name; const std::string* text; } labels[] = {
+        { "SkHintCdN", &stack }, { "SkHintKeyB", &stop }, { "SkRunKeyB", &stop },
+    };
+    for (const auto& l : labels) {
+        VPANEL ch = FindPanel(panel, l.name, 1);
+        void* lbl = ch ? PanelObject(ch, ".?AVLabel@vgui@@") : nullptr;
+        if (lbl) LabelSetText(lbl, l.text->c_str());
+    }
+}
+
 // solo_stackhud <on 0|1> <name>=<0|1> ...
 static bool StackHud(const CCommand& args) {
     if (!IPanelOk()) { Log("stack hud: no IPanel / engine vgui"); return false; }
     __try {
         g_stackPanel = StatsPanel();
         if (!g_stackPanel) { Log("stack hud: ChallengeStats panel not found"); return false; }
-        for (int a = 2; a < args.argc; a++) SetByName(g_stackPanel, args.argv[a]);
+        bool keys = false;
+        for (int a = 2; a < args.argc; a++) {
+            SetByName(g_stackPanel, args.argv[a]);
+            if (strncmp(args.argv[a], "SkHintCdN=1", 11) == 0 || strncmp(args.argv[a], "SkRunKeyB=1", 11) == 0) keys = true;
+        }
+        if (keys) StackKeyLabels(g_stackPanel);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: fault"); return false; }
 }
@@ -5545,12 +5601,64 @@ static void SoloPushScriptState() {
     AchCheatsApply();
     SettingsPush();   // Options > Play Solo (solo/settings.nut)
 }
+// ---- name2 (the second splitscreen player's name, an archived client cvar) ----
+// The scripts name the bot through name2 on every solo map (solo/chat.nut SoloChatSetName), so config.cfg kept the
+// bot's name and the menu's own local splitscreen game showed it for player 2. The value it had before solo play is
+// kept here and put back when solo play goes off.
+// A cvar is read from the engine's command list: VEngineCvar007 (vstdlib.dll), the list head at +48 (CCvar's
+// m_pConCommandList); a ConCommandBase's next at +0x04 and name at +0x0C; a ConVar's parent at +0x1C and its string
+// at the parent's +0x24 (the int value at +0x30, as sv_cheats is read in ModCmdsLook).
+static const char* CvarString(const char* name) {
+    static char* cvar = nullptr;
+    if (!cvar) {
+        HMODULE vs = GetModuleHandleA("vstdlib.dll");
+        CreateInterfaceFn ci = vs ? (CreateInterfaceFn)GetProcAddress(vs, "CreateInterface") : nullptr;
+        cvar = ci ? static_cast<char*>(ci("VEngineCvar007", nullptr)) : nullptr;
+        if (!cvar) return nullptr;
+    }
+    __try {
+        char* p = *reinterpret_cast<char**>(cvar + 48);
+        for (int n = 0; p && n < 20000; n++, p = *reinterpret_cast<char**>(p + 0x04)) {
+            const char* nm = *reinterpret_cast<const char**>(p + 0x0C);
+            if (!nm || _stricmp(nm, name) != 0) continue;
+            char* parent = *reinterpret_cast<char**>(p + 0x1C);
+            if (!parent) parent = p;
+            return *reinterpret_cast<const char**>(parent + 0x24);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    return nullptr;
+}
+static std::string g_name2Before;   // name2 before solo play (empty: not read)
+static bool Name2IsBot(const char* v) {
+    // solo/chat.nut: SOLO_CHAT_NAME "동행 봇 " / SOLO_CHAT_NAME_EN, and the same with an "x" (sent first to force a change)
+    static const char* bots[] = { "\xEB\x8F\x99\xED\x96\x89 \xEB\xB4\x87 ", "Companion Bot" };
+    for (const char* b : bots) {
+        const size_t n = strlen(b);
+        if (strncmp(v, b, n) == 0 && (v[n] == 0 || (v[n] == 'x' && v[n + 1] == 0))) return true;
+    }
+    return false;
+}
+static void Name2Keep() {
+    const char* v = CvarString("name2");
+    if (!v) { Log("name2: not found in the cvar list"); return; }
+    if (Name2IsBot(v) || strchr(v, '"')) return;
+    g_name2Before = v;
+}
+static void Name2Restore() {
+    if (g_name2Before.empty()) return;
+    const char* v = CvarString("name2");
+    if (v && strcmp(v, g_name2Before.c_str()) == 0) return;
+    std::string cmd = "name2 \"" + g_name2Before + "\"\n";
+    ServerCommand(cmd.c_str());
+}
+
 static void SoloActivate() {
     if (g_soloActive) return;
     if (!g_coopMap || !g_serverActive) { Log("solo: solo_session outside a running co-op map - ignored"); return; }
     if (!g_playSoloSession) { Log("solo: this game was not started by Play Solo (the menu's own co-op game) - the mod stays off"); return; }
     g_soloActive = true;
     Log("solo: solo play on (Play Solo's local splitscreen game on a co-op map)");
+    Name2Keep();
     SigResolveAll(); ModCmdsLook(); PatchPauseMenuRes(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu();
     PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); RadialFileSolo(true); LangSolo(true);
     // the scripts load the mod now (mapspawn.nut), then get its state - in this order, the command buffer runs them so
@@ -5565,6 +5673,7 @@ static void SoloDeactivate(bool unloading = false) {
     UnpatchProgressSignDay(); NameMsgUnpatch(); HudUnpatch(); RadialFileSolo(false, !unloading);
     if (!unloading) LangSolo(false);
     g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear();
+    if (was && !unloading) Name2Restore();
     if (was) Log("solo: solo play off - the game's own code back");
 }
 
@@ -5839,11 +5948,15 @@ public:
             float a[3] = { (float)atof(args.argv[2]), (float)atof(args.argv[3]), (float)atof(args.argv[4]) };
             float b[3] = { (float)atof(args.argv[5]), (float)atof(args.argv[6]), (float)atof(args.argv[7]) };
             char res[256], line[384];
-            bool portalShot = args.argc == 8;
-            unsigned int mask = portalShot ? SOLO_MASK_SHOT_PORTAL : (unsigned int)strtoul(args.argv[8], nullptr, 0);
+            // mask 0 (or none): the portal-shot mask. An id comes back as it was sent (the scripts' SoloShotAsk)
+            unsigned int mask = args.argc >= 9 ? (unsigned int)strtoul(args.argv[8], nullptr, 0) : 0;
+            const bool portalShot = mask == 0;
+            if (portalShot) mask = SOLO_MASK_SHOT_PORTAL;
+            char id[24] = "";
+            if (args.argc >= 10) _snprintf_s(id, sizeof(id), _TRUNCATE, ", %d", atoi(args.argv[9]));
             bool ok = ShotTrace(atoi(args.argv[1]), a, b, mask, portalShot, res, sizeof(res));
-            if (ok) _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(1, %s)\n", res);
-            else _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, \"\")\n");
+            if (ok) _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(1, %s%s)\n", res, id);
+            else _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloShotTraceDone\" in getroottable()) SoloShotTraceDone(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, \"\"%s)\n", id);
             ServerCommand(line);
             return PLUGIN_STOP;
         }

@@ -814,12 +814,10 @@ Solo.tickFns.append(SoloLaserTick)
 		if (::SoloLaserEngineEnds.len() > 32) ::SoloLaserEngineEnds = {}
 		::SoloLaserEngineEnds[key] <- hit
 	}
-	::SoloShotReq = req
-	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.bot.entindex(), from.x, from.y, from.z,
-		to.x, to.y, to.z, SOLO_LASER_MASK))
+	SoloShotAsk(req, Solo.bot.entindex(), from, to, SOLO_LASER_MASK)
 	SoloSysLater(0.6, function() : (req) {
 		if (req.done) return
-		if (::SoloShotReq == req) ::SoloShotReq = null
+		SoloShotDrop(req)
 		req.cb(false, null)
 	})
 }
@@ -1360,12 +1358,10 @@ Solo.tickFns.append(SoloLaserTick)
 			req.done = true
 			add(ok ? hit : SoloTrace(from, to, Solo.bot).pos)
 		}
-		::SoloShotReq = req
-		SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.bot.entindex(), from.x, from.y, from.z,
-			to.x, to.y, to.z, SOLO_LASER_MASK))
+		SoloShotAsk(req, Solo.bot.entindex(), from, to, SOLO_LASER_MASK)
 		SoloLater(0.6, function() : (req) {
 			if (req.done) return
-			if (::SoloShotReq == req) ::SoloShotReq = null
+			SoloShotDrop(req)
 			req.cb(false, null)
 		})
 		return
@@ -1499,12 +1495,10 @@ Solo.tickFns.append(SoloLaserTick)
 		req.done = true
 		cb(ok ? hit : SoloTrace(from, to, Solo.bot).pos)
 	}
-	::SoloShotReq = req
-	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.bot.entindex(), from.x, from.y, from.z,
-		to.x, to.y, to.z, SOLO_LASER_MASK))
+	SoloShotAsk(req, Solo.bot.entindex(), from, to, SOLO_LASER_MASK)
 	SoloLater(0.6, function() : (req) {
 		if (req.done) return
-		if (::SoloShotReq == req) ::SoloShotReq = null
+		SoloShotDrop(req)
 		req.cb(false, null)
 	})
 }

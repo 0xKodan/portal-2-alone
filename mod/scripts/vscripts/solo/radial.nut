@@ -79,16 +79,14 @@
 	SoloLater(0.6, function() : (req, pos) {
 		if (req.done) return
 		req.done = true
-		if (::SoloShotReq == req) ::SoloShotReq = null
+		SoloShotDrop(req)
 		SoloLog("move ping: no engine trace answer - script floor check")
 		req.cb(SoloPingBodyFloorScript(pos))
 	})
 }
 ::SoloPingBodyFloorAsk <- function(req, from) {
 	local pos = req.aimAt
-	::SoloShotReq = req
-	SoloServerCmd(format("cmd1 solo_shottrace %d %.2f %.2f %.2f %.2f %.2f %.2f %d", Solo.human.entindex(), from.x, from.y, from.z,
-		pos.x, pos.y, pos.z, SOLO_PING_BODY_MASK))
+	SoloShotAsk(req, Solo.human.entindex(), from, pos, SOLO_PING_BODY_MASK)
 }
 // (The human's move ping icon is put on the same floor by the plugin, as the ping menu draws it: OwnPing.)
 // The signify text with another point and normal (a stacked ping is shown later from it: SoloStackPing)
