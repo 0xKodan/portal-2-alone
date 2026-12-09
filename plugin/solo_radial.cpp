@@ -81,12 +81,28 @@ static void* g_vgui = nullptr;
 static DWORD g_soloStartTick = 0;
 // Play Solo's game (SoloActivate): the Play Solo button (or a launch with "+exec solo", tools/launch.ps1) marks the next
 // map load as its start; that load (LevelInit) makes it this run's solo session, which carries over the co-op map
-// changes and ends when a client leaves the server (ClientDisconnect: back to the menu, the server shutting down -
-// a changelevel keeps its clients). The menu's own co-op games (local splitscreen too) never set it.
+// changes and ends at the next new game (LevelInit with the local client not connected: a changelevel keeps it
+// connected, a game started from the menu or by "map" comes after a disconnect - EngineClientConnected). (Not
+// ClientDisconnect: going back to the menu shuts the server down without calling the plugin's.) The menu's own co-op
+// games (local splitscreen too) never set it.
 static bool g_playSoloPending = false;
 static DWORD g_playSoloPendingAt = 0;   // GetTickCount when the button set it (0: the launch's, no expiry)
 static bool g_playSoloSession = false;
 static void PlaySoloMark(DWORD at) { g_playSoloPending = true; g_playSoloPendingAt = at; }
+// The local client is connected (engine.dll CEngineClient slot 26 IsConnected: "call GetBaseLocalClient; xor ecx, ecx;
+// cmp [eax+68h], 2; setge al; ret" - signon state >= connected): 1 / 0, -1 when the code is not as expected
+static int EngineClientConnected() {
+    HMODULE en = GetModuleHandleA("engine.dll");
+    CreateInterfaceFn ci = en ? (CreateInterfaceFn)GetProcAddress(en, "CreateInterface") : nullptr;
+    void* ec = ci ? ci("VEngineClient015", nullptr) : nullptr;
+    if (!ec) return -1;
+    static const unsigned char kTail[10] = { 0x33, 0xC9, 0x83, 0x78, 0x68, 0x02, 0x0F, 0x9D, 0xC0, 0xC3 };
+    __try {
+        const unsigned char* fn = static_cast<const unsigned char*>((*reinterpret_cast<void***>(ec))[26]);
+        if (fn[0] != 0xE8 || memcmp(fn + 5, kTail, sizeof(kTail)) != 0) return -1;
+        return reinterpret_cast<bool(__thiscall*)(void*)>((*reinterpret_cast<void***>(ec))[26])(ec) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
 
 static void SettingsCommand(const char* cmd);
 static void ReportDialogCommand(const char* cmd, unsigned int from);
@@ -5412,7 +5428,11 @@ public:
         // end already took everything out, this is for a level that was loaded without one
         SoloDeactivate();
         g_coopMap = map && _strnicmp(map, "mp_coop_", 8) == 0;
-        // the load Play Solo asked for starts its session (a mark left by a button press that never loaded a map runs out)
+        // a new game (the local client not connected - a changelevel keeps it) ends Play Solo's; the load Play Solo asked
+        // for starts it again (a mark left by a button press that never loaded a map runs out)
+        const int connected = EngineClientConnected();
+        if (connected == 0 && g_playSoloSession) { g_playSoloSession = false; Log("solo: a new game - Play Solo's game is over"); }
+        if (connected < 0) { static bool logged = false; if (!logged) { logged = true; Log("solo: engine IsConnected not as expected - Play Solo's game ends only with a client leaving"); } }
         if (g_playSoloPending) {
             g_playSoloPending = false;
             if (g_playSoloPendingAt == 0 || GetTickCount() - g_playSoloPendingAt < 180000) {
