@@ -263,9 +263,14 @@
 // Kept as bot-wide state rather than on a single ping so a second portal ping arriving during the shot's aim/verify/trace
 // window does not drop the interrupted move.
 ::SoloFireResumeMove <- null
+// where that move was going and whether the rest of it crosses a fizzler (it takes the bot's portals anyway then)
+::SoloFireResumeGoal <- null
+::SoloFireResumeFizz <- false
 ::SoloFireClearResume <- function() {
 	::SoloFireWalkPing <- null
 	::SoloFireResumeMove <- null
+	::SoloFireResumeGoal <- null
+	::SoloFireResumeFizz <- false
 }
 ::SoloFireShotBusy <- function() {
 	if (SoloBot.act != null || ::SoloFireWalkPing != null || ::SoloHoleReq != null || ::SoloFireSpotReq != null) return true
@@ -280,13 +285,22 @@
 	else if (p != null) fn = function() : (p) { SoloBotGoToThen(p.dest, p.tail, p.onDone) }
 	else if (s != null && "retry" in s) fn = s.retry
 	::SoloFireResumeMove = fn
-	if (fn != null) SoloLog("fire: the walk to a spot to shoot from interrupts a move - it goes on after the shot")
+	::SoloFireResumeGoal = null
+	::SoloFireResumeFizz = false
+	if (fn != null && m != null && "goal" in m && "path" in m && m.path.len() > m.k) {
+		::SoloFireResumeGoal = m.goal
+		::SoloFireResumeFizz = SoloFizzOnPath(SoloBotFloor(), m.path.slice(m.k)) != null
+	}
+	if (fn != null) SoloLog("fire: the walk to a spot to shoot from interrupts a move - it goes on after the shot" +
+		(::SoloFireResumeFizz ? " (that move crosses a fizzler)" : ""))
 }
 ::SoloFireResume <- function(ping) {
 	if (::SoloFireResumeMove == null) return
 	if (SoloFireShotBusy()) return   // another shot order is still in flight - keep the move until it finishes
 	local fn = ::SoloFireResumeMove
 	::SoloFireResumeMove = null
+	::SoloFireResumeGoal = null
+	::SoloFireResumeFizz = false
 	if (SoloBot.move != null || SoloBot.pending != null || SoloPath.search != null) return   // a newer move took over meanwhile
 	SoloLog("fire: shot done - going on with the interrupted move")
 	::SoloReplanBudget = 1
@@ -834,6 +848,20 @@
 		local g = ::SoloFireWalkGuard
 		if (g != null && ::SoloFireWalkPing == g.ping && (g.dest - dest).Length() < 1.0) {
 			local fz = SoloFizzOnPath(from, path)
+			// the interrupted move crosses a fizzler anyway (mp_coop_fling_crushers: the bot walking through the fizzler
+			// when the next portal was pinged, every spot on the far side turned down and the shot dropped): the other
+			// portal goes either way - only the way back from the spot must not cross one, or the new portal goes too
+			if (fz != null && ::SoloFireResumeFizz && ::SoloFireResumeGoal != null) {
+				local back = SoloFizzOnPath(dest, [{ pos = ::SoloFireResumeGoal, type = "walk", portal = null }])
+				if (back == null) {
+					SoloLog("fire: the way to " + SoloVecStr(dest) + " runs through fizzler " + fz.GetModelName() + " - the interrupted move crosses one anyway; going")
+					fz = null
+				} else {
+					SoloLog("fire: the way to " + SoloVecStr(dest) + " runs through fizzler " + fz.GetModelName() + " and the move on from there through " + back.GetModelName() + " - the new portal would fizzle; not that spot")
+					if (onDone != null) onDone(false)
+					return
+				}
+			}
 			if (fz != null) {
 				SoloLog("fire: the way to " + SoloVecStr(dest) + " runs through fizzler " + fz.GetModelName() + " - the bot's other portal would fizzle; not that spot")
 				if (onDone != null) onDone(false)
