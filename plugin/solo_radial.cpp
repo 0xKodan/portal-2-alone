@@ -88,6 +88,7 @@ static DWORD g_soloStartTick = 0;
 static bool g_playSoloPending = false;
 static DWORD g_playSoloPendingAt = 0;   // GetTickCount when the button set it (0: the launch's, no expiry)
 static bool g_playSoloSession = false;
+static bool g_playSoloClientLeft = false;   // a client left the server during Play Solo's game (ClientDisconnect)
 static void PlaySoloMark(DWORD at) { g_playSoloPending = true; g_playSoloPendingAt = at; }
 // The local client is connected (engine.dll CEngineClient slot 26 IsConnected: "call GetBaseLocalClient; xor ecx, ecx;
 // cmp [eax+68h], 2; setge al; ret" - signon state >= connected): 1 / 0, -1 when the code is not as expected
@@ -5517,7 +5518,14 @@ public:
         // a new game (the local client not connected - a changelevel keeps it) ends Play Solo's; the load Play Solo asked
         // for starts it again (a mark left by a button press that never loaded a map runs out)
         const int connected = EngineClientConnected();
-        if (connected == 0 && g_playSoloSession) {
+        if (g_playSoloClientLeft) {
+            char m[96];
+            _snprintf_s(m, sizeof(m), _TRUNCATE, "solo: a client left before this load (local client connected: %d)", connected);
+            Log(m);
+        }
+        const bool leftUnknown = g_playSoloClientLeft && connected < 0;
+        g_playSoloClientLeft = false;
+        if ((connected == 0 || leftUnknown) && g_playSoloSession) {
             g_playSoloSession = false;
             Log("solo: a new game - Play Solo's game is over");
             // solo.cfg's console settings back to the game's defaults for a game that is not Play Solo's (Play Solo
@@ -5545,9 +5553,11 @@ public:
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
     virtual void ClientDisconnect(void*) {                                         // 11
-        // a client leaving ends Play Solo's game (the server shutting down or going back to the menu; a co-op changelevel
-        // keeps its clients). The game after it is not solo play unless Play Solo starts it again.
-        if (g_playSoloSession) { g_playSoloSession = false; Log("solo: Play Solo's game is over (a client left)"); }
+        // Not the end of Play Solo's game by itself: restart_level reloads the map with a changelevel that calls this for
+        // the players, and the game goes on (it ended the session there: the reloaded map came up as plain splitscreen).
+        // The next LevelInit decides - the local client still connected is the same game. Only noted for when the
+        // engine's connected test cannot be read (EngineClientConnected < 0).
+        if (g_playSoloSession) g_playSoloClientLeft = true;
     }
     virtual void ClientPutInServer(void*, const char*) {}                          // 12
     virtual void SetCommandClient(int index) { g_cmdClient = index; }              // 13
