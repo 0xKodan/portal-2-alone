@@ -4255,7 +4255,13 @@ static void SoloResetCancelled() { Log("reset: cancelled"); }
 static void SoloResetConfirmed() {
     if (g_soloActive) {
         g_resetPending = true;
-        Log("reset: confirmed - ending the solo game first");
+        // the pause menu's own Exit to main menu (a bare disconnect left the Options dialogs up over the main menu's
+        // background, with the pause menu behind them)
+        if (char* leave = Sig(SIG_UiLeaveGame)) {
+            Log("reset: confirmed - leaving the solo game first (the pause menu's Exit to main menu)");
+            __try { reinterpret_cast<void (*)()>(leave)(); return; }
+            __except (EXCEPTION_EXECUTE_HANDLER) { Log("reset: fault leaving the game - disconnect instead"); }
+        } else Log("reset: confirmed - no Exit to main menu (sig missing), disconnect instead");
         ServerCommand("disconnect\n");
     } else SoloResetFiles();
 }

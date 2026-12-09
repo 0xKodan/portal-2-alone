@@ -95,6 +95,9 @@ enum SoloSigWhere { SIG_CODE, SIG_DATA };
     X(UiCloseWaitScreen, "client.dll", "55 8B EC 56 57 E8 ?? ?? ?? ?? 8B 7D 0C 85 C0 74 0F 57 68 ?? ?? ?? ?? FF 15 ?? ?? ?? ?? 83 C4 08 8D 45 0C 50 C7 45 0C 1E 00 00 00", 0, SIG_CODE) \
     X(UiConfirmSetData, "client.dll", "55 8B EC 56 8B F1 57 8B 7D 08 F3 0F 7E 07 66 0F D6 86 3C 08 00 00", 0, SIG_CODE) \
     X(UiConfirmOpenSite, "client.dll", "C7 45 08 0C 00 00 00 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 8B F0 EB 02 33 F6 6A FF", 0, SIG_CODE) \
+    /* client.dll: the pause menu's "Exit to main menu" OK callback (void()): closes the pause menu (window 0xE), */ \
+    /* gameui_hide, the match session's Exit or disconnect, gameui_activate, CloseAllWindows, OpenFrontScreen (Reset Play Solo) */ \
+    X(UiLeaveGame, "client.dll", "55 8B EC 51 8D 45 FC 50 C7 45 FC 0E 00 00 00 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 85 C0 74 0C 8B 10 8B C8 8B 82 50 03 00 00 FF D0 E8 ?? ?? ?? ?? C6 80 71 05 00 00 01", 0, SIG_CODE) \
     /* client.dll: the pause menu's multiplayer suffix ("Resource/UI/BaseModUI/%s%s.res" with "InGameMainMenu", "_MP"; */ \
     /* PatchPauseMenuRes points it at the mod's own file) */ \
     X(PauseMenuMpString, "client.dll", "00 5F 4D 50 00", 1, SIG_DATA) \
