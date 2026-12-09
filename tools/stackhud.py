@@ -38,8 +38,8 @@ ICONS += CD_ICONS
 # 20: ride the faith plate (catapult_ride), 21 / 22: a floor button - put a cube on it / stand on it,
 # 23: look with a reflection cube in hand (art_icons())
 ICONS += ["solo/cmd_catapult", "solo/cmd_floor_put", "solo/cmd_floor_stand", "solo/cmd_laser_cube"]
-# 24: the bot dies (bot_die: goo / a deadly pit's menu)
-ICONS += ["solo/cmd_bot_die"]
+# 24: the bot dies (bot_die: goo / a deadly pit's menu), 25: ride the funnel (funnel_ride)
+ICONS += ["solo/cmd_bot_die", "solo/cmd_funnel_ride"]
 # the no-swap badge (upper left: the portal gun fills the lower right): one panel per frame (tools/badgefizzle.py), the
 # badge BADGE units wide in a canvas 1.6 times that (room for the drift, the halo and the falling fragments)
 BADGE = 30

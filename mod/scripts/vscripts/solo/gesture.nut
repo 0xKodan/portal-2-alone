@@ -76,14 +76,14 @@ SoloProgress.waiters.append(function() { SoloGestureSync() })
 
 // the human's gesture for two: walk up to them if needed, face them, answer
 ::SoloTeamTauntAnswer <- function(name) {
-	if (name == "teamhug") { try { SoloAchHug() } catch (e) { SoloLog("achievement error: " + e) } }
 	if (SoloBot.move != null) return   // busy walking: don't interrupt a command
 	local h = Solo.human.GetOrigin(), b = Solo.bot.GetOrigin()
-	local answer = function() {
+	local answer = function() : (name) {
 		SoloBotFace(Solo.human.EyePosition())
-		SoloLater(0.3, function() {
+		SoloLater(0.3, function() : (name) {
 			SoloTaunt.selfUntil = Time() + 2.0
 			SoloBotCmd("taunt_auto")
+			if (name == "teamhug") { try { SoloAchHug() } catch (e) { SoloLog("achievement error: " + e) } }
 			if (Time() + 4.5 > ::SoloTauntBusyUntil) ::SoloTauntBusyUntil = Time() + 4.5
 		})
 	}

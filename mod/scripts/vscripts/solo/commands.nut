@@ -96,10 +96,11 @@
 	SoloServerCmd("cmd1 solo_report_write " + id)
 }
 
-// the plugin's answer: found 0 = written without the end line (cut short), lines -1 = the file could not be written
+// the plugin's answer once the log is cut into maps (nothing is saved or sent before the window's Save): found 0 =
+// cut without the end line (it may be short), lines = the newest map's kept lines
 ::SoloReportWritten <- function(found, lines) {
-	SoloLog("report: solo_report.txt " + (lines < 0 ? "NOT written" : lines + " lines" + (found ? "" : " (end line missing)")))
-	SoloHud(lines < 0 ? "버그 리포트 파일을 쓰지 못함" : "버그 리포트를 portal2/solo_report.txt에 저장함", 1.5)
+	SoloLog("report: log gathered, " + lines + " lines" + (found ? "" : " (end line missing)"))
+	SoloHud(lines < 0 ? "버그 리포트 로그를 읽지 못함" : "버그 리포트 로그 준비됨 (" + lines + "줄)", 1.5)
 }
 
 ::SoloReportState <- function() {
