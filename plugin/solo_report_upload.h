@@ -32,6 +32,10 @@ struct ReportUploadJob { std::string body; std::wstring url, headers; };
 static volatile LONG g_uploadState = 0;   // 0 idle, 1 running, 2 done
 static int g_uploadStatus = 0, g_uploadId = 0;
 static DWORD g_uploadErr = 0;
+// the running upload: its thread (waited for at unload: its code lives in this DLL) and its request handle (closed from
+// the main thread to cut a blocking send / receive short - whoever takes it out of here first closes it)
+static HANDLE g_uploadThread = nullptr;
+static HINTERNET volatile g_uploadReq = nullptr;
 
 static DWORD WINAPI ReportUploadThread(LPVOID param) {
     ReportUploadJob* job = static_cast<ReportUploadJob*>(param);
@@ -43,11 +47,14 @@ static DWORD WINAPI ReportUploadThread(LPVOID param) {
     uc.lpszUrlPath = path; uc.dwUrlPathLength = 1024;
     HINTERNET s = nullptr, c = nullptr, r = nullptr;
     if (WinHttpCrackUrl(job->url.c_str(), 0, 0, &uc) &&
-        (s = WinHttpOpen(L"Portal2Alone-report/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)) != nullptr) {
+        // (the automatic proxy type is Windows 8.1 and later: older Windows takes the default one)
+        ((s = WinHttpOpen(L"Portal2Alone-report/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)) != nullptr ||
+         (s = WinHttpOpen(L"Portal2Alone-report/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)) != nullptr)) {
         WinHttpSetTimeouts(s, 5000, 5000, 10000, 10000);   // resolve, connect, send, receive (ms)
         c = WinHttpConnect(s, host, uc.nPort, 0);
         r = c ? WinHttpOpenRequest(c, L"POST", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                    uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : nullptr;
+        if (r) InterlockedExchangePointer(const_cast<PVOID volatile*>(&g_uploadReq), r);
         if (r && WinHttpSendRequest(r, job->headers.c_str(), (DWORD)-1L, (LPVOID)job->body.data(), (DWORD)job->body.size(),
                                     (DWORD)job->body.size(), 0) && WinHttpReceiveResponse(r, nullptr)) {
             DWORD code = 0, size = sizeof(code);
@@ -61,7 +68,8 @@ static DWORD WINAPI ReportUploadThread(LPVOID param) {
             if (status == 200 && at != std::string::npos) id = atoi(resp.c_str() + at + 5);
         } else err = GetLastError();
     } else err = GetLastError();
-    if (r) WinHttpCloseHandle(r);
+    // (null: the unload took the request and closed it already)
+    if (r && InterlockedExchangePointer(const_cast<PVOID volatile*>(&g_uploadReq), nullptr) == r) WinHttpCloseHandle(r);
     if (c) WinHttpCloseHandle(c);
     if (s) WinHttpCloseHandle(s);
     delete job;
@@ -82,10 +90,22 @@ static bool ReportUploadStart(const std::string& text, const char* lang) {
                    L"\r\nX-Solo-Lang: " + std::wstring(lang, lang + strlen(lang)) + L"\r\n";
     g_uploadStatus = 0; g_uploadId = 0; g_uploadErr = 0;
     InterlockedExchange(&g_uploadState, 1);
+    if (g_uploadThread) { CloseHandle(g_uploadThread); g_uploadThread = nullptr; }   // (the last one, long over)
     HANDLE t = CreateThread(nullptr, 0, ReportUploadThread, job, 0, nullptr);
     if (!t) { delete job; InterlockedExchange(&g_uploadState, 0); return false; }
-    CloseHandle(t);
+    g_uploadThread = t;
     return true;
+}
+
+// the plugin unloading (the game quitting too): cut a running upload short and wait for its thread to leave this DLL's
+// code - a thread still in it once the DLL is gone takes the game down
+static void ReportUploadStop() {
+    if (!g_uploadThread) return;
+    HINTERNET r = InterlockedExchangePointer(const_cast<PVOID volatile*>(&g_uploadReq), nullptr);
+    if (r) WinHttpCloseHandle(r);   // the blocking send / receive returns at once (cancelled)
+    WaitForSingleObject(g_uploadThread, 12000);   // (resolve and connect have their own 5 s timeouts)
+    CloseHandle(g_uploadThread);
+    g_uploadThread = nullptr;
 }
 
 static int ReportUploadPoll(int* status, int* id) {
