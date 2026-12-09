@@ -2432,7 +2432,7 @@ Solo.tickFns.append(SoloDieLeapTick)
 //  - a gel jump whose landing shelf is painted too: the same, "파란 젤 점프 실패"
 // Crouched until it has been standing still for a moment, then up again. (Not before a gel jump's take-off, nor on wall
 // jumps and gel descents - those ride the bounces on purpose.)
-::SoloBotGelDuck <- { on = false, prevVz = 0.0, restT = 0.0, t0 = 0.0, inMove = false }
+::SoloBotGelDuck <- { on = false, prevVz = 0.0, prevOrg = null, restT = 0.0, t0 = 0.0, inMove = false }
 ::SOLO_GEL_DUCK_FALLS <- { drop = true, leap = true, leapjump = true }
 ::SoloBotGelDuckStart <- function(t, why) {
 	local s = SoloBotGelDuck
@@ -2456,7 +2456,9 @@ Solo.tickFns.append(SoloDieLeapTick)
 }
 ::SoloBotGelDuckTick <- function(t) {
 	local s = SoloBotGelDuck, bot = Solo.bot, vz = bot.GetVelocity().z, prev = s.prevVz
+	local o = bot.GetOrigin(), prevOrg = s.prevOrg
 	s.prevVz = vz
+	s.prevOrg = o
 	SoloBotGelLandCheck(t, vz)
 	if (s.on) {
 		if (t - s.t0 > 4.0) { s.on = false; SoloBotCmd("-duck"); SoloLog("gel: still not at rest after 4 s, stop waiting"); return }
@@ -2476,6 +2478,9 @@ Solo.tickFns.append(SoloDieLeapTick)
 	}
 	if (::SoloBotFlung != 0.0 || bot.GetMoveParent() != null) return
 	if (!(prev < -100.0 && vz > 300.0) || SoloFunnelInside(bot) != null) return
+	// falling into a floor portal and out of another one turns the fall around too (mp_coop_fling_1: the fling up to
+	// the buttons was taken for a gel bounce): no repulsion gel on the map, or a jump in place, is a portal's doing
+	if (!SoloGelAvailable() || (prevOrg != null && (o - prevOrg).Length() > 64.0)) return
 	if (SoloBot.move == null) SoloBotGelDuckStart(t, format("idle bot bounced (vz %.0f -> %.0f)", prev, vz))
 	else {
 		local wp = SoloBotGelDuckWp()
