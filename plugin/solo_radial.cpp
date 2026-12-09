@@ -3756,7 +3756,8 @@ static std::string ReportForSending(const std::string& out) {
     Log("report: too big to send whole - the earliest lines cut");
     return out.substr(0, head) + note + out.substr(cut);
 }
-static bool ReportSaveDesktop(const std::string& out) {
+// 1 saved on the Desktop, 3 saved in the game folder (no Desktop), 2 saved nowhere (g_noticeResult's values)
+static int ReportSaveDesktop(const std::string& out) {
     bool onDesktop = false;
     const std::wstring file = ReportDesktopFile(g_reportTime, onDesktop);
     HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -3764,7 +3765,7 @@ static bool ReportSaveDesktop(const std::string& out) {
     const bool ok = h != INVALID_HANDLE_VALUE && WriteFile(h, out.data(), (DWORD)out.size(), &wrote, nullptr) && wrote == out.size();
     if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
     Log(ok ? (onDesktop ? "report: saved on the Desktop" : "report: saved in the game folder") : "report: saved NOWHERE (could not write)");
-    return ok;
+    return !ok ? 2 : onDesktop ? 1 : 3;
 }
 
 // the label on a map's button: "Course 1 - 3   mp_coop_laser_2"
@@ -4120,7 +4121,7 @@ static void ReportCloseFrame() {
 // Without those (a sig missing) the report is still sent and the window just closes as before.
 static int g_noticeStep = 0;          // 1 close the dialog, 2 wait screen, 3 build and send, 5 sending, 4 message box
 static DWORD g_noticeAt = 0;
-static int g_noticeResult = 2;        // 0 sent, 1 not sent (saved on the Desktop), 2 not saved anywhere
+static int g_noticeResult = 2;        // 0 sent, 1 not sent (saved on the Desktop), 2 not saved anywhere, 3 not sent (saved in the game folder)
 static int g_noticeId = 0;            // the server's report number
 static std::string g_noticeText;      // the report while it is sent
 static const DWORD SOLO_REPORT_SEND_WAIT = 40000;   // ms; WinHTTP gives up by itself within about 30 s
@@ -4181,9 +4182,9 @@ static void ReportNoticeBox(int result) {
     if (!box) { Log("report: no message box"); ReportNoticeOkPressed(); return; }
     static char data[0x30];
     memset(data, 0, sizeof(data));
-    static const char* const kTitle[] = { "#Solo_ReportSentTitle", "#Solo_ReportSendFailTitle", "#Solo_ReportFailTitle" };
-    static const char* const kMsg[] = { "#Solo_ReportSentMsg", "#Solo_ReportSendFailMsg", "#Solo_ReportFailMsg" };
-    if (result < 0 || result > 2) result = 2;
+    static const char* const kTitle[] = { "#Solo_ReportSentTitle", "#Solo_ReportSendFailTitle", "#Solo_ReportFailTitle", "#Solo_ReportSendFailTitle" };
+    static const char* const kMsg[] = { "#Solo_ReportSentMsg", "#Solo_ReportSendFailMsg", "#Solo_ReportFailMsg", "#Solo_ReportSendFailMsgGame" };
+    if (result < 0 || result > 3) result = 2;
     *reinterpret_cast<const char**>(data + 0x0) = kTitle[result];
     *reinterpret_cast<const char**>(data + 0x4) = kMsg[result];
     // sent: the message and the report number under it ("Report number #142"), as wide text (+8)
@@ -4219,7 +4220,7 @@ static bool ReportNoticeSend(DWORD now) {
             return true;
         } else {
             Log("report: could not start sending");
-            g_noticeResult = ReportSaveDesktop(g_noticeText) ? 1 : 2;
+            g_noticeResult = ReportSaveDesktop(g_noticeText);
         }
     } else {
         int status = 0, id = 0;
@@ -4232,7 +4233,7 @@ static bool ReportNoticeSend(DWORD now) {
             (unsigned)g_uploadErr, (int)(now - g_noticeAt));
         Log(m);
         if (done && status == 200) { g_noticeResult = 0; g_noticeId = id; }
-        else g_noticeResult = ReportSaveDesktop(g_noticeText) ? 1 : 2;
+        else g_noticeResult = ReportSaveDesktop(g_noticeText);
     }
     g_noticeText.clear();
     return false;
