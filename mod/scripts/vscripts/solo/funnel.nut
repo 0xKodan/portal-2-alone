@@ -781,6 +781,10 @@
 	// where to get in from: floor spots from which the beam can be reached, nearest to the bot first (height counts
 	// double); tried in turn when the way to one is not found (mp_coop_tbeam_polarity: the nearest was up on something
 	// the bot could not get onto, and it gave up)
+	// The pinged beam comes first: a spot that gets in there wins over a nearer one on an earlier part of the chain
+	// (mp_coop_tbeam_redirect: pinged the level beam out of the wall portal, which can be jumped into; the bot walked
+	// to the vertical beam feeding it instead). The earlier parts are the fallback, ridden on into the pinged one.
+	local ping = (chain.len() > 1 && ::SoloPingFunnelSeg != null && chain[chain.len() - 1].ent == ::SoloPingFunnelSeg.ent) ? [chain[chain.len() - 1]] : null
 	local from = SoloBotFloor(), list = []
 	foreach (sg in chain) {
 		for (local a = 0.0; a <= sg.len; a += 64.0) {   // (coarse: this runs in one script tick)
@@ -796,30 +800,45 @@
 				foreach (d in [Vector(18, 0, 0), Vector(-18, 0, 0), Vector(0, 18, 0), Vector(0, -18, 0)])
 					if (SoloTrace(F + Vector(0, 0, 20), F + Vector(0, 0, 20) + d, SoloIgnore()).hit) roomy = false
 				if (!roomy) continue
-				list.append({ pos = F, cost = SoloFlat(F - from).Length() + fabs(F.z - from.z) * 2.0 })
+				local hit = ping != null && SoloFunnelEntry(ping, F) != null
+				list.append({ pos = F, hit = hit, cost = SoloFlat(F - from).Length() + fabs(F.z - from.z) * 2.0 })
 			}
 		}
 	}
-	list.sort(function(x, y) { return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0) })
-	local picks = []
+	list.sort(function(x, y) {
+		if (x.hit != y.hit) return x.hit ? -1 : 1
+		return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0)
+	})
 	// Sampling under the beam can miss the bot's floor when another floor lies above it.
-	if (SoloOnGround(Solo.bot) && !SoloInHazard(from) && SoloFunnelEntry(chain, from) != null) picks.append(from)
-	local maxPicks = picks.len() + 5
-	foreach (c in list) {
-		local far = true
-		foreach (p in picks) if ((p - c.pos).Length() < 96) far = false
-		if (far) picks.append(c.pos)
-		if (picks.len() >= maxPicks) break
+	if (SoloOnGround(Solo.bot) && !SoloInHazard(from)) {
+		if (ping != null && SoloFunnelEntry(ping, from) != null) list.insert(0, { pos = from, hit = true, cost = 0.0 })
+		else if (SoloFunnelEntry(chain, from) != null) {
+			local at = 0
+			while (at < list.len() && list[at].hit) at++
+			list.insert(at, { pos = from, hit = false, cost = 0.0 })
+		}
 	}
+	// (up to 5 spots on the pinged beam, then up to 5 more on the chain)
+	local picks = [], hits = 0, rest = 0
+	foreach (c in list) {
+		if (c.hit ? hits >= 5 : rest >= 5) continue
+		local far = true
+		foreach (p in picks) if ((p.pos - c.pos).Length() < 96) far = false
+		if (!far) continue
+		picks.append({ pos = c.pos, chain = c.hit ? ping : chain })
+		if (c.hit) hits++
+		else rest++
+	}
+	if (hits > 0) SoloLog("funnel ping: " + hits + " spots get straight into the pinged beam")
 	SoloHud("봇: 유도 터널 타러 감", 1.2)
 	SoloBotRideFunnelTry(chain, picks, 0)
 }
 ::SoloBotRideFunnelTry <- function(chain, picks, i) {
 	if (i >= picks.len()) { SoloBotRideFunnelSearch(chain); return }
-	local best = picks[i]
-	SoloLog("funnel ping: get in from " + SoloVecStr(best) + " (spot " + (i + 1) + " of " + picks.len() + ")")
+	local best = picks[i].pos, ch = picks[i].chain
+	SoloLog("funnel ping: get in from " + SoloVecStr(best) + " (spot " + (i + 1) + " of " + picks.len() + (ch.len() < chain.len() ? ", pinged beam" : "") + ")")
 	::SoloReplanBudget = 1
-	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, Q = best, fallback = true } }],
+	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = ch, a1 = null, Q = best, fallback = true } }],
 		function(ok) : (chain, picks, i) { if (!ok && SoloFunnelInside(Solo.bot) == null) SoloBotRideFunnelTry(chain, picks, i + 1) })
 }
 
