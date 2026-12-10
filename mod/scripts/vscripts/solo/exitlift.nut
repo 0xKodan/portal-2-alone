@@ -51,6 +51,16 @@
 	return out
 }
 
+// The gel elevators' close triggers live until the level ends: coop_man_start_transition kills both at once the moment
+// both players are in (as trigger_exit_lift elsewhere), then the trapdoors drop the bodies down separate shafts.
+// Count them like the exit tubes (no paint map, or none left: 0).
+::SoloPaintCloseTriggers <- function() {
+	if (GetMapName().find("mp_coop_paint_") != 0) return 0
+	local n = 0
+	foreach (color in ["blue", "orange"]) if (Entities.FindByName(null, color + "_trigger_close") != null) n++
+	return n
+}
+
 ::SoloPlayerColor <- function(p) { return p.GetTeam() == 3 ? "blue" : "orange" }
 
 // The hub has two floor hatches. Stand on the matching iris until the map opens both.
@@ -185,9 +195,10 @@
 	if (!lift.ent.IsValid()) {   // the tube triggers are killed when the level ends: stop walking right away
 		SoloExitLift.target = null
 		if (SoloBot.move != null) { SoloLog("exit lift trigger gone (level ending) - stop the bot"); SoloPathCancel(); SoloBot.move = null }
-		// only a real trigger_exit_lift goes away just at the level end (the gel elevators' and hub hatches'
-		// triggers are other entities, which a map may remove earlier)
+		// a real trigger_exit_lift goes away just at the level end, and so do both gel elevator close triggers together
+		// (the hub hatches' triggers are other entities, which the hub may remove earlier)
 		if (!("entry" in lift)) SoloLevelEnd("exit lift trigger gone")
+		else if (lift.prefix == "" && SoloPaintCloseTriggers() == 0) SoloLevelEnd("gel elevator triggers gone")
 		return
 	}
 	if (!SoloInLift(lift, Solo.bot)) return   // never placed inside: it walks in or it doesn't
