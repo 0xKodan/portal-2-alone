@@ -792,6 +792,7 @@
 	SoloBotRideFunnelFromFloor(upto)
 }
 
+::SOLO_FUNNEL_BOARD_PROBES <- 160   // boarding spots: floor probes per order, under the script time limit
 ::SoloBotRideFunnelFromFloor <- function(chain) {
 	// where to get in from: floor spots from which the beam can be reached, nearest to the bot first (height counts
 	// double); tried in turn when the way to one is not found (mp_coop_tbeam_polarity: the nearest was up on something
@@ -801,24 +802,43 @@
 	// to the vertical beam feeding it instead). The earlier parts are the fallback, ridden on into the pinged one.
 	local ping = (chain.len() > 1 && ::SoloPingFunnelSeg != null && chain[chain.len() - 1].ent == ::SoloPingFunnelSeg.ent) ? [chain[chain.len() - 1]] : null
 	local from = SoloBotFloor(), list = []
+	// Probe points nearest to the bot first, and only so many: every point of a long chain in one call ran into the
+	// script time limit (SQQuerySuspend) and killed the order (mp_coop_tbeam_end: the follow's ride into the level beam
+	// out of the wall portal, fed by the vertical one - ~3300u of beam, ~870 floor probes; the bot stood and watched).
+	// A floor found at a probe lies within 200u of it in height, so the flat distance bounds its cost from below; the
+	// far spots are left to SoloBotRideFunnelSearch.
+	local probes = [], offs = [Vector(0, 0, 0)]
+	foreach (r in [48.0, 100.0, 160.0, 210.0]) foreach (d in SOLO_DIRS) offs.append(d * r)   // (far ones: leap in from a ledge)
 	foreach (sg in chain) {
-		for (local a = 0.0; a <= sg.len; a += 64.0) {   // (coarse: this runs in one script tick)
+		for (local a = 0.0; a <= sg.len; a += 64.0) {
 			local A = sg.s + sg.f * a
 			// (under it, or on a ledge beside it - also one above it, to step off into it)
-			local offs = [Vector(0, 0, 0)]
-			foreach (r in [48.0, 100.0, 160.0, 210.0]) foreach (d in SOLO_DIRS) offs.append(d * r)   // (far ones: leap in from a ledge)
 			foreach (off in offs) {
-				local F = SoloFindFloor(A.x + off.x, A.y + off.y, A.z + 200, A.z - 200)
-				if (F == null || SoloInHazard(F) || SoloFunnelEntry(chain, F) == null) continue
-				// room for the body (not flush against a wall)
-				local roomy = true
-				foreach (d in [Vector(18, 0, 0), Vector(-18, 0, 0), Vector(0, 18, 0), Vector(0, -18, 0)])
-					if (SoloTrace(F + Vector(0, 0, 20), F + Vector(0, 0, 20) + d, SoloIgnore()).hit) roomy = false
-				if (!roomy) continue
-				local hit = ping != null && SoloFunnelEntry(ping, F) != null
-				list.append({ pos = F, hit = hit, cost = SoloFlat(F - from).Length() + fabs(F.z - from.z) * 2.0 })
+				local P = A + off
+				local dz = fabs(A.z - from.z) - 200.0
+				probes.append({ p = P, lb = SoloFlat(P - from).Length() + (dz > 0 ? dz * 2.0 : 0.0) })
 			}
 		}
+	}
+	probes.sort(function(x, y) { return x.lb < y.lb ? -1 : (x.lb > y.lb ? 1 : 0) })
+	local evals = 0, hitN = 0
+	foreach (pr in probes) {
+		if (evals >= SOLO_FUNNEL_BOARD_PROBES || hitN >= 12 || (ping == null && list.len() >= 12)) {
+			SoloLog("funnel ping: boarding search capped (" + evals + " of " + probes.len() + " probes, " + list.len() + " spots)")
+			break
+		}
+		evals++
+		local A = pr.p
+		local F = SoloFindFloor(A.x, A.y, A.z + 200, A.z - 200)
+		if (F == null || SoloInHazard(F) || SoloFunnelEntry(chain, F) == null) continue
+		// room for the body (not flush against a wall)
+		local roomy = true
+		foreach (d in [Vector(18, 0, 0), Vector(-18, 0, 0), Vector(0, 18, 0), Vector(0, -18, 0)])
+			if (SoloTrace(F + Vector(0, 0, 20), F + Vector(0, 0, 20) + d, SoloIgnore()).hit) roomy = false
+		if (!roomy) continue
+		local hit = ping != null && SoloFunnelEntry(ping, F) != null
+		if (hit) hitN++
+		list.append({ pos = F, hit = hit, cost = SoloFlat(F - from).Length() + fabs(F.z - from.z) * 2.0 })
 	}
 	list.sort(function(x, y) {
 		if (x.hit != y.hit) return x.hit ? -1 : 1
