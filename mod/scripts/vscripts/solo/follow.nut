@@ -14,7 +14,7 @@
 ::SOLO_FOLLOW_IDLE <- 40.0      // standing (arrived, stopped short or no way there): again once the human moved this far
 ::SOLO_FOLLOW_GAP <- 1.0        // at least this long between two plans (each one is a path search)
 
-::SoloFollow <- { on = false, goal = null, t = 0.0 }
+::SoloFollow <- { on = false, goal = null, t = 0.0, airT = 0.0 }   // airT: the last landing guess for a human in the air
 
 ::SoloFollowStart <- function() {
 	SoloBotStop()
@@ -76,11 +76,24 @@
 		SoloFollow.goal = ho   // from here: walked off again past SOLO_FOLLOW_IDLE
 		return
 	}
-	// the human in the air, in a funnel or riding something: wait until they come down somewhere
-	if (!SoloOnGround(h) || h.GetMoveParent() != null || SoloFunnelInside(h) != null) return
+	// in a funnel or riding something: wait until they get off somewhere
+	if (h.GetMoveParent() != null || SoloFunnelInside(h) != null) return
 	if (t - SoloFollow.t < SOLO_FOLLOW_GAP || SoloPath.search != null) return
-	local f = SoloFindFloor(ho.x, ho.y, ho.z + 8, ho.z - 64)
-	if (f == null) f = ho
+	local f = null
+	if (!SoloOnGround(h)) {
+		if (t - SoloFollow.airT < 0.25) return   // (an arc of traces per guess)
+		SoloFollow.airT = t
+		// in the air (thrown by a catapult, flung out of a portal, a jump): set off at once for where they will come
+		// down, as a partner would, not after they land (mp_coop_lobby_3: through the floor portal, the catch and the
+		// faith plate up to the course - the bot stood still until the human had landed up there)
+		f = SoloAirborneLanding(ho, h.GetVelocity())
+		if (f == null) return   // (not known: wait until they come down)
+		if (SoloFollow.goal == null || (f - SoloFollow.goal).Length() >= SOLO_FOLLOW_REPLAN)
+			SoloLog("follow: the human is in the air - coming down at " + SoloVecStr(f))
+	} else {
+		f = SoloFindFloor(ho.x, ho.y, ho.z + 8, ho.z - 64)
+		if (f == null) f = ho
+	}
 	local g = SoloFollow.goal
 	if (g != null) {
 		local moved = (f - g).Length()
