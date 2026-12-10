@@ -5933,6 +5933,9 @@ static void SoloDeactivate(bool unloading = false) {
     UnpatchProgressSignDay(); NameMsgUnpatch(); HudUnpatch(); RadialFileSolo(false, !unloading);
     if (!unloading) LangSolo(false);
     g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear();
+    // the stack box's state goes with the map: a map left with the box up (a run over with its actions kept) would
+    // otherwise keep the next map's wait wedge a countdown while the scripts there have no stack (report 42)
+    g_stackStacking = false; g_stackTall = false; g_wheelHint = false; g_stackWaitPicked = 3; g_following = false;
     if (was && !unloading) Name2Restore();
     if (was) Log("solo: solo play off - the game's own code back");
 }
