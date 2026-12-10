@@ -1539,7 +1539,10 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local ex = SoloPortalOfGroup(k.group, 1 - k.idx)
 	if (ex == null || !ex.IsValid() || !SoloPortalOpen(ex)) return 0.0
 	local en = ex.GetForwardVector()
-	if (fabs(en.z) >= 0.5) return 0.0
+	// An exit tilted up (an angled launch panel, normal z ~0.5 in mp_coop_paint_speed_fling) throws the body
+	// upward clear of what lies in front of it. A jump at the entry only turns into extra climb out of the
+	// panel (30 -> 45 degrees there) and puts the arc into the ceiling.
+	if (en.z > 0.2 || en.z <= -0.5) return 0.0
 	local n = SoloNorm(SoloFlat(en)), eo = ex.GetOrigin(), bottom = eo.z - SOLO_PORTAL_HALF_H
 	for (local s = 8.0; s <= 56.0; s += 8.0) {
 		local c = eo + n * s
