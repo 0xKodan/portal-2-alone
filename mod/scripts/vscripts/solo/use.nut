@@ -1224,6 +1224,40 @@ Solo.tickFns.append(SoloLaserTick)
 	return job != null && ("view" in job) && job.view != null
 }
 
+// The walk to a reach spot: within SOLO_LASER_TURN_DIST of the spot, take the view over and turn it smoothly to the
+// spot's pitch and yaw (eased, capped at SOLO_LASER_TURN_RATE), so the bot faces the way it walks until it is near the
+// beam and is aimed by the time it stops.
+::SOLO_LASER_TURN_DIST <- 110.0
+::SOLO_LASER_TURN_RATE <- 360.0   // deg/s at most
+::SoloLaserReachTurnTick <- function(t) {
+	local job = SoloUse.laser
+	if (job == null || !("reachSpot" in job) || job.reachSpot == null) return
+	local bot = Solo.bot
+	if (!Solo.ready || bot == null || !bot.IsValid()) return
+	local sp = job.reachSpot
+	if (job.view == null) {
+		if (SoloFlat(bot.GetOrigin() - sp.floor).Length() > SOLO_LASER_TURN_DIST) return
+		local e = SoloEyeAngles("bot")
+		job.view = { pitch = e.x, yaw = e.y, lastT = t }
+		SoloLog(format("laser aim: near the spot - turn to yaw %.1f, pitch %.1f", sp.yaw, sp.pitch))
+	}
+	local v = job.view, dt = t - v.lastT
+	v.lastT = t
+	if (dt <= 0.0 || dt > 0.1) dt = 0.015
+	local dy = SoloYawDiff(v.yaw, sp.yaw), dp = sp.pitch - v.pitch
+	local big = fabs(dy) > fabs(dp) ? fabs(dy) : fabs(dp)
+	if (big < 0.3) return
+	local k = SOLO_LOOK_EASE * dt
+	local f = k > 1.0 ? 1.0 : k
+	local cap = SOLO_LASER_TURN_RATE * dt
+	if (big * f > cap) f = cap / big
+	if (big * f < 0.5) f = big < 0.5 ? 1.0 : 0.5 / big
+	v.yaw += dy * f
+	v.pitch += dp * f
+	SoloBotCmd(format("setang %.2f %.2f 0", v.pitch, v.yaw))
+}
+Solo.tickFns.append(SoloLaserReachTurnTick)
+
 ::SoloLaserClosest <- function(beam, pos) {
 	local t = SoloDot(pos - beam.start, beam.delta) / SoloDot(beam.delta, beam.delta)
 	return beam.start + beam.delta * (t < 0 ? 0.0 : (t > 1 ? 1.0 : t))
@@ -1587,14 +1621,16 @@ Solo.tickFns.append(SoloLaserTick)
 		SoloVecStr(sp.floor), SoloVecStr(sp.point), sp.yaw, sp.pitch))
 	SoloHud("봇: 레이저를 굴절시킬 자리로 이동", 1.2)
 	job.reaching <- true
-	// turn to the spot's view right away and keep it on the way (the walk's input is in world directions, and the held
-	// cube does not touch the world), so the measure can start the moment the bot arrives
-	job.view <- { pitch = sp.pitch, yaw = sp.yaw }
-	SoloBotCmd(format("setang %.2f %.2f 0", sp.pitch, sp.yaw))
+	// Walk there looking where it goes, and turn to the spot's view only on the last stretch (SoloLaserReachTurnTick):
+	// holding the aim's view the whole way had the bot walk sideways or backwards across the room, which looked odd.
+	// The turn is done by the time it arrives, so the measure can still start at once.
+	job.view <- null
+	job.reachSpot <- sp
 	SoloBotGoToThen(sp.floor, null, function(ok) : (job, spots, i, sp) {
 		if (SoloUse.laser != job) return
 		job.reaching = false
 		job.view = null
+		job.reachSpot = null
 		if (!ok && SoloFlat(Solo.bot.GetOrigin() - sp.floor).Length() > 32.0) {
 			SoloLog("laser aim: could not reach " + SoloVecStr(sp.floor) + " - try the next spot")
 			SoloLaserReachFrom(job, spots, i + 1)
