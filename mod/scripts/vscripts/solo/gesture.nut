@@ -1,7 +1,11 @@
 // Gestures. The solo_radial plugin forwards every "taunt <name>" client command as SoloOnTaunt(client, name).
-// When the human waves, the bot waves back (calibration asks both players to wave; it is also just friendly).
+// When the human makes a gesture of their own, the bot copies it once the human's is over (calibration asks both
+// players to wave). Copying after, not along, leaves the human free while the bot is still gesturing: that is what
+// the two achievements about a gesturing partner need (a portal under them, the bridge under them taken away).
 
-::SOLO_MIRROR_TAUNTS <- ["smallWave"]
+// solo gestures the bot copies, and how long each plays at most (the longer of the two robots' scenes,
+// scenes/player/*/taunt_*.vcd, plus a margin): the end when the scene entity cannot be found
+::SOLO_MIRROR_TAUNTS <- { smallWave = 5.0, laugh = 3.3, robotDance = 5.4, trickfire = 6.6 }
 // gestures for two: the human holds out, the bot walks up and takes part ("taunt_auto": answer the partner's gesture)
 ::SOLO_TEAM_TAUNTS <- ["highFive", "teamhug", "rps", "teamtease"]
 ::SOLO_TEAM_TAUNT_NEAR <- 90.0     // the bot answers from this close (flat distance)
@@ -46,31 +50,60 @@
 	SoloLog("gestures:" + s)
 }
 SoloProgress.waiters.append(function() { SoloGestureSync() })
-::SoloTaunt <- { selfUntil = 0.0 }
+::SoloTaunt <- { selfUntil = 0.0, copy = 0 }
+
+::SoloTauntBusy <- function(sec) {
+	if (Time() + sec > ::SoloTauntBusyUntil) ::SoloTauntBusyUntil = Time() + sec
+}
+
+// the scene entity the game plays a player's gesture with (it goes away when the gesture is over)
+::SoloTauntScene <- function(player) {
+	local e = null
+	while ((e = Entities.FindByClassname(e, "instanced_scripted_scene")) != null)
+		if (e.GetOwner() == player) return e
+	return null
+}
 
 ::SoloOnTaunt <- function(client, name) {
 	local now = Time()
-	// either body is in a gesture animation for a few seconds (a character swap waits for it, commands.nut)
-	if (now + 4.5 > ::SoloTauntBusyUntil) ::SoloTauntBusyUntil = now + 4.5
+	local dur = name in SOLO_MIRROR_TAUNTS ? SOLO_MIRROR_TAUNTS[name] : 4.5
+	// either body is in a gesture animation for a while (a character swap waits for it, commands.nut)
+	SoloTauntBusy(dur)
 	if (now < SoloTaunt.selfUntil) return          // the bot's own taunt coming back through the plugin
 	if (!Solo.ready) return
-	local mirror = false, team = false
-	foreach (n in SOLO_MIRROR_TAUNTS) if (n == name) mirror = true
+	local mirror = name in SOLO_MIRROR_TAUNTS
+	local team = false
 	foreach (n in SOLO_TEAM_TAUNTS) if (n == name) team = true
 	SoloLog("taunt from client " + client + ": " + name + (mirror || team ? " -> bot answers" : ""))
 	if (team && client == 0) { SoloTeamTauntAnswer(name); return }
-	if (!mirror) return
-	SoloTaunt.selfUntil = now + 3.0
-	SoloLater(0.5, function() : (name) {
-		if (SoloBot.move != null) return   // busy walking: don't interrupt a command
-		// turn first, gesture a moment later: during a taunt the body's facing is locked, so a turn sent together
-		// with it only happened once the wave was over
-		SoloBotFace(Solo.human.EyePosition())
-		SoloLater(0.3, function() : (name) {
-			SoloTaunt.selfUntil = Time() + 2.0
-			SoloBotCmd("taunt " + name)
-			if (Time() + 4.5 > ::SoloTauntBusyUntil) ::SoloTauntBusyUntil = Time() + 4.5
-		})
+	if (!mirror || client != 0) return
+	SoloTaunt.copy++
+	SoloTauntCopyWait(SoloTaunt.copy, name, now, dur, null)
+}
+
+// wait for the human's gesture to end, then copy it. The scene entity shows the real end (cut short by a death,
+// too); without one, the gesture's longest length from its start.
+::SoloTauntCopyWait <- function(id, name, start, dur, scene) {
+	if (id != SoloTaunt.copy) return             // a newer gesture took over
+	local now = Time()
+	if (now - start > dur + 2.0) { SoloLog("taunt copy " + name + ": the human's gesture never ended"); return }
+	if (scene == null && now - start < 1.0) scene = SoloTauntScene(Solo.human)
+	local over = scene != null ? !scene.IsValid() : now - start >= dur
+	if (!over) {
+		SoloLater(0.1, function() : (id, name, start, dur, scene) { SoloTauntCopyWait(id, name, start, dur, scene) })
+		return
+	}
+	SoloLog("taunt copy " + name + ": the human's gesture ended after " + format("%.1f", now - start)
+		+ "s (" + (scene != null ? "scene" : "timed") + ")")
+	if (SoloBot.move != null) { SoloLog("taunt copy " + name + ": the bot is busy walking"); return }
+	// turn first, gesture a moment later: during a taunt the body's facing is locked, so a turn sent together
+	// with it only happened once the gesture was over
+	SoloBotFace(Solo.human.EyePosition())
+	SoloLater(0.3, function() : (id, name, dur) {
+		if (id != SoloTaunt.copy || SoloBot.move != null) return
+		SoloTaunt.selfUntil = Time() + 2.0
+		SoloBotCmd("taunt " + name)
+		SoloTauntBusy(dur)
 	})
 }
 
