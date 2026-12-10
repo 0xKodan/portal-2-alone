@@ -2202,11 +2202,12 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		// the line looked clear, but the shot did not open the portal at the target: the game's own shot says it is
 		// hidden from here after all - walk to a spot elsewhere that sees it and shoot once more
 		local near = ok && p != null && (p.GetOrigin() - a.pos).Length() < 64
-		// the game's placement correction can move it further than that on the very surface aimed at (mp_coop_tbeam_end:
-		// a ping 60u above the floor opened at 128, 68u up) - another spot would get the same fit, so that is a hit too
+		// the map's placement helper (info_placement_helper, radius up to 96) pulled the portal onto its own spot: any shot
+		// near it opens there, the human's too (mp_coop_tbeam_end: a ping 68u from the helper at (81 -576 128)) - a hit
 		if (!near && ok && p != null) {
-			local pn = p.GetForwardVector(), d = p.GetOrigin() - a.pos
-			near = pn.Dot(a.normal) > 0.98 && fabs(d.Dot(pn)) < 4.0 && d.Length() < 128
+			local h = null
+			while ((h = Entities.FindByClassnameWithin(h, "info_placement_helper", a.pos, 96)) != null)
+				if ((h.GetOrigin() - p.GetOrigin()).Length() < 4.0) { near = true; SoloLog("fire: placed on the map's helper at " + SoloVecStr(h.GetOrigin())); break }
 		}
 		// (once per order - also after a walk to a spot to shoot from: a miss from there went unnoticed and the next
 		// order shot again from the same spot)
