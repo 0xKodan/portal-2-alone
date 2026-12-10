@@ -1960,7 +1960,8 @@ Solo.tickFns.append(SoloLaserReachTurnTick)
 	}
 	local slidePitch = pitch, slideYaw = eye.y + yawError
 	SoloBotCmd(format("setang %.2f %.2f 0", slidePitch, slideYaw))   // (held on the way: keepFacing)
-	SoloBotFollow([{ pos = floor, type = "walk", portal = null, arrive = 4.0 }], floor, function(ok) : (job, slidePitch, slideYaw, floor) {
+	// (nearOk: stopped against a wall within 24u counts as there - no "path blocked" chat, no jump with the cube)
+	SoloBotFollow([{ pos = floor, type = "walk", portal = null, arrive = 4.0, nearOk = 24.0 }], floor, function(ok) : (job, slidePitch, slideYaw, floor) {
 		if (SoloUse.laser != job) return
 		// stopped a few units short (pressed against a wall, mp_coop_fan: 4u): the beam may well be bent right from
 		// here - measure again rather than give up
