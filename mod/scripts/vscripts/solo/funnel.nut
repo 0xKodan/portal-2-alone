@@ -432,7 +432,8 @@
 		}
 		// not getting on (mp_coop_tbeam_redirect: the beam runs through a doorway with the body's head against the lintel,
 		// and the bot hung there): get out now, toward the exit floor - it is usually right there below
-		if (!("fpA" in m) || loc.along > m.fpA + 4) { m.fpA <- loc.along; m.fpAT <- t }
+		// (still carried along: the ride's own time goes on - a long ride to a change further on, SoloBotFunnelCross)
+		if (!("fpA" in m) || loc.along > m.fpA + 4) { m.fpA <- loc.along; m.fpAT <- t; m.fpT = t }
 		else if (t - m.fpAT > 0.8) {
 			m.fp = "out"; m.fpT <- t; m.fpQ <- wp.pos
 			SoloLog("funnel: stuck at along " + loc.along + " (head against something?) - out toward " + SoloVecStr(wp.pos))
@@ -571,16 +572,56 @@
 	if (move != null && move.onDone != null) move.onDone(true)
 }
 
-// Cross into the other beam at its nearest point, then let it carry the bot.
+// Change into the pinged beam the way a partner takes "switch to that one over there": ride on to where the two beams
+// pass closest (SoloFunnelEdges, as the path search changes funnels) and go across there - the ping needs no timing
+// (mp_coop_tbeam_polarity2: the turn from the level beam into the vertical one is hard to see; a stacked pair of funnel
+// pings, too). Past that spot: across from here if the other beam is in reach, else say why (a beam has no way back).
 ::SoloBotFunnelCross <- function(inf, chain, seg) {
 	local c = Solo.bot.GetOrigin() + Vector(0, 0, 36)
+	// a later part of the beam being ridden (on through a portal): it gets there by itself
+	local base = 0.0
+	foreach (sg in inf.chain) {
+		if (sg.ent == seg.ent && base > inf.along) {
+			SoloLog("funnel: the pinged beam is further along this one (" + base + " > " + inf.along + ") - riding on")
+			SoloPathCancel()
+			SoloBot.pending = null
+			SoloBot.doorWait = null
+			SoloBotFinishFunnelRide(null, "봇: 이 유도 터널로 그쪽까지 감")
+			return
+		}
+		base += sg.len
+	}
+	// the best place to change ahead on this beam
+	local pick = null, score = 0.0
+	foreach (X in SoloFunnelEdges()) {
+		if (X.chain[0].ent != inf.chain[0].ent) continue   // (chains are rebuilt per call: compare by entity)
+		foreach (xf in X.xfers) {
+			if (xf.seg != seg.ent || xf.from < inf.along + 16) continue
+			local sc = xf.d + (xf.from - inf.along) * 0.05   // (the closest pass; a nearer one breaks a near tie)
+			if (pick == null || sc < score) { pick = xf; score = sc }
+		}
+	}
+	SoloPathCancel()
+	if (pick != null) {
+		SoloLog(format("funnel: change into the pinged funnel at along %.0f (now %.0f, %.0fu across) toward %s", pick.from, inf.along, pick.d, SoloVecStr(pick.to)))
+		SoloHud(pick.from - inf.along > 120 ? "봇: 가까워지면 갈아탐" : "봇: 다른 유도 터널로 갈아탐", 1.2)
+		local w = { funnel = true, chain = inf.chain, a1 = pick.from, Q = pick.to, xfer = { funnel = true, chain = chain, seg = seg, a1 = null, Q = pick.to, to = pick.to } }
+		SoloBotFollow([{ pos = Solo.bot.GetOrigin(), type = "walk", portal = null }, { pos = pick.to, type = "funnel", portal = w }], pick.to, null)
+		SoloBot.move.k = 1
+		return
+	}
+	// passed it already: across from here, if the other beam is in reach (as SoloFunnelEdges judges a change)
 	local q = SoloDot(c - seg.s, seg.f)
 	if (q < 16) q = 16.0
 	if (q > seg.len - 16) q = seg.len - 16
-	local best = seg.s + seg.f * q
+	local best = seg.s + seg.f * q, d = (best - c).Length()
+	if (d >= SOLO_FUNNEL_R * 2 + 140 || SoloTrace(c, best, SoloIgnore()).hit) {
+		SoloLog(format("funnel: no change into the pinged funnel - passed the place, %.0fu away now", d))
+		SoloHud(SoloBriefMsg("funnel_passed", "봇: 갈아탈 곳을 이미 지나침"), 1.5)
+		return
+	}
 	SoloLog("funnel: change into the pinged funnel toward " + SoloVecStr(best))
 	SoloHud("봇: 다른 유도 터널로 갈아탐", 1.0)
-	SoloPathCancel()
 	local w = { funnel = true, chain = inf.chain, a1 = inf.along, Q = best, xfer = { funnel = true, chain = chain, seg = seg, a1 = null, Q = best, to = best } }
 	SoloBotFollow([{ pos = Solo.bot.GetOrigin(), type = "walk", portal = null }, { pos = best, type = "funnel", portal = w }], best, null)
 	SoloBot.move.k = 1
