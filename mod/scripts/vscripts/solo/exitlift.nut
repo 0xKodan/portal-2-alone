@@ -196,13 +196,19 @@
 		return
 	}
 	// the opening's probes cost a tick of their own the first time: the walk (a path search) starts on the next one
+	// Only an order given meanwhile calls it off: the walk that was going when this one came in (a follow's walk after the
+	// human - report 52: it ran on, so the lift was dropped, the walk ended short and the bot stood 250u from its tube while
+	// the human waited in theirs) is replaced as any new order replaces it.
 	if (!("apprCands" in lift)) {
 		SoloExitApproachCands(lift)
 		SoloExitLift.go = lift
-		SoloLater(0.0, function() : (lift) {
+		local was = { move = SoloBot.move, search = SoloPath.search, pending = SoloBot.pending }
+		SoloLater(0.0, function() : (lift, was) {
 			if (SoloExitLift.go != lift) return
 			SoloExitLift.go = null
-			if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null || !lift.ent.IsValid()) return
+			if (!lift.ent.IsValid()) return
+			if ((SoloBot.move != null && SoloBot.move != was.move) || (SoloPath.search != null && SoloPath.search != was.search) ||
+				(SoloBot.pending != null && SoloBot.pending != was.pending)) return
 			SoloBotGoToLift(lift)
 		})
 		return
