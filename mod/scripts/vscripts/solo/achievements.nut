@@ -7,7 +7,7 @@
 //   ACH.TEACHER         (포털 박사): with courses 1-5 finished, enter calibration again (a new run), finish it and
 //                       reach the hub
 //   ACH.SPREAD_THE_LOVE (가까운 친구 목록): hug the partner in three runs; the hug counts in a run once that run has
-//                       finished course 3 (its last map, mp_coop_wall_5, is where the hug is earned)
+//                       earned it: in mp_coop_wall_5 (course 3's last map, which hands it over) or after
 // Only achievements reach Steam: the gestures and the game's own co-op progress stay unwritten (plugin AchCheckHook).
 // The state lives in the progress file's achievement word (SoloProgress.ach), which a new run does not clear.
 
@@ -52,9 +52,12 @@
 	SoloLog("achievements: calibration finished - teacher pending")
 }
 
-// a hug the human started (gesture.nut SoloOnTaunt)
+// a hug the human started (gesture.nut SoloOnTaunt). The game hands the hug over inside mp_coop_wall_5 (its end
+// room), before the map counts as finished: a hug there counts too (the wheel only has it once earned: SoloGestureSync)
 ::SoloAchHug <- function() {
-	if (!SoloProgressUsable() || !SoloLevelDone(2, SOLO_BRANCH_MAPS[2].len() - 1)) return
+	if (!SoloProgressUsable()) return
+	local last = SOLO_BRANCH_MAPS[2].len() - 1
+	if (!SoloLevelDone(2, last) && GetMapName() != SOLO_BRANCH_MAPS[2][last]) return
 	if ((SoloProgress.ach & SOLO_ACH_HUG_THIS_RUN) == 0) {
 		local runs = SoloAchHugRuns() + 1
 		if (runs > 15) runs = 15
