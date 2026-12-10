@@ -686,7 +686,7 @@ static SoloSetting g_settings[] = {
     // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
     { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
     // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone;
-    // 1: the first set, 2: the now key (ALT) added, 3: the stop key held (+solo_stop)
+    // 1: the first set, 2: the now key (+solo_now, on SHIFT) added, 3: the stop key held (+solo_stop)
     { "binds", "", "", { "0", "1", "2", "3" }, { "", "", "", "" }, 4, 0, false },
 };
 static const int SOLO_SETTING_COUNT = sizeof(g_settings) / sizeof(g_settings[0]);
@@ -794,7 +794,7 @@ static void SoloBindsCheck() {
     // a player who had an earlier set gets only what changed since (the rest are theirs now)
     if (s->value == 0) ServerCommand("exec solo_binds_default\n");
     else {
-        if (s->value < 2) ServerCommand("bind \"ALT\" \"+solo_now\"\n");
+        if (s->value < 2) ServerCommand("bind \"SHIFT\" \"+solo_now\"\n");
         SoloMoveStopBind();
     }
     ServerCommand("host_writeconfig\n");
@@ -1161,7 +1161,7 @@ static unsigned char* g_keysDefTramp = nullptr;
 static char* g_keysGetItem = nullptr;
 static char* g_keysAddBinding = nullptr;
 static const char* const kSoloDefaultKeys[][2] = {
-    { "+solo_stop", "b" }, { "solo_stack", "n" }, { "+solo_now", "ALT" }, { "solo_swap", "h" }, { "+solo_peek", "TAB" },
+    { "+solo_stop", "b" }, { "solo_stack", "n" }, { "+solo_now", "SHIFT" }, { "solo_swap", "h" }, { "+solo_peek", "TAB" },
     { "solo_report", "F8" },
 };
 static void KeysDefaultsSolo(void* self) {

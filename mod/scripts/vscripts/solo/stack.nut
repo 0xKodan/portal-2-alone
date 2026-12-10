@@ -1,7 +1,7 @@
 // Action stack ("record, then go"):
 //  1. the stack key (N, solo_stack): stack mode on (the box in the lower left, also with nothing stacked yet)
 //  2. every ping after it goes onto the stack instead of being done (a countdown ping too: a wait, see below);
-//     with the now key (Alt) held a ping is done at once and the stack stays (SoloNowHeld)
+//     with the now key (Shift) held a ping is done at once and the stack stays (SoloNowHeld)
 //  3. the stack key again: the bot does the first action, then the next one each time the previous one is over
 //     (walks, pickups, door waits ...); with nothing stacked it just leaves stack mode
 // A countdown ping on the stack is a wait of SOLO_COUNTDOWN_SECS, or 1..9 s set with the mouse wheel in the ping menu
@@ -9,7 +9,7 @@
 // the portal and presses 3 s later. Followed by a button / lever ping the bot walks up during the wait and works it at
 // zero; followed by a portal ping it fires at zero (so the human can act on zero at the same moment).
 // When the run is over the stack stays if Options > Play Solo says to keep it (by default it is cleared: settings.nut): back in stack mode with the same actions (the stack key runs them again, pings
-// add to them); N with Alt held runs it with the other end (keep <-> clear). The stop key (B) while it runs stops the run only (the bot stops, the stack stays, back in stack mode);
+// add to them); N with Shift held runs it with the other end (keep <-> clear). The stop key (B) while it runs stops the run only (the bot stops, the stack stays, back in stack mode);
 // stacking, a tap on B takes the last action off (none left: stack mode ends) and holding it empties the stack and
 // leaves stack mode, the bot going on (commands.nut SoloStopDown). The bot dying stops the run the same way (unless the action
 // was the stacked "die"). Outside stack mode a countdown ping does nothing
@@ -44,7 +44,7 @@
 	return sig.cmd == "lever_pull" && SoloSigLever(sig) != null
 }
 
-// The "now" key (Alt by default, +solo_now: solo_binds.cfg) held in stack mode: a ping is done at once, not stacked;
+// The "now" key (Shift by default, +solo_now: solo_binds.cfg) held in stack mode: a ping is done at once, not stacked;
 // stack mode stays with its actions. (A running stack still takes no pings.)
 // The plugin judges the key per ping (it gets the key and the ping's signify in the order the human did them) and
 // sets SoloRadialNow just before the ping; SoloNow.held is the key now (the ping menu's hand icons, use.nut).
@@ -190,7 +190,7 @@
 	foreach (it in items) if ("pinged" in it) delete it.pinged   // a kept stack run again: each action pinged again
 	local m = SoloBot.move, landing = m != null && ("portalRun" in m) ? m : null
 	SoloStack.on = false
-	// N with the now key (Alt) held: the end of the run the other way round from Options > Play Solo (keep / clear)
+	// N with the now key (Shift) held: the end of the run the other way round from Options > Play Solo (keep / clear)
 	local flip = SoloNowHeld()
 	SoloStack.run = { i = 0, items = items, waitUntil = 0.0, over = false, started = false, cdUntil = 0.0, landing = landing,
 		cdRaw = null, cdShown = 0, cdNext = null, cdMerged = false, flight = -1, flown = false, air = null, flip = flip }
@@ -325,7 +325,7 @@
 	if (r.i >= r.items.len()) {
 		SoloLog("stack: done")
 		// Options > Play Solo: a finished run empties the stack (the default, settings.nut); "keep" leaves the actions for another run
-		// (Alt+N: the other way round, SoloStackStart)
+		// (Shift+N: the other way round, SoloStackStart)
 		if ((SoloSettings.stackEnd == "clear") != (("flip" in r) && r.flip)) SoloStackClear("완료")
 		else SoloStackHalt("")
 		return

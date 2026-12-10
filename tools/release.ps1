@@ -49,7 +49,7 @@ $lines = @(
 )
 foreach ($d in $dirs) { $lines += "if exist ""update\$d"" rd /s /q ""update\$d""" }
 foreach ($f in $files) { $lines += "if exist ""update\$f"" del /q ""update\$f""" }
-# the keys: B H N ALT F8 unbound and TAB back to +remote_view, only where they still hold the mod's commands
+# the keys: B H N SHIFT F8 unbound and TAB back to +remote_view, only where they still hold the mod's commands
 $fix = '$c=''portal2\cfg\config.cfg''; if(Test-Path $c){$t=Get-Content $c | Where-Object { $_ -notmatch ''^bind \x22[^\x22]+\x22 \x22(\+solo_stop|solo_stop|solo_swap|solo_stack|\+solo_now|solo_report)\x22'' } | ForEach-Object { $_ -replace ''^bind \x22TAB\x22 \x22\+solo_peek\x22'', (''bind ''+[char]34+''TAB''+[char]34+'' ''+[char]34+''+remote_view''+[char]34) }; Set-Content -Encoding ascii $c $t}'
 $lines += "powershell -NoProfile -ExecutionPolicy Bypass -Command ""$fix"""
 $lines += 'echo Portal 2 Alone has been removed. Your saves and progress files are kept.'
@@ -68,7 +68,7 @@ Install
 
 Uninstall
   Close Portal 2 and run "Portal 2 Alone uninstall.cmd" in the Portal 2 folder. It removes only the mod's files and
-  gives the keys the mod bound (B H N ALT F8 TAB) back. Your saves and solo progress (portal2\SAVE) are kept.
+  gives the keys the mod bound (B H N SHIFT F8 TAB) back. Your saves and solo progress (portal2\SAVE) are kept.
 "@
 Set-Content -Encoding ascii (Join-Path $stage 'Portal 2 Alone README.txt') ($readme -replace "`n", "`r`n")
 
