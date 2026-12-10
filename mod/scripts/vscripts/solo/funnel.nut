@@ -560,6 +560,7 @@
 // (the rim), look down along the flow and hold W to sink the body a little under the axis - no lower than
 // SOLO_FUNNEL_SINK, still well inside the beam - so it fits through; once T is abeam, out only over a floor.
 ::SOLO_FUNNEL_SINK <- 10.0
+::SOLO_FUNNEL_OUT_LATE <- 192.0   // how far past the target a way out may still begin (no floor beside the beam before)
 ::SoloFunnelOutReady <- function(t, m, c, T) {
 	if ("fpGo" in m && m.fpGoK == m.k) return true
 	local hold = SoloFunnelHolding(Solo.bot)
@@ -588,7 +589,18 @@
 	// beside the beam and this check, 200u deep, then refused it)
 	local fl = SoloFindFloor(P.x, P.y, c.z - 30.0, c.z - 36.0 - SOLO_MAX_DROP)
 	if (fl == null || SoloInHazard(fl)) {
-		SoloLog("funnel: no floor beside the beam at " + SoloVecStr(P) + " - staying in it")
+		// not yet: ride on while the floor may still come up beside the beam, as the change across waits for its place
+		// (mp_coop_tbeam_polarity3: a pit runs beside the beam up to the button's floor - the way out began 200u before
+		// the button, over the pit, and the move was given up; pinged again once past it, it got off fine). Given up
+		// only once the target is well behind or the ride stops (the beam's end against a wall).
+		if (!("fnT" in m) || m.fnK != m.k) {
+			m.fnT <- t; m.fnK <- m.k; m.fnA <- hold.along; m.fnAT <- t
+			SoloLog("funnel: no floor beside the beam at " + SoloVecStr(P) + " yet - riding on to one")
+			SoloHud("봇: 내릴 바닥까지 타고 감", 1.2)
+		}
+		if (hold.along > m.fnA + 4) { m.fnA = hold.along; m.fnAT = t }
+		if (ahead > -SOLO_FUNNEL_OUT_LATE && t - m.fnAT < 1.5 && t - m.fnT < 20.0) { m.fpT = t; return false }
+		SoloLog(format("funnel: no floor beside the beam at %s (target %.0fu %s) - staying in it", SoloVecStr(P), fabs(ahead), ahead < 0 ? "behind" : "ahead"))
 		SoloBotMoveFail("no_floor", "봇: 유도 터널 옆에 내릴 바닥이 없음")
 		return false
 	}
