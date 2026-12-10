@@ -12,19 +12,23 @@
 // Each leg is an ordinary move order to the floor under the human (SoloBotCommandMove: doors, exit lifts and all),
 // planned again as the human moves on; close enough, in plain sight, the bot stops short so it does not walk into them.
 // The human in an excursion funnel: the bot gets into the same beam and rides along (SoloFollowRide).
-// No way to the human: never the move order's walk to the closest spot - a wider search, then the follow ends
-// (SoloFollowNoPath).
+// No way to the human: never the move order's walk to the closest spot - a wider search, planned again until there has
+// been no way for SOLO_FOLLOW_GIVE_UP, then the follow ends (SoloFollowNoPath).
+// The human halfway through a portal: nothing is planned until they come out (SoloFollowHumanInPortal).
 ::SOLO_FOLLOW_NEAR <- 96.0      // stop this close to the human (flat), in sight, on the same level
 ::SOLO_FOLLOW_REPLAN <- 120.0   // walking: plan again once the human is this far from the leg's goal
 ::SOLO_FOLLOW_IDLE <- 40.0      // standing (arrived or stopped short): again once the human moved this far
 ::SOLO_FOLLOW_GAP <- 1.0        // at least this long between two plans (each one is a path search)
 ::SOLO_FOLLOW_WIDE_NODES <- 9000   // no way found: one more search with this node limit (SoloPath.maxNodes 3000)
 ::SOLO_FOLLOW_BEAM_SLACK <- 40.0   // a human off any floor this far past a funnel's radius counts as riding it
+::SOLO_FOLLOW_GIVE_UP <- 3.0    // no way to the human this long (from the first leg that found none): the follow ends
 
 // airT: the last landing guess for a human in the air; air: the leg goes to such a guess; wide: the leg's wider search
 // has run; waitLand: no way to the landing guess - nothing planned until the human is down; ride: the funnel segment
-// the human rides that the bot set off for (SoloFollowRide)
-::SoloFollow <- { on = false, goal = null, t = 0.0, airT = 0.0, air = false, wide = false, waitLand = false, ride = null }
+// the human rides that the bot set off for (SoloFollowRide); noWayT: when the first leg that found no way was planned
+// (0: a way was found since); inPortal: the human was halfway through a portal at the last tick
+::SoloFollow <- { on = false, goal = null, t = 0.0, airT = 0.0, air = false, wide = false, waitLand = false, ride = null,
+	noWayT = 0.0, inPortal = false }
 
 ::SoloFollowStart <- function() {
 	SoloBotStop()
@@ -33,6 +37,8 @@
 	SoloFollow.goal = null
 	SoloFollow.t = 0.0
 	SoloFollow.ride = null
+	SoloFollow.noWayT = 0.0
+	SoloFollow.inPortal = false
 	SoloLog("follow: on")
 	SoloHud("봇: 따라가기", 1.0)
 }
@@ -58,8 +64,11 @@
 }
 
 // A follow leg found no way to the human (bot.nut SoloBotGoToThen, after the closed-door check). Instead of walking to
-// the closest spot: search once more with a bigger node limit, and when that finds nothing either, stop following
-// and say so. A leg to where a human in the air will land only waits for them to come down. True when handled.
+// the closest spot: search once more with a bigger node limit; when that finds nothing either, plan again (the human
+// may be about to come out somewhere the bot can get to) until there has been no way for SOLO_FOLLOW_GIVE_UP, then stop
+// following and say so (mp_coop_lobby_3, report 38: planned to the human 25u down the floor portal, the one
+// failed leg ended the follow - a second follow ping a moment later went straight through the portal after them).
+// A leg to where a human in the air will land only waits for them to come down. True when handled.
 ::SoloFollowNoPath <- function(dest) {
 	if (!SoloFollow.on || SoloFollow.goal == null || (dest - SoloFollow.goal).Length() > 1.0) return false
 	if (SoloFollow.air) {
@@ -87,7 +96,16 @@
 		SoloBotGoToThen(dest, null, null)
 		return true
 	}
-	SoloFollowCancel("no way to the human")
+	local now = Time()
+	if (SoloFollow.noWayT <= 0.0) SoloFollow.noWayT = SoloFollow.t > 0.0 ? SoloFollow.t : now
+	if (now - SoloFollow.noWayT < SOLO_FOLLOW_GIVE_UP) {
+		SoloLog("follow: no way to the human yet - planning again (" + format("%.1f", now - SoloFollow.noWayT) + "s of " + SOLO_FOLLOW_GIVE_UP + "s)")
+		SoloFollow.goal = null
+		SoloFollow.wide = false
+		SoloFollow.t = now   // (SOLO_FOLLOW_GAP before the next plan)
+		return true
+	}
+	SoloFollowCancel("no way to the human for " + format("%.1f", now - SoloFollow.noWayT) + "s")
 	SoloBotStop()
 	SoloUse.reach = null
 	SoloBrief("follow_no_path")
@@ -146,6 +164,23 @@
 }
 ::SoloFollowRideCut <- false
 
+// The human is halfway through a portal: the body crosses an open portal's plane over its mouth. Planned to then, the
+// goal was the human's origin down the floor portal's hole - no floor, no way, the follow ended (report 38). They come
+// out a moment later; the plan after that goes after them (to where they land, when flung out). The portal or null.
+::SoloFollowHumanInPortal <- function(h) {
+	local o = h.GetOrigin(), c = o + Vector(0, 0, 36), e = null
+	while ((e = Entities.FindByClassnameWithin(e, "prop_portal", c, 80)) != null) {
+		local f = e.GetForwardVector(), po = e.GetOrigin()
+		// the feet (a floor portal) or the middle (a wall or ceiling portal) past the plane, the rest still in front
+		local p = f.z > 0.7 ? o : c
+		local a = SoloDot(p - po, f)
+		if (a > -1.0 || a < -48.0) continue
+		local side = (p - po) - f * a
+		if (side.Length() < 40.0) return e
+	}
+	return null
+}
+
 ::SoloFollowSent <- -1   // the state the plugin has (the ping menu's icon)
 ::SoloFollowTick <- function(t) {
 	if (!Solo.ready) return
@@ -183,6 +218,16 @@
 	if (hf != null) { SoloFollowRide(hf, t); return }
 	SoloFollow.ride = null
 	::SoloFollowRideCut = false
+	// walking a found way: the no-way clock starts over
+	if (SoloBot.move != null) SoloFollow.noWayT = 0.0
+	// halfway through a portal: wait until they are out (SoloFollowHumanInPortal)
+	local hp = SoloFollowHumanInPortal(h)
+	if (hp != null) {
+		if (!SoloFollow.inPortal) SoloLog("follow: the human is going through " + hp + " - waiting until they come out")
+		SoloFollow.inPortal = true
+		return
+	}
+	SoloFollow.inPortal = false
 	if (t - SoloFollow.t < SOLO_FOLLOW_GAP || SoloPath.search != null) return
 	local f = null, air = !SoloOnGround(h)
 	if (!air) SoloFollow.waitLand = false
