@@ -16,6 +16,7 @@ static constexpr float JUMP_UP = 44.0f;
 static constexpr float MAX_DROP = 1200.0f;
 static constexpr float KNEE = 20.0f;
 static constexpr float HEAD = 60.0f;
+static constexpr float BODY_H = 72.0f;   // the standing player box's height
 static constexpr float HALF = 13.0f;
 static constexpr float SMOOTH_HALF = 26.0f;
 static constexpr float WALL_CLEAR = 32.0f;
@@ -894,11 +895,14 @@ struct SearchState {
         HeapPush(f, idx);
     }
 
-    void LeapDbg(const Vec& p, const Vec& c, int n, const char* why, float z) {
+    void LeapDbg(const Vec& p, const Vec& c, int n, const char* why, float z, float z2 = -9999.0f) {
         if (dbgR <= 0.0f || dbgLeft <= 0 || FlatLenSq(p - dbgAt) > dbgR * dbgR) return;
         --dbgLeft;
         char b[200];
-        snprintf(b, sizeof(b), "leap dbg: (%.0f %.0f %.0f) n%d -> (%.0f %.0f) %s %.1f", p.x, p.y, p.z, n, c.x, c.y, why, z);
+        if (z2 > -9998.0f)
+            snprintf(b, sizeof(b), "leap dbg: (%.0f %.0f %.0f) n%d -> (%.0f %.0f) %s %.1f room %.1f", p.x, p.y, p.z, n, c.x, c.y, why, z, z2);
+        else
+            snprintf(b, sizeof(b), "leap dbg: (%.0f %.0f %.0f) n%d -> (%.0f %.0f) %s %.1f", p.x, p.y, p.z, n, c.x, c.y, why, z);
         Log(b);
     }
 
@@ -912,15 +916,67 @@ struct SearchState {
             if (f.z < gapZ + JUMP_UP) { LeapDbg(p, c, n, "low", f.z); continue; }
             float h = p.z - f.z;
             float L = FlatLen(f - p);
+            // The gap itself, edge to edge: the take-off floor runs on past p and the landing floor starts before f,
+            // so the distance between the sampled cells (a multiple of 24 from p) overstated it by up to a cell on
+            // each side. mp_coop_catapult_2: the bot on the light bridge, the ledge ~100u across at the same height -
+            // the nearest landing sample was 144u out and "far", so it never jumped.
+            float te = 0.0f, le = L;
+            {
+                Vec q; bool qb = false;
+                for (float s = 4.0f; s < L; s += 4.0f) {
+                    if (!FindFloor(p.x + d.x * s, p.y + d.y * s, p.z + STEP_UP, p.z - STEP_UP - 4.0f, q, qb, false)) break;
+                    te = s;
+                }
+                for (float s = L - 4.0f; s > te; s -= 4.0f) {
+                    if (!FindFloor(p.x + d.x * s, p.y + d.y * s, f.z + STEP_UP, f.z - STEP_UP - 4.0f, q, qb, false)) break;
+                    le = s;
+                }
+            }
+            float gap = le - te;
+            if (gap < 0.0f) gap = 0.0f;
+            // land a body-half past the landing edge (not on the far sample: air steering aims at the waypoint)
+            float landS = le + HALF + 3.0f;
+            if (landS < L) {
+                Vec q; bool qb = false;
+                if (FindFloor(p.x + d.x * landS, p.y + d.y * landS, f.z + STEP_UP, f.z - STEP_UP - 4.0f, q, qb, false) &&
+                    fabsf(q.z - f.z) <= STEP_UP) {
+                    f = q; ob = qb; L = landS; h = p.z - f.z;
+                }
+            }
             float walkR = h > 0.0f ? WALK_SPEED * sqrtf(2.0f * h / GRAVITY) : 0.0f;
-            float hh = h < -JUMP_UP ? -JUMP_UP : h;
-            float tj = (vz + sqrtf(vz * vz + 2.0f * GRAVITY * hh)) / GRAVITY;
-            float jumpR = WALK_SPEED * tj;
-            bool needJump = walkR * 0.8f < L - stepLen * 0.5f;
-            if (needJump && jumpR * 0.8f < L - stepLen * 0.5f) { LeapDbg(p, c, n, "far", L); continue; }
+            // headroom over the jump: the lowest ceiling from the take-off edge to the landing. A ceiling under the
+            // jump's top cuts the rise short (the head bumps, the run keeps going) - it used to refuse the leap
+            // outright (mp_coop_catapult_2: the low ceiling over the exit ledge beside the light bridge, a 65u gap)
+            float rise = vz * vz / (2.0f * GRAVITY);
+            float room = rise;
+            for (float s = te; ; s += 12.0f) {
+                if (s > L) s = L;
+                Vec a = { p.x + d.x * s, p.y + d.y * s, p.z + 36.0f };
+                TraceRes up = Trace(a, { a.x, a.y, p.z + BODY_H + rise + 4.0f });
+                if (!up.startsolid && up.hit) {
+                    float r = up.endpos.z - (p.z + BODY_H);
+                    if (r < room) room = r;
+                }
+                if (s >= L) break;
+            }
+            float tj = -1.0f;
+            float needUp = h < 0.0f ? -h + 4.0f : 0.0f;
+            if (room >= rise) {
+                float hh = h < -JUMP_UP ? -JUMP_UP : h;
+                tj = (vz + sqrtf(vz * vz + 2.0f * GRAVITY * hh)) / GRAVITY;
+            } else if (room >= needUp && room >= 6.0f) {
+                float t1 = (vz - sqrtf(vz * vz - 2.0f * GRAVITY * room)) / GRAVITY;
+                tj = t1 + sqrtf(2.0f * (room + h) / GRAVITY);
+            }
+            float jumpR = tj > 0.0f ? WALK_SPEED * tj : 0.0f;
+            // walking off, the body falls once its box clears the edge; a leap jump leaves 18u before it (bot.nut
+            // "jump at the edge", after a run-up) and stands once its box (16u half) is over the landing floor - the
+            // centre flies about gap + 2; 0.95 and 6u leave room for the 4u edge sampling and a late jump
+            bool needJump = walkR * 0.8f < gap + 16.0f;
+            if (needJump && tj < 0.0f) { LeapDbg(p, c, n, "head", gap, room); continue; }
+            if (needJump && jumpR * 0.95f < gap + 6.0f) { LeapDbg(p, c, n, "far", gap, room); continue; }
             if (!ClearBetween(p, f, h < 0.0f ? -h + 4.0f : 0.0f)) { LeapDbg(p, c, n, "blocked", f.z); continue; }
-            if (needJump && Trace({ p.x, p.y, p.z + HEAD }, { c.x, c.y, p.z + HEAD + 48.0f }).hit) { LeapDbg(p, c, n, "head", f.z); continue; }
-            LeapDbg(p, c, n, InHazard(f) ? "OK-but-hazard" : "OK", f.z);
+            LeapDbg(p, c, n, InHazard(f) ? "OK-but-hazard" : "OK", gap, room);
             PushNode(curIdx, f, L + 30.0f + (needJump ? 20.0f : 0.0f), needJump ? WP_LEAPJUMP : WP_LEAP, -1, ob);
             return;
         }
