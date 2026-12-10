@@ -571,6 +571,25 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	return null
 }
 
+// The same walkway's end seen from the exit side (report 39, mp_coop_paint_longjump_intro: the human's portal on the
+// wall past the catwalk's end, 8u beyond its edge - straight out in front was nothing, the pair was left out and the
+// bot said there was no way). The body coming out is 32u wide and steers in the air toward the next waypoint, so a
+// floor spot a little off to the side of the axis is still landed on.
+::SoloWallExitSideLanding <- function(q) {
+	local qo = q.GetOrigin(), n = SoloNorm(SoloFlat(q.GetForwardVector())), side = Vector(-n.y, n.x, 0)
+	foreach (dist in [36.0, 24.0, 56.0])
+		foreach (s in [8.0, -8.0, 16.0, -16.0, 24.0, -24.0]) {
+			local c = qo + n * dist + side * s
+			local f = SoloFindFloor(c.x, c.y, qo.z + 8, qo.z - SOLO_MAX_DROP)
+			if (f == null || SoloInHazard(f)) continue
+			local mouth = qo + n * 8.0
+			if (!SoloClearBetween(Vector(mouth.x, mouth.y, f.z), f, 0)) continue
+			SoloLog("portal " + q + ": no floor straight out in front - land beside it at " + SoloVecStr(f))
+			return f
+		}
+	return null
+}
+
 // A light bridge ending at two overlapping portals continues from the actual linked exit
 // (mp_coop_wall_2). The placement records can still say both pairs are open.
 ::SoloBridgeBlockedPortals <- function(pairs) {
@@ -729,6 +748,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			// straight down into goo or a pit: no exit that way (the edge led the search into the hazard, where it
 			// stopped - report 27); try steering back under the panel the portal is on
 			if (exit != null && SoloInHazard(exit)) exit = null
+			if (exit == null && entry != null) exit = SoloWallExitSideLanding(q)
 			if (exit == null && entry != null) exit = SoloWallExitUnderLanding(q)
 		}
 		else if (nq.z < -0.9) exit = SoloFindFloor(qo.x, qo.y, qo.z - 40, qo.z - SOLO_MAX_DROP)
