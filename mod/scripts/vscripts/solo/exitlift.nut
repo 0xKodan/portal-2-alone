@@ -11,7 +11,22 @@
 	return { ent = e, color = color, prefix = prefix, center = (mins + maxs) * 0.5, mins = mins, maxs = maxs, floor = null }
 }
 
+// The tubes never move, so each one's box and floor are worked out once per map (the floor probe is costly on maps with
+// many entity floors, and the badge tick, the exit-lift tick and every follow update near the exit all ask: in the hub
+// those probes on top of a path search ran past the script time limit - SQQuerySuspend - and the bot stayed put).
+// A killed trigger (the level ending) drops out of the list as before.
+::SoloExitLiftCache <- null
 ::SoloExitLifts <- function() {
+	if (::SoloExitLiftCache == null || ::SoloExitLiftCache.map != GetMapName()) {
+		local all = SoloExitLiftsScan()
+		if (!Solo.ready) return all
+		::SoloExitLiftCache = { map = GetMapName(), lifts = all }
+	}
+	local out = []
+	foreach (l in ::SoloExitLiftCache.lifts) if (l.ent.IsValid()) out.append(l)
+	return out
+}
+::SoloExitLiftsScan <- function() {
 	local out = [], e = null
 	while ((e = Entities.FindByClassname(e, "trigger_playerteam")) != null) {
 		local n = e.GetName(), suffix = "trigger_exit_lift"
@@ -64,9 +79,20 @@
 ::SoloPlayerColor <- function(p) { return p.GetTeam() == 3 ? "blue" : "orange" }
 
 // The hub has two floor hatches. Stand on the matching iris until the map opens both.
+::SoloHubHatchCache <- null   // (as SoloExitLiftCache: probed once, killed triggers drop out)
 ::SoloHubPaintHatches <- function() {
+	if (GetMapName() != "mp_coop_lobby_3") return []
+	if (::SoloHubHatchCache == null) {
+		local all = SoloHubPaintHatchesScan()
+		if (!Solo.ready || all.len() == 0) return all
+		::SoloHubHatchCache = all
+	}
 	local out = []
-	if (GetMapName() != "mp_coop_lobby_3") return out
+	foreach (l in ::SoloHubHatchCache) if (l.ent.IsValid()) out.append(l)
+	return out
+}
+::SoloHubPaintHatchesScan <- function() {
+	local out = []
 	local e = null
 	while ((e = Entities.FindByName(e, "track5-team_fall")) != null) {
 		local l = SoloExitLiftBounds(e, e.GetOrigin().x > 3408 ? "blue" : "orange", "track5-")
@@ -121,9 +147,10 @@
 	return null
 }
 
-// Floor point just outside the tube's opening: the clear direction closest to the bot
-::SoloExitApproach <- function(lift) {
-	local f = lift.floor, from = Solo.bot.GetOrigin(), best = null, bestD = 999999.0
+// Floor points just outside the tube's opening, one per clear direction (fixed for the tube: kept on the lift table)
+::SoloExitApproachCands <- function(lift) {
+	if ("apprCands" in lift) return lift.apprCands
+	local f = lift.floor, out = []
 	for (local i = 0; i < 16; i++) {
 		local a = i * 3.14159265 / 8.0, dir = Vector(cos(a), sin(a), 0)
 		foreach (dist in [72.0, 96.0]) {
@@ -133,10 +160,20 @@
 			if (SoloTrace(f + Vector(0, 0, 48), c + Vector(0, 0, 48), SoloIgnore()).hit) continue
 			local g = SoloFindFloor(c.x, c.y, f.z + 24, f.z - 48)
 			if (g == null) continue
-			local d = (g - from).Length()
-			if (d < bestD) { bestD = d; best = g }
+			out.append(g)
 			break
 		}
+	}
+	lift.apprCands <- out
+	return out
+}
+
+// Floor point just outside the tube's opening: the clear direction closest to the bot
+::SoloExitApproach <- function(lift) {
+	local from = Solo.bot.GetOrigin(), best = null, bestD = 999999.0
+	foreach (g in SoloExitApproachCands(lift)) {
+		local d = (g - from).Length()
+		if (d < bestD) { bestD = d; best = g }
 	}
 	return best
 }
@@ -158,6 +195,18 @@
 		})
 		return
 	}
+	// the opening's probes cost a tick of their own the first time: the walk (a path search) starts on the next one
+	if (!("apprCands" in lift)) {
+		SoloExitApproachCands(lift)
+		SoloExitLift.go = lift
+		SoloLater(0.0, function() : (lift) {
+			if (SoloExitLift.go != lift) return
+			SoloExitLift.go = null
+			if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null || !lift.ent.IsValid()) return
+			SoloBotGoToLift(lift)
+		})
+		return
+	}
 	local done = function(ok) : (lift) {
 		if (!lift.ent.IsValid() || Solo.bot.GetMoveParent() != null) return   // the level is ending
 		if (SoloInLift(lift, Solo.bot)) { SoloHud("봇: 엔딩 리프트 탑승", 1.5); return }
@@ -171,7 +220,7 @@
 
 // Once inside its tube the bot stops right there (walking on toward the exact centre made it press against the
 // tube wall and jump) and turns to look through the glass at the partner's tube.
-::SoloExitLift <- { target = null, lifts = null, liftsT = 0.0 }
+::SoloExitLift <- { target = null, lifts = null, liftsT = 0.0, go = null }
 ::SoloExitLiftTick <- function(t) {
 	if (!Solo.ready) return
 	// held by a tube / elevator / scripted sequence: nothing may push the bot
@@ -300,6 +349,7 @@ Solo.tickFns.append(SoloExitLeaveTick)
 	SoloBot.ledgeTries <- 0
 	SoloBot.doorWait = null
 	SoloExitLift.target = null
+	SoloExitLift.go = null
 	SoloFling.s = null
 	SoloUseCancel()
 	local lift = null
