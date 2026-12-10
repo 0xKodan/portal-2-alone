@@ -2652,6 +2652,10 @@ struct FunnelWalkTarget {
 
 static FunnelWalkTarget g_funnelWalk[2];
 static FunnelWalkTarget* g_samplingFunnelWalk = nullptr;
+// the menu section the game would have taken without the beam (the same pass as g_funnelWalk): an entity inside the
+// beam (a cube riding the funnel) takes its own menu instead of the funnel's (SetupFunnelRadial)
+static char g_funnelWalkContext[2][64];
+static char* g_samplingFunnelWalkContext = nullptr;
 
 // A ping on an open portal: client SIG_PortalBranchSite takes the portal's menu (Portal.Orange / Portal.Blue) as soon as the ray
 // meets a portal (UTIL_Portal_FirstAlongRay) and never looks at tractor beams. A second pass skips that branch with the
@@ -2746,6 +2750,7 @@ static const char* FunnelExtraContext(const char* context) {
     return nullptr;
 }
 static bool RidingFunnelTarget(float* outPos, float* outNormal);
+static bool InClientFunnel(const float* p, float slack);
 
 static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, const float* pos, const float* normal, int mode) {
     if (!g_samplingFunnelWalk) g_waitSecs = 3;
@@ -2755,6 +2760,7 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
         memcpy(target.normal, normal, sizeof(target.normal));
         target.handle = handle;
         g_samplingFunnelWalk->available = true;
+        if (g_samplingFunnelWalkContext) strncpy_s(g_samplingFunnelWalkContext, 64, context ? context : "", _TRUNCATE);
         return;
     }
     if (g_samplingPortalFunnel) {
@@ -2810,9 +2816,27 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
             if (strcmp(context, g_funnelContext) == 0) {
                 typedef bool(__cdecl* ResolveRadial)(int, int);
                 const auto resolve = reinterpret_cast<ResolveRadial>(g_resolveRadialFn);
+                g_funnelWalkContext[slot][0] = 0;
                 g_samplingFunnelWalk = &g_funnelWalk[slot];
+                g_samplingFunnelWalkContext = g_funnelWalkContext[slot];
                 resolve(slot, mode);
                 g_samplingFunnelWalk = nullptr;
+                g_samplingFunnelWalkContext = nullptr;
+                // the beam hides what is inside it from the ping ray: a cube (or any entity) the human aims at in the
+                // beam gets its own menu, so it can be picked up out of the funnel
+                const FunnelWalkTarget& behind = g_funnelWalk[slot];
+                if (behind.available && strncmp(g_funnelWalkContext[slot], "Entity.", 7) == 0 &&
+                    InClientFunnel(behind.target.pos, 32.0f)) {
+                    char msg[128];
+                    _snprintf_s(msg, sizeof(msg), _TRUNCATE, "radial: %s inside a funnel, its menu instead of the funnel's",
+                                g_funnelWalkContext[slot]);
+                    Log(msg);
+                    context = g_funnelWalkContext[slot];
+                    pos = behind.target.pos;
+                    normal = behind.target.normal;
+                    handle = behind.target.handle;
+                    g_funnelWalk[slot].available = false;
+                }
             }
         }
     }
@@ -3030,6 +3054,33 @@ static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
 // a native beam hit: the script's SoloDirectFunnelPing matches it to the segment), the normal out of the beam.
 static constexpr float SOLO_RIDE_LOOK = 128.0f;
 static char*** g_clientFunnelList = nullptr;
+// p inside one of the client's tractor beams (its radius + slack, its length + slack)
+static bool InClientFunnel(const float* p, float slack) {
+    if (!g_clientFunnelCount || !g_clientFunnelList) return false;
+    __try {
+        const int count = *g_clientFunnelCount;
+        char** list = *g_clientFunnelList;
+        if (!list || count <= 0 || count > 64) return false;
+        for (int i = 0; i < count; i++) {
+            if (!list[i]) continue;
+            const char* ent = list[i] - 0xA8C;
+            const float* s = reinterpret_cast<const float*>(ent + 0xAA4);
+            const float* e = reinterpret_cast<const float*>(ent + 0xAB0);
+            const float r = *reinterpret_cast<const float*>(ent + 0xAC0);
+            float u[3] = { e[0] - s[0], e[1] - s[1], e[2] - s[2] };
+            const float len = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+            if (len < 1.0f || r < 8.0f || r > 200.0f) continue;
+            for (float& c : u) c /= len;
+            const float rel[3] = { p[0] - s[0], p[1] - s[1], p[2] - s[2] };
+            const float t = rel[0] * u[0] + rel[1] * u[1] + rel[2] * u[2];
+            if (t < -slack || t > len + slack) continue;
+            const float w[3] = { rel[0] - u[0] * t, rel[1] - u[1] * t, rel[2] - u[2] * t };
+            const float rr = r + slack;
+            if (w[0] * w[0] + w[1] * w[1] + w[2] * w[2] <= rr * rr) return true;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("radial: funnel inside fault"); }
+    return false;
+}
 static bool RidingFunnelTarget(float* outPos, float* outNormal) {
     if (!g_funnelClient || !g_getLocalPlayerFn || !g_eyeVectorsFn || !g_clientFunnelCount || !g_clientFunnelList) return false;
     __try {
