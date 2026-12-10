@@ -56,6 +56,41 @@
 		}	
 	}
 	//--------------------------------------------------------------
+	// a cube inside an excursion funnel (the plugin: SetupFunnelRadial, the pass without the beam): the cube's wedges and the funnel's ride
+	"Command,Entity.prop_weighted_cube.SoloFunnel"
+	{
+		"North"
+		{
+			"command"	"countdown"
+			"icon"		"solo/cmd_follow"
+		}
+		"Center"
+		{
+			"command"	"look"
+			"icon"		"hud/commands/generic_look"
+		}
+		"South"
+		{
+			"command"	"move_here"
+			"icon"		"hud/commands/move_here"
+		}
+		"West"
+		{
+			"command"	"box_pickup"
+			"icon"		"hud/commands/box_pickup"
+		}
+		"East"
+		{
+			"command"	"box_putdown"
+			"icon"		"hud/commands/box_drop"
+		}
+		"SouthWest"
+		{
+			"command"	"funnel_ride"
+			"icon"		"solo/cmd_funnel_ride"
+		}
+	}
+	//--------------------------------------------------------------
 	"Command,Entity.prop_floor_cube_button"
 	{
 		"North"

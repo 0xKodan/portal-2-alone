@@ -2822,16 +2822,27 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
                 resolve(slot, mode);
                 g_samplingFunnelWalk = nullptr;
                 g_samplingFunnelWalkContext = nullptr;
-                // the beam hides what is inside it from the ping ray: a cube (or any entity) the human aims at in the
-                // beam gets its own menu, so it can be picked up out of the funnel
+                // the beam hides what is inside it from the ping ray: a cube the human aims at in the beam gets its own
+                // wedges with the funnel's ride (radialmenu_solo.txt "Entity.prop_weighted_cube.SoloFunnel"), so it can
+                // be picked up out of the funnel; funnel_ride is sent at the point on the beam (SignifyFunnelRadial)
+                static const char* const kInFunnel[][2] = {
+                    { "Entity.prop_weighted_cube", "Entity.prop_weighted_cube.SoloFunnel" },
+                };
+                const char* inFunnel = nullptr;
+                for (const auto& e : kInFunnel) if (strcmp(g_funnelWalkContext[slot], e[0]) == 0) inFunnel = e[1];
                 const FunnelWalkTarget& behind = g_funnelWalk[slot];
-                if (behind.available && strncmp(g_funnelWalkContext[slot], "Entity.", 7) == 0 &&
-                    InClientFunnel(behind.target.pos, 32.0f)) {
+                if (behind.available && inFunnel && InClientFunnel(behind.target.pos, 32.0f)) {
                     char msg[128];
-                    _snprintf_s(msg, sizeof(msg), _TRUNCATE, "radial: %s inside a funnel, its menu instead of the funnel's",
+                    _snprintf_s(msg, sizeof(msg), _TRUNCATE, "radial: %s inside a funnel, its menu with the funnel's ride",
                                 g_funnelWalkContext[slot]);
                     Log(msg);
-                    context = g_funnelWalkContext[slot];
+                    RadialTarget& ride = g_portalFunnel[slot].target;
+                    memcpy(ride.pos, pos, sizeof(ride.pos));
+                    memcpy(ride.normal, normal, sizeof(ride.normal));
+                    ride.handle = handle;
+                    g_portalFunnel[slot].available = true;
+                    g_menuPortalFunnel = true;
+                    context = inFunnel;
                     pos = behind.target.pos;
                     normal = behind.target.normal;
                     handle = behind.target.handle;
