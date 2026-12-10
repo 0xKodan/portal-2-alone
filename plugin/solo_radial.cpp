@@ -4972,9 +4972,21 @@ static void StackKeyLabels(VPANEL panel) {
     const struct { const char* name; const std::string* text; } labels[] = {
         { "SkHintCdN", &stack }, { "SkHintKeyB", &stop }, { "SkRunKeyB", &stop },
     };
+    // the caps are the element's last children (#1328.. of ~1356, after every icon): looked up among all of them, not
+    // through FindPanel (it stops at 400 children)
+    VPANEL found[3] = { 0, 0, 0 };
+    const int c = PanelChildCount(panel);
+    for (int i = c - 1; i >= 0; i--) {
+        VPANEL ch = PanelChild(panel, i);
+        const char* n = PanelName(ch);
+        if (!n) continue;
+        for (int k = 0; k < 3; k++) if (!found[k] && strcmp(n, labels[k].name) == 0) found[k] = ch;
+        if (found[0] && found[1] && found[2]) break;
+    }
     bool ok = true;
-    for (const auto& l : labels) {
-        VPANEL ch = FindPanel(panel, l.name, 1);
+    for (int k = 0; k < 3; k++) {
+        const auto& l = labels[k];
+        VPANEL ch = found[k];
         void* lbl = ch ? PanelObject(ch, ".?AVLabel@vgui@@") : nullptr;
         if (lbl) LabelSetText(lbl, l.text->c_str());
         else if (!g_stackKeysFailLogged) { Log((std::string("stack hud: key cap ") + l.name + (ch ? " is not a Label" : " not found")).c_str()); ok = false; }
