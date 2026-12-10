@@ -2833,10 +2833,38 @@ Solo.tickFns.append(SoloDieLeapTick)
 	if (tr.onDone != null) tr.onDone(false)
 }
 
+// Shot up out of a floor portal with no move on (report 44, mp_coop_fling_1: both of the human's portals on the floor,
+// one under the bot - it fell in, came out of the other straight up, fell back into it, and so on). Nothing took that
+// for a throw, so a move given meanwhile waited only for SoloSettled, whose SoloOnGround says "standing" at the top of
+// each rise (vertical speed ~0): the search started 800u up in the air and found no way at all. Taken for a throw like
+// a faith plate's: the move waits for a real landing, and a straight-up one steers off the portal (SoloBotSteerOffThrow).
+::SoloBotPortalThrowLast <- null   // the bot's origin last tick
+::SoloBotPortalThrowLogT <- -100.0
+::SoloBotPortalThrowTick <- function(t) {
+	local bot = Solo.bot, o = bot.GetOrigin(), last = ::SoloBotPortalThrowLast
+	::SoloBotPortalThrowLast = o
+	if (last == null || SoloBot.move != null || bot.GetMoveParent() != null) return
+	if ((o - last).Length() < 64.0 || bot.GetVelocity().z < 150.0) return   // not a jump through a portal going up
+	local exit = null
+	foreach (p, k in SoloPortal.info)
+		if (k.open && p.IsValid() && p.GetForwardVector().z > 0.7 && (p.GetOrigin() - o).Length() < 96.0) { exit = p; break }
+	if (exit == null) return
+	// already riding one: the loop goes on out of the other portal - the throw starts again there (the steering off
+	// looks for the floor beside the portal it now rises from)
+	if (::SoloBotFlung == 0.0) { ::SoloBotFlung = t; ::SoloBotGroundT = 0.0 }
+	::SoloBotThrowT = t
+	SoloBotThrowStart(o)
+	if (t - ::SoloBotPortalThrowLogT > 5.0) {
+		::SoloBotPortalThrowLogT = t
+		SoloLog("bot shot up out of floor portal " + exit + " at " + SoloVecStr(o) + " v " + SoloVecStr(bot.GetVelocity()) + " - riding it as a throw")
+	}
+}
+
 ::SoloBotTick <- function(t) {
 	if (!Solo.ready) return
 	if (!::SoloCatapultsHooked) SoloHookCatapults()
 	SoloBotGelDuckTick(t)
+	SoloBotPortalThrowTick(t)
 	if (SoloBot.move == null) SoloBotRideFling(t, null)
 	if (SoloBot.pending != null && ::SoloBotFlung != 0.0) SoloBotSteerOffThrow(t, SoloBot.pending.dest)
 	SoloThrowRescueTick(t)
