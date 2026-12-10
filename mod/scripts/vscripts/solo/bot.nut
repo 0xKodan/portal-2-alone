@@ -1911,6 +1911,29 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		}
 		// leapjump: jump at the edge (no floor a body-half ahead)
 		// (once per waypoint: on a rising platform there is "no floor ahead" all the way up - it jumped again and again)
+		// Standing at the edge without speed (the leap starts right where the bot stopped - mp_coop_catapult_2's light
+		// bridge, a 91u gap): a jump from a standstill drops into the gap. Back off along the leap for a run-up first.
+		if (wp.type == "leapjump" && !(("leapJumped" in m) && m.leapJumped) && SoloOnGround(bot)) {
+			local runUp = ("leapRunUpK" in m) && m.leapRunUpK == m.k
+			if (!runUp && SoloDot(SoloFlat(v), dir) < 120 &&
+				SoloFindFloor(o.x + dir.x * 18, o.y + dir.y * 18, o.z + 4, o.z - SOLO_STEP_UP - 4) == null) {
+				m.leapRunUpK <- m.k
+				m.leapRunUpT <- t
+				m.leapRunUpFrom <- o
+				SoloLog("leap: at the edge without speed - back off for a run-up " + SoloVecStr(o))
+				runUp = true
+			}
+			if (runUp && ("leapRunUpFrom" in m) && m.leapRunUpFrom != null) {
+				local back = o - dir * 20
+				if (SoloFlat(o - m.leapRunUpFrom).Length() < 40 && t - m.leapRunUpT < 0.8 &&
+					SoloFindFloor(back.x, back.y, o.z + 4, o.z - SOLO_STEP_UP - 4) != null) {
+					SoloBotVel(Vector(-dir.x * SOLO_WALK_SPEED, -dir.y * SOLO_WALK_SPEED, v.z))
+					m.lastCheckT = t; m.lastCheckPos = o
+					return
+				}
+				m.leapRunUpFrom = null
+			}
+		}
 		if (wp.type == "leapjump" && !(("leapJumped" in m) && m.leapJumped) && SoloOnGround(bot) &&
 			SoloFindFloor(o.x + dir.x * 18, o.y + dir.y * 18, o.z + 4, o.z - SOLO_STEP_UP - 4) == null) {
 			// a real jump input (keeps the running momentum, plays the jump) - setting the velocity outright
