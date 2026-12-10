@@ -244,9 +244,30 @@
 			local ride = x.along - a0
 			SoloPathPush(s, cur, x.F, (ride >= 0 ? ride * 0.8 : -ride * 2.0) + 40.0 + (x.Q.z - x.F.z) * 0.05, "funnel", w, null)
 		}
+		// a search for the way into a pinged funnel (s.funnelGoal): getting into this chain at or before that beam is the goal
+		// itself - the flow carries the body into it
+		local gb = null, ge = 0.0
+		if ("funnelGoal" in s) {
+			local b = 0.0
+			foreach (sg in fe.chain) { if (sg.ent == s.funnelGoal) { gb = b; ge = b + sg.len }; b += sg.len }
+			if (gb != null && a0 <= ge - 16 && !inside) {
+				local gs = []
+				foreach (sg in fe.chain) { gs.append(sg); if (sg.ent == s.funnelGoal) break }
+				SoloPathPushFunnelGoal(s, cur, SoloFunnelPoint(fe.chain, a0), 40.0, { funnel = true, chain = gs, a1 = null, Q = cur.pos, fallback = true })
+			}
+		}
 		// or change into another funnel on the way and get out of that one
 		foreach (xf in fe.xfers) {
 			if (xf.from < a0 + 16) continue
+			// the pinged funnel itself: being in it is the goal - no floor to get out onto needed (mp_coop_tbeam_polarity2:
+			// to reach the vertical beam the bot dropped out of the level one into the pit, found no floor beside it, stopped)
+			if ("funnelGoal" in s && xf.seg == s.funnelGoal) {
+				// (not when this chain gets in at or before the pinged beam itself: the flow takes it there - above)
+				if (gb != null && a0 <= ge - 16) continue
+				SoloPathPushFunnelGoal(s, cur, xf.to, (xf.from - a0) * 0.8 + xf.d + 80.0, { funnel = true, chain = fe.chain, a1 = xf.from, Q = xf.to,
+					xfer = { funnel = true, chain = xf.chain, seg = xf.segObj, a1 = null, Q = xf.to, to = xf.to } })
+				continue
+			}
 			foreach (x in xf.exits) {
 				if (x.along < xf.toAlong + 16) continue
 				local w = { funnel = true, chain = fe.chain, a1 = xf.from, Q = x.Q,
@@ -564,7 +585,9 @@
 	}
 	local side = lat > 1.0 ? latv * (1.0 / lat) : SoloNorm(Vector(-f.y, f.x, 0))
 	local P = c + side * (SOLO_FUNNEL_R + 24.0)
-	local fl = SoloFindFloor(P.x, P.y, c.z - 30.0, c.z - 200.0)
+	// (as deep as SoloFunnelExits plans a way out: no fall damage - mp_coop_tbeam_polarity2 planned the drop into the pit
+	// beside the beam and this check, 200u deep, then refused it)
+	local fl = SoloFindFloor(P.x, P.y, c.z - 30.0, c.z - 36.0 - SOLO_MAX_DROP)
 	if (fl == null || SoloInHazard(fl)) {
 		SoloLog("funnel: no floor beside the beam at " + SoloVecStr(P) + " - staying in it")
 		SoloBotMoveFail("no_floor", "봇: 유도 터널 옆에 내릴 바닥이 없음")
@@ -721,22 +744,36 @@
 
 ::SoloBotRideFunnel <- function(chain) {
 	local sg = ::SoloPingFunnelSeg
+	// getting in from a floor: only where the flow carries the body into the pinged beam - not a later part of the chain
+	// past it (mp_coop_tbeam_polarity2: pinged the vertical beam, the fallback rode the level beam it feeds instead)
+	local upto = chain
+	if (sg != null) {
+		local cut = []
+		foreach (x in chain) { cut.append(x); if (x.ent == sg.ent) { upto = cut; break } }
+	}
 	if (sg != null && fabs(sg.f.z) > 0.99 && SoloSettled() && SoloFunnelInside(Solo.bot) == null) {
 		local from = SoloBotFloor(), goal = Vector(sg.s.x, sg.s.y, from.z)
 		SoloBot.move = null
 		SoloBot.pending = null
 		SoloBot.doorWait = null
 		SoloHud("봇: 유도 터널 타러 감", 1.2)
-		SoloPathStart(from, goal, function(path, partial) : (chain, goal) {
-			if (path == null) { SoloBotRideFunnelFromFloor(chain); return }
-			SoloBotFollow(path, goal, function(ok) : (chain) { if (!ok) SoloBotRideFunnelFromFloor(chain) })
+		::SoloPathFunnelGoalNext = sg.ent   // (or ride another beam and change into this one: SoloPathFunnels)
+		SoloPathStart(from, goal, function(path, partial) : (upto, goal, sg) {
+			if (path == null) { SoloBotRideFunnelFromFloor(upto); return }
+			SoloBotFollow(path, goal, function(ok) : (upto, sg) {
+				if (ok) return
+				// failed while riding another beam on the way: change into the pinged one from here, as a partner would
+				local inf = SoloFunnelInside(Solo.bot)
+				if (inf == null) SoloBotRideFunnelFromFloor(upto)
+				else if (inf.seg.ent != sg.ent) SoloBotFunnelCross(inf, upto, sg)
+			})
 		}, function(p) : (chain, sg) {
 			if (!SoloFunnelCanLeap(p, sg)) return null
 			return { pos = p, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, leapSeg = sg, fallback = true } }
 		})
 		return
 	}
-	SoloBotRideFunnelFromFloor(chain)
+	SoloBotRideFunnelFromFloor(upto)
 }
 
 ::SoloBotRideFunnelFromFloor <- function(chain) {
