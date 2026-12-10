@@ -89,14 +89,24 @@
 	if (gun == null) { SoloHud(SoloBriefMsg("no_gun", "봇이 포탈건을 가지고 있지 않음"), 1.5); return }
 	// a newer shot order drops the walk an older one is still on (mp_coop_paint_crazy_box: the second ping landed from
 	// where the bot stood, then the first one's walk went on, wandered off over the gel and gave up "hidden")
-	if (::SoloHoleReq != null && ::SoloHoleReq.ping != ping) ::SoloHoleReq = null
-	if (::SoloFireSpotReq != null && ::SoloFireSpotReq.ping != ping) ::SoloFireSpotReq = null
+	// ...but an order for the other portal is not dropped: it is shot after this one, from wherever the bot is then
+	// (mp_coop_catapult_wall_intro: the first portal's target hidden, the second pinged half a second later while
+	// the bot walked to a spot for the first - the second was shot and the first never was)
+	local old = null
+	if (::SoloHoleReq != null && ::SoloHoleReq.ping != ping) { old = { idx = ::SoloHoleReq.idx, ping = ::SoloHoleReq.ping }; ::SoloHoleReq = null }
+	if (::SoloFireSpotReq != null && ::SoloFireSpotReq.ping != ping) { old = { idx = ::SoloFireSpotReq.idx, ping = ::SoloFireSpotReq.ping }; ::SoloFireSpotReq = null }
 	if (::SoloFireWalkPing != null && ::SoloFireWalkPing != ping) {
+		old = { idx = ::SoloFireWalkIdx, ping = ::SoloFireWalkPing }
 		::SoloFireWalkPing = null
 		SoloLog("fire: a new shot order - dropping the walk to shoot the previous one from")
 		SoloPathCancel()
 		SoloBot.move = null
 		SoloBot.pending = null
+	}
+	if (::SoloFireDeferred != null && ::SoloFireDeferred.idx == idx && ::SoloFireDeferred.ping != ping) ::SoloFireDeferred = null   // (a newer order for that portal)
+	if (old != null && old.idx != idx && old.idx != null) {
+		::SoloFireDeferred = old
+		SoloLog("fire: the previous order (portal #" + old.idx + ") is shot after this one")
 	}
 	// line of sight from the bot's eye to the target point: the engine's own portal-shot trace when the plugin has it
 	// (asked once per spot; the answer comes back a frame later in SoloShotTraceDone), else the script's estimate
@@ -271,7 +281,11 @@
 	::SoloFireResumeMove <- null
 	::SoloFireResumeGoal <- null
 	::SoloFireResumeFizz <- false
+	::SoloFireDeferred <- null
 }
+// { idx, ping }: an order for the other portal put off by a newer shot order (SoloBotFire); shot once that one is done
+::SoloFireDeferred <- null
+::SoloFireWalkIdx <- null   // the portal slot SoloFireWalkPing's walk is for
 ::SoloFireShotBusy <- function() {
 	if (SoloBot.act != null || ::SoloFireWalkPing != null || ::SoloHoleReq != null || ::SoloFireSpotReq != null) return true
 	foreach (k, r in ::SoloShotReqs) if (!("kind" in r) || r.kind == "spot") return true
@@ -295,6 +309,14 @@
 		(::SoloFireResumeFizz ? " (that move crosses a fizzler)" : ""))
 }
 ::SoloFireResume <- function(ping) {
+	if (::SoloFireDeferred != null && !SoloFireShotBusy()) {
+		local d = ::SoloFireDeferred
+		::SoloFireDeferred = null
+		foreach (k in ["fireFromTries", "missRetry", "engineChecked", "engineClear", "fireUnreach"]) if (k in d.ping) delete d.ping[k]
+		SoloLog("fire: now the put-off order for portal #" + d.idx)
+		SoloBotFire(d.idx, d.ping)   // (its end comes back here: then the interrupted move goes on)
+		return
+	}
 	if (::SoloFireResumeMove == null) return
 	if (SoloFireShotBusy()) return   // another shot order is still in flight - keep the move until it finishes
 	local fn = ::SoloFireResumeMove
@@ -323,6 +345,7 @@
 	SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
 	::SoloReplanBudget = 1
 	::SoloFireWalkPing = ping
+	::SoloFireWalkIdx = idx
 	// the bot has its other portal open: a way through a fizzler would take that one away - such a spot counts as out of reach
 	::SoloFireWalkGuard = SoloBotKeepsPortal(idx) ? { ping = ping, dest = spot } : null
 	SoloBotGoToThen(spot, tail, function(ok) : (idx, ping, onUnreachable) {
