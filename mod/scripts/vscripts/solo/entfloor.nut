@@ -322,6 +322,8 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 }
 
 ::SoloEntFloorAdd <- function(faces, grid, fc) {
+	// the class is read now, while the handle is fresh (SoloEntFloorZ filters by it later, when the entity may be gone)
+	if (!("cls" in fc)) fc.cls <- ("ent" in fc && fc.ent != null && fc.ent.IsValid()) ? fc.ent.GetClassname() : null
 	faces.append(fc)
 	local x0 = floor(fc.minx / SOLO_EF_CELL).tointeger(), x1 = floor(fc.maxx / SOLO_EF_CELL).tointeger()
 	local y0 = floor(fc.miny / SOLO_EF_CELL).tointeger(), y1 = floor(fc.maxy / SOLO_EF_CELL).tointeger()
@@ -355,6 +357,11 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 }
 
 ::SoloEntFloorGeom <- function() {
+	// Fresh handles every build, never ones kept from an earlier frame: some entity removed by the game kept a script
+	// handle that still said IsValid() after its memory was freed. GetOrigin/GetAngles read the freed memory without
+	// complaint and the first virtual call, GetBoundingMaxs below, crashed the game (mp_coop_tbeam_end: both players
+	// died in the pit, server.dll's ScriptGetBoundingMaxs read a null vtable). The entity list only holds live entities.
+	SoloEntFloorScan()
 	// nothing moved since the last build (cheap transform checksum): keep it
 	local sig = 0.0, i = 0
 	foreach (e in SoloEntFloor.ents) {
@@ -411,7 +418,7 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 	local bestZ = null
 	foreach (fc in SoloEntFloor.grid[key]) {
 		if (x < fc.minx || x > fc.maxx || y < fc.miny || y > fc.maxy || fc.zmin > hi || fc.zmax <= lo) continue
-		if (cls != null && (!("ent" in fc) || !fc.ent.IsValid() || fc.ent.GetClassname() != cls)) continue
+		if (cls != null && fc.cls != cls) continue
 		// plane through fc.c with normal fc.n: z where the vertical line meets it
 		local z = fc.c.z - (fc.n.x * (x - fc.c.x) + fc.n.y * (y - fc.c.y)) / fc.n.z
 		if (z > hi || z <= lo || (bestZ != null && z <= bestZ)) continue
@@ -428,15 +435,12 @@ printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")
 // Before a path search: rescan (a bridge re-created through a moved portal is a new entity, up to 3s unseen) and
 // rebuild every face, so the search never runs on floors from before the last portal shot.
 ::SoloEntFloorFresh <- function() {
-	SoloEntFloorScan()
-	SoloEntFloor.nextScan = Time() + 3.0
 	if ("sig" in SoloEntFloor) delete SoloEntFloor.sig
-	SoloEntFloorGeom()
+	SoloEntFloorGeom()   // (rescans first)
 	SoloEntFloor.nextGeom = Time() + 0.25
 }
 
 ::SoloEntFloorTick <- function(t) {
-	if (t >= SoloEntFloor.nextScan) { SoloEntFloorScan(); SoloEntFloor.nextScan = t + 3.0 }
 	if (t >= SoloEntFloor.nextGeom) { SoloEntFloorGeom(); SoloEntFloor.nextGeom = t + 0.25 }
 }
 Solo.tickFns.append(SoloEntFloorTick)
