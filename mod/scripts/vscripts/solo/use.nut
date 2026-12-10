@@ -186,7 +186,17 @@
 	if (!c.IsValid()) { SoloUse.held = null; SoloUse.lostSince = 0.0; return }
 	if (SoloHolding(c)) { SoloUse.lostSince = 0.0; return }
 	if (SoloUse.lostSince == 0.0) { SoloUse.lostSince = t; return }
-	if (t - SoloUse.lostSince > 1.0) { SoloLog("bot no longer holds " + c + " (hold err " + SoloHoldError(c) + ")"); SoloUse.held = null; SoloUse.lostSince = 0.0; if (SoloCubeHeldBy(Solo.human) != c) SoloBrief("prop_lost") }
+	if (t - SoloUse.lostSince > 1.0) {
+		local since = SoloUse.lostSince
+		SoloLog("bot no longer holds " + c + " (hold err " + SoloHoldError(c) + ")"); SoloUse.held = null; SoloUse.lostSince = 0.0
+		if (SoloCubeHeldBy(Solo.human) == c || SoloHumanTookCube(c, since)) SoloLog("the human took " + c)
+		else SoloBrief("prop_lost")
+	}
+}
+// The human picked this cube up around the time the bot lost it (taken out of the bot's hands).
+::SoloHumanTookCube <- function(c, since) {
+	local p = SoloPickEvents.picked
+	return (c in p) && p[c].who == Solo.human && p[c].t >= since - 0.5
 }
 
 // Real pickup/drop confirmation from the engine: prop_weighted_cube / prop_monster_box fire OnPhysGunPickup when a
@@ -199,7 +209,8 @@
 	ent = null, entT = 0.0, by = null, byT = 0.0,
 	botCube = null, botT = 0.0,
 	holder = {}, lostSince = {}, lastScan = -100.0,
-	dropped = {}   // cube -> Time() of its last OnPhysGunDrop
+	dropped = {},  // cube -> Time() of its last OnPhysGunDrop
+	picked = {}    // cube -> { who, t } of its last OnPhysGunPickup
 }
 ::SoloHookCubePickup <- function(cube) {
 	if (cube == null || !cube.IsValid()) return
@@ -219,7 +230,7 @@
 	foreach (c, rec in e.holder)
 		if (c != cube && rec.who == who) drop.append(c)
 	foreach (c in drop) { delete e.holder[c]; if (c in e.lostSince) delete e.lostSince[c] }
-	e.holder[cube] <- { who = who, lockUntil = lockUntil }
+	e.holder[cube] <- { who = who, lockUntil = lockUntil, t = Time() }
 	if (cube in e.lostSince) delete e.lostSince[cube]
 }
 ::SoloOnCubePicked <- function(cube) {
@@ -234,7 +245,11 @@
 	local e = SoloPickEvents
 	if (cube != null) e.dropped[cube] <- Time()
 	if (cube in e.holder) {
-		if (Time() < e.holder[cube].lockUntil) return
+		local rec = e.holder[cube]
+		if (Time() < rec.lockUntil) return
+		// The human taking the cube out of the bot's hands can fire the human's pickup before the bot's drop in the
+		// same tick: that drop is the bot's, not the human's (report 48, mp_coop_rat_maze).
+		if (rec.who == Solo.human && "t" in rec && Time() - rec.t < 0.05) return
 		delete e.holder[cube]
 	}
 	if (cube in e.lostSince) delete e.lostSince[cube]
@@ -244,7 +259,7 @@
 	local e = SoloPickEvents
 	if (e.ent == null || e.by == null) return
 	if (fabs(e.entT - e.byT) > 0.05) return
-	if (e.by == Solo.human || e.by == Solo.bot) SoloSetCubeHolder(e.ent, e.by, 0.0)
+	if (e.by == Solo.human || e.by == Solo.bot) { SoloSetCubeHolder(e.ent, e.by, 0.0); e.picked[e.ent] <- { who = e.by, t = Time() } }
 	if (e.by == Solo.bot) {
 		e.botCube = e.ent
 		e.botT = e.entT > e.byT ? e.entT : e.byT
