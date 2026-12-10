@@ -114,7 +114,12 @@
 	return sg.s + sg.f * sg.len
 }
 
-// ways out of a chain: sideways out of the beam at points along it, onto the floor below that spot
+// ways out of a chain: sideways out of the beam at points along it, onto the floor below that spot. Past the first
+// probe just outside the beam, further ones out (air control carries the body there once it leaves the beam) - kept
+// only where they find a floor higher than the near one: a ledge a little away from the beam (mp_coop_tbeam_end: the
+// human stood on a ledge 145u from a vertical beam's axis; the probe 79u out only saw the floor far below and the bot
+// said it found no way up).
+::SOLO_FUNNEL_EXIT_REACH <- [0.0, 40.0, 80.0]
 ::SoloFunnelExits <- function(chain) {
 	local out = [], base = 0.0, seen = {}
 	foreach (sg in chain) {
@@ -128,14 +133,20 @@
 		for (local a = 24.0; a <= sg.len - 8; a += 40.0) {
 			local P = sg.s + sg.f * a
 			foreach (d in dirs) {
-				local Q = P + d * (SOLO_FUNNEL_R + 24) - Vector(0, 0, 36)   // (the body centre is on the axis: feet 36 lower)
-				if (SoloTrace(P, Q + Vector(0, 0, 36), SoloIgnore()).hit) continue   // a wall right beside the beam
-				local F = SoloFindFloor(Q.x, Q.y, Q.z - 2, Q.z - SOLO_MAX_DROP)   // (feet clear of the floor: moved sideways over it)
-				if (F == null || SoloInHazard(F)) continue
-				local key = SoloKey(F)
-				if (key in seen) continue
-				seen[key] <- true
-				out.append({ along = base + a, Q = Q, F = F })
+				local nearZ = null
+				foreach (ri, extra in SOLO_FUNNEL_EXIT_REACH) {
+					local Q = P + d * (SOLO_FUNNEL_R + 24 + extra) - Vector(0, 0, 36)   // (the body centre is on the axis: feet 36 lower)
+					if (SoloTrace(P, Q + Vector(0, 0, 36), SoloIgnore()).hit) break   // a wall beside the beam
+					local F = SoloFindFloor(Q.x, Q.y, Q.z - 2, Q.z - SOLO_MAX_DROP)   // (feet clear of the floor: moved sideways over it)
+					if (F == null) continue
+					if (ri == 0) nearZ = F.z
+					else if (nearZ != null && F.z < nearZ + 16) continue   // the same floor further out: nothing new
+					if (SoloInHazard(F)) continue
+					local key = SoloKey(F)
+					if (key in seen) continue
+					seen[key] <- true
+					out.append({ along = base + a, Q = Q, F = F })
+				}
 			}
 		}
 		base += sg.len
