@@ -1660,7 +1660,10 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 ::SoloBotUnderTick <- function(t, m, o, v) {
 	local u = m.under, to = u.to
 	m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t
-	if (v.z < -20.0) u.fell <- true
+	if (v.z < -20.0 && !("fell" in u)) {
+		u.fell <- t
+		SoloBotDuckFor(1.5)   // (crouched only once off the mouth's floor: ducking there could be undone before landing)
+	}
 	if (("fell" in u) && SoloOnGround(Solo.bot) && t - u.t0 > 0.15) {
 		delete m.under
 		SoloLog(format("under: landed at %s, %.0fu from the planned spot", SoloVecStr(o), SoloFlat(to - o).Length()))
@@ -1669,6 +1672,13 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		return
 	}
 	if (t - u.t0 > 3.0) { delete m.under; SoloBotMoveFail("blocked", "봇: 포탈에서 나와 목표 지점에 착지하지 못함"); return }
+	// still in the exit's mouth, standing on the entry side's floor the portal carries over (report 28: pressed back
+	// toward the landing from there, the bot walked straight back into the exit and came out at the entry): walk on
+	// out, slowly, until the body is off it and falling
+	if (!("fell" in u)) {
+		SoloBotVel(Vector(u.n.x * 50.0, u.n.y * 50.0, v.z))
+		return
+	}
 	local d = SoloFlat(to - o)
 	if (d.Length() > 12.0) SoloBotDriveWish(SoloAirWish(SoloFlat(v), SoloNorm(d) * SOLO_WALK_SPEED), 0)
 	else SoloBotAirSteer(to, 0)
@@ -1797,8 +1807,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if (underQ != null && prevLP == null) {
 			if ("speedRun" in m) delete m.speedRun
 			m.k = j + 1
-			m.under <- { t0 = t, to = m.path[j].pos }
-			SoloBotDuckFor(1.5)
+			m.under <- { t0 = t, to = m.path[j].pos, n = SoloNorm(SoloFlat(underQ.GetForwardVector())) }
 			SoloLog("under: out of " + underQ + " v " + SoloVecStr(v) + " -> landing " + SoloVecStr(m.under.to))
 			SoloBotUnderTick(t, m, o, v)
 			return
