@@ -383,6 +383,33 @@
 	SoloBotMoveFail("funnel_no_path", msg)
 }
 
+// A plan keeps the chain as it was when planned. The beam can change under it: a polarity button turns it around and the
+// game builds the segments again pointing the new way (each segment's forward is always the flow), a portal moved
+// shortens or reroutes it. mp_coop_tbeam_maze: the bot planned standing on the button that reverses the funnel, stepped
+// off it - the funnel flowed forward again - and rode on with the old reversed chain: "flows backwards", "stuck", out
+// sideways toward the exit far below and stood on the floor above it. -> what changed, or null
+::SoloFunnelChainStale <- function(chain) {
+	foreach (sg in chain) {
+		if (!sg.ent.IsValid()) return "a beam of the plan is gone"
+		local f = sg.ent.GetForwardVector()
+		if (SoloDot(f, sg.f) < 0.95) return sg.ent + " turned (" + SoloVecStr(sg.f) + " -> " + SoloVecStr(f) + ")"
+		if ((sg.ent.GetOrigin() - sg.s).Length() > 16) return sg.ent + " moved (" + SoloVecStr(sg.s) + " -> " + SoloVecStr(sg.ent.GetOrigin()) + ")"
+		if (fabs(sg.ent.GetBoundingMaxs().x - sg.len) > 32) return sg.ent + " changed length (" + sg.len + " -> " + sg.ent.GetBoundingMaxs().x + ")"
+	}
+	return null
+}
+// Plan the move again from here (limited by the re-plan budget like a stuck walk), else give it up.
+::SoloBotFunnelReplan <- function(m, w, why) {
+	SoloLog("funnel: " + why + " - planning again")
+	if ("fallback" in w && w.fallback) { SoloFunnelInFail(w, "봇: 유도 터널이 바뀜"); return }
+	if (::SoloReplanBudget > 0 && (m.onDone == null || "retry" in m)) {
+		::SoloReplanBudget--
+		if (m.onDone == null) SoloBotGoTo(m.goal); else m.retry()
+		return
+	}
+	SoloBotMoveFail("funnel_stuck", "봇: 유도 터널이 바뀌어서 멈춤")
+}
+
 // ---- riding (bot.nut SoloBotTickMove hands "funnel" waypoints here). Phases: in (walk / jump into the beam), ride
 // (let it carry us to the exit point), out (push sideways out of the beam), down (fall onto the exit floor).
 // a1 null: ride to wherever it goes and stay in.
@@ -391,6 +418,11 @@
 	m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t
 	if (!("fp" in m) || m.fpK != m.k) { m.fp <- "in"; m.fpK <- m.k; m.fpT <- t; m.fpJ <- 0.0; if ("fpA" in m) delete m.fpA; if ("fpLeap" in m) delete m.fpLeap; m.fpW <- wp.portal }
 	local w = m.fpW   // the funnel being ridden (after a change: the second one)
+	if (m.fp == "in" || m.fp == "ride" || m.fp == "cross" || m.fp == "out") {
+		local stale = SoloFunnelChainStale(w.chain)
+		if (stale == null && m.fp == "cross" && "xfer" in w) stale = SoloFunnelChainStale(w.xfer.chain)
+		if (stale != null) { SoloBotFunnelReplan(m, w, "the beam changed since the plan: " + stale); return }
+	}
 	local loc = SoloFunnelLocate(w.chain, c)
 	if (t - m.fpT > 25.0) { SoloBotMoveFail("funnel_stuck", "봇: 유도 터널에서 못 나옴"); return }
 	if (m.fp == "in") {
@@ -552,6 +584,12 @@
 	local grounded = SoloFindFloor(o.x, o.y, o.z + 4, o.z - 8) != null
 	if (!grounded && !SoloFunnelOutReady(t, m, c, wp.pos)) return
 	if (!grounded && fabs(v.z) < 20) { SoloFunnelStep(m, wp.pos + Vector(0, 0, 36)); return }
+	// standing on another floor right over / under the exit floor (out of the beam too early or too late): nothing below
+	// takes it on from here - it stood still until the ride's 25 s ran out (mp_coop_tbeam_maze: 512u over the exit)
+	if (grounded && fabs(o.z - wp.pos.z) >= 40 && SoloFlat(wp.pos - o).Length() < 64) {
+		if (!("fdT" in m) || m.fdK != m.k) { m.fdT <- t; m.fdK <- m.k }
+		else if (t - m.fdT > 0.8) { SoloBotFunnelReplan(m, m.fpW, format("came down %.0fu off the exit floor at %s", o.z - wp.pos.z, SoloVecStr(o))); return }
+	}
 	if (grounded && fabs(o.z - wp.pos.z) < 40 && SoloFlat(wp.pos - o).Length() < 64) {
 		m.k++; m.wpT0 = t; m.jumped = false
 		if (m.k >= m.path.len()) SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "")
