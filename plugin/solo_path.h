@@ -20,6 +20,13 @@ static constexpr float BODY_H = 72.0f;   // the standing player box's height
 static constexpr float HALF = 13.0f;
 static constexpr float SMOOTH_HALF = 26.0f;
 static constexpr float WALL_CLEAR = 32.0f;
+// a drop near a cell costs like a wall does (WallCost): no floor 24u out in a direction, or 48u out along an axis
+static constexpr float LEDGE_NEAR = 24.0f;
+static constexpr float LEDGE_FAR = 48.0f;
+static constexpr float LEDGE_NEAR_COST = 10.0f;
+static constexpr float LEDGE_FAR_COST = 4.0f;
+// a smoothing shortcut keeps floor this far out to each side of the centre line
+static constexpr float SMOOTH_FLOOR_SIDE = 12.0f;
 static constexpr float CENTER_PROBE = 96.0f;
 static constexpr float PORTAL_COST = 64.0f;
 static constexpr float PORTAL_HALF_H = 54.0f;
@@ -788,8 +795,42 @@ struct SearchState {
             TraceRes tr = Trace(base, base + d * WALL_CLEAR);
             if (tr.hit) c += (1.0f - tr.frac) * WALL_CLEAR * 1.5f;
         }
+        // a drop beside the cell (mp_coop_paint_speed_catch: the speed paint runs along the pit's lip, the path turned
+        // a corner with the centre 1u from it, and the bot coming off the gel too fast slid over the edge and fell). The
+        // same as a wall: keep the path a body's width or two back from an edge when there is room to.
+        if (HasFloorNear(pos.x, pos.y, pos.z)) {
+            for (int i = 0; i < 8; ++i) {
+                const Vec& d = DIRS[i];
+                if (!HasFloorNear(pos.x + d.x * LEDGE_NEAR, pos.y + d.y * LEDGE_NEAR, pos.z)) c += LEDGE_NEAR_COST;
+                else if (i < 4 && !HasFloorNear(pos.x + d.x * LEDGE_FAR, pos.y + d.y * LEDGE_FAR, pos.z)) c += LEDGE_FAR_COST;
+            }
+        }
         wallCostCache[key] = c;
         return c;
+    }
+
+    // Floor (world or a brush entity's) within a step of z at x, y - one down trace, no headroom check.
+    bool HasFloorNear(float x, float y, float z) {
+        TraceRes tr = Trace({ x, y, z + STEP_UP }, { x, y, z - STEP_UP - 4.0f });
+        if (tr.hit && !tr.startsolid && tr.normal.z >= 0.65f) return true;
+        float mz = 0.0f;
+        return MapFaceFloorZ(x, y, z + STEP_UP, z - STEP_UP - 4.0f, mz);
+    }
+
+    // Floor under both sides of the body all along a->b (a shortcut must not cut closer to a drop than half a body)
+    bool FloorBeside(const Vec& a, const Vec& b, float side) {
+        Vec d = Flat(b - a);
+        float len = Len(d);
+        if (len < 1.0f) return true;
+        Vec sn = { -d.y / len, d.x / len, 0.0f };
+        int n = (int)(len / 16.0f) + 1;
+        for (int i = 1; i < n; ++i) {
+            float t = (float)i / (float)n;
+            Vec p = a + (b - a) * t;
+            if (!HasFloorNear(p.x + sn.x * side, p.y + sn.y * side, p.z)) return false;
+            if (!HasFloorNear(p.x - sn.x * side, p.y - sn.y * side, p.z)) return false;
+        }
+        return true;
     }
 
     void ComputePortalCosts() {
@@ -1529,7 +1570,8 @@ struct SearchState {
             while (lim < maxK && path[lim + 1].type == WP_WALK && (lim == i || path[lim].speed == path[i].speed)) ++lim;
             size_t j = i + 1;
             for (size_t k = lim; k >= i + 2; --k) {
-                if (WalkableW(path[i].pos, path[k].pos, SMOOTH_HALF)) {
+                if (WalkableW(path[i].pos, path[k].pos, SMOOTH_HALF) &&
+                    FloorBeside(path[i].pos, path[k].pos, SMOOTH_FLOOR_SIDE)) {
                     j = k;
                     break;
                 }
