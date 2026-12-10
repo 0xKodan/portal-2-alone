@@ -18,6 +18,10 @@
 // 93u over the centre, an easy jump, was "out of reach" - mp_coop_tbeam_end.)
 ::SOLO_FUNNEL_JUMP <- 36.0 + 44.0 + 55.0 - 16.0
 ::SOLO_FUNNEL_LEAP_SPEED <- 175.0   // a running jump keeps the walking 175
+// how far below the body's centre a beam's axis can be and still be dropped into off a ledge: there is no fall damage
+// and the beam catches a falling body at any speed (mp_coop_tbeam_catch_grind_1: left on a wall panel's lip 264u over
+// the level beam, the old 220 kept the bot from stepping off into it)
+::SOLO_FUNNEL_DROP <- 600.0
 ::SoloFunnelRev <- {}   // segment entity -> true when it was seen flowing backwards
 
 ::SoloFunnelSegs <- function() {
@@ -223,10 +227,10 @@
 					&& !SoloTrace(f + Vector(0, 0, 36), A, SoloIgnore()).hit
 			}
 		}
-		if (!ok && v.z < 0 && v.z > -220 && h < SOLO_FUNNEL_R + 40 && SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) ok = true
+		if (!ok && v.z < 0 && v.z > -SOLO_FUNNEL_DROP && h < SOLO_FUNNEL_R + 40 && SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) ok = true
 		// or leap off a ledge across open air into it (level or lower, up to ~160u past its edge - mp_coop_tbeam_polarity:
 		// the beam ran 200u out from the platform's edge and 64u under it; nothing else got the bot in)
-		if (!ok && beside && v.z < 16 && v.z > -220 && h >= SOLO_FUNNEL_R + 40 && h < SOLO_FUNNEL_R + 160
+		if (!ok && beside && v.z < 16 && v.z > -SOLO_FUNNEL_DROP && h >= SOLO_FUNNEL_R + 40 && h < SOLO_FUNNEL_R + 160
 			&& SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) {
 			local over = Vector(A.x, A.y, c.z + 24)
 			if (!SoloTrace(c + Vector(0, 0, 24), over, SoloIgnore()).hit && !SoloTrace(over, A, SoloIgnore()).hit) ok = true
