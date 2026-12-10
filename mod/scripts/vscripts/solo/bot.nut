@@ -2367,6 +2367,84 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	if (dv.Length() > maxStep) dv = SoloNorm(dv) * maxStep
 	SoloBotVel(Vector(want.x, want.y, v.z))
 }
+// A throw that comes down in goo or a deadly pit (report 29, mp_coop_catapult_wall_intro: the plate's arc through the
+// human's wall portal came out of their ceiling portal and fell just short of their ledge, into the goo, twice): the
+// arc is no longer ridden untouched - the bot steers in the air like a player would, onto the nearest safe floor it
+// can still reach (the human's own ledge first). Only for an arc that would end in a hazard: a good arc stays as it is.
+::SoloThrowRescue <- { checkT = 0.0, target = null, lastOrg = null, done = false }
+::SOLO_RESCUE_AIR_ACCEL <- 760.0   // a little under the measured ~875 u/s^2 (the key is turned off the motion at times)
+// Where the arc from (o, v) first meets something: { pos, hazard } (null: still flying after 3 s)
+::SoloThrowArcEnd <- function(o, v) {
+	local p = o, vel = Vector(v.x, v.y, v.z), dt = 0.05
+	for (local i = 0; i < 60; i++) {
+		local nv = Vector(vel.x, vel.y, vel.z - SOLO_GRAVITY * dt)
+		local np = p + (vel + nv) * (0.5 * dt)
+		local tr = SoloTrace(p, np, Solo.bot)
+		if (tr.hit) return { pos = tr.pos, hazard = SoloInHazard(tr.pos + Vector(0, 0, 4)) }
+		if (SoloInHazard(np)) return { pos = np, hazard = true }
+		p = np; vel = nv
+	}
+	return null
+}
+::SoloThrowRescueTick <- function(t) {
+	local s = SoloThrowRescue, bot = Solo.bot
+	if (::SoloBotFlung == 0.0 || bot.GetMoveParent() != null || SoloFunnelInside(bot) != null || SoloBotThrow.steerTo != null) {
+		s.target = null; s.lastOrg = null; s.done = false; s.checkT = 0.0
+		return
+	}
+	local o = bot.GetOrigin(), v = bot.GetVelocity()
+	// through a portal on the way (a jump this big in one tick): the arc is another one now
+	if (s.lastOrg != null && (o - s.lastOrg).Length() > 64.0) { s.target = null; s.done = false; s.checkT = 0.0 }
+	s.lastOrg = o
+	if (s.target != null) {
+		if (o.z < s.target.z - 24.0) {   // came down past it after all: let go
+			SoloLog("throw rescue: missed " + SoloVecStr(s.target) + " - bot at " + SoloVecStr(o))
+			s.target = null; s.done = true
+			return
+		}
+		SoloBotAirSteer(s.target, 0)
+		return
+	}
+	if (s.done || t - ::SoloBotThrowT < 0.1 || t < s.checkT) return
+	s.checkT = t + 0.1
+	local end = SoloThrowArcEnd(o, v)
+	if (end == null || !end.hazard) return
+	s.done = true   // (once per arc: a portal on the way starts a new one)
+	// safe floors: the human's spot first, then rings around where the arc comes down, at the landing heights found there
+	local hv = SoloFlat(v), best = null, bestCost = 0.0, cands = []
+	if (SoloOnGround(Solo.human)) cands.append({ p = Solo.human.GetOrigin(), bonus = 64.0 })
+	local zTop = o.z + (v.z > 0 ? v.z * v.z / (2.0 * SOLO_GRAVITY) : 0.0)
+	local c0 = end.pos
+	foreach (r in [32.0, 64.0, 96.0, 128.0, 160.0, 192.0, 240.0, 288.0]) {
+		for (local a = 0; a < 16; a++) {
+			local ang = a * PI / 8.0
+			local x = c0.x + cos(ang) * r, y = c0.y + sin(ang) * r
+			local f = SoloFindFloor(x, y, zTop, c0.z - 64.0)
+			if (f != null) cands.append({ p = f, bonus = 0.0 })
+		}
+	}
+	local hum = Solo.human.GetOrigin()
+	foreach (c in cands) {
+		local f = c.p
+		if (f.z > zTop - 8.0 || SoloInHazard(f + Vector(0, 0, 4))) continue
+		local disc = v.z * v.z + 2.0 * SOLO_GRAVITY * (o.z - f.z)
+		if (disc < 0) continue
+		local tl = SoloFallTimeTo(o.z, v.z, f.z)
+		local drift = SoloFlat(f - (o + hv * tl)).Length()   // how far the air control has to carry it off the arc
+		if (drift > 0.5 * SOLO_RESCUE_AIR_ACCEL * tl * tl + 8.0) continue
+		// near the human: that is where the throw was meant to go
+		local cost = drift - c.bonus - (SoloFlat(f - hum).Length() < 128.0 && fabs(f.z - hum.z) < 48.0 ? 32.0 : 0.0)
+		if (best == null || cost < bestCost) { best = f; bestCost = cost }
+	}
+	if (best == null) {
+		SoloLog("throw rescue: the arc ends in a hazard at " + SoloVecStr(end.pos) + " and no safe floor is in reach")
+		return
+	}
+	s.target = best
+	SoloLog("throw rescue: the arc ends in a hazard at " + SoloVecStr(end.pos) + " - air steer onto " + SoloVecStr(best))
+	SoloHud("봇: 공중에서 방향 틀기", 1.2)
+	SoloBotAirSteer(best, 0)
+}
 ::SoloHookCatapults <- function() {
 	::SoloCatapultsHooked = true
 	local e = null
@@ -2704,6 +2782,7 @@ Solo.tickFns.append(SoloDieLeapTick)
 	SoloBotGelDuckTick(t)
 	if (SoloBot.move == null) SoloBotRideFling(t, null)
 	if (SoloBot.pending != null && ::SoloBotFlung != 0.0) SoloBotSteerOffThrow(t, SoloBot.pending.dest)
+	SoloThrowRescueTick(t)
 	if (SoloBot.pending != null && ::SoloBotFlung == 0.0 && SoloSettled()) {
 		local p = SoloBot.pending
 		SoloBot.pending = null
