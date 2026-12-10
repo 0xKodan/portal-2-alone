@@ -2430,7 +2430,13 @@ Solo.tickFns.append(SoloDieLeapTick)
 	local down = SoloOnGround(bot) && SoloFlat(bot.GetVelocity()).Length() < SOLO_WALK_SPEED * 1.5 && fabs(bot.GetVelocity().z) < 60.0
 	if (!down) ::SoloBotGroundT = 0.0
 	else if (::SoloBotGroundT == 0.0) ::SoloBotGroundT = t
-	if (t - throwT < 0.5 || !down || t - ::SoloBotGroundT < 0.2) {
+	// set down on a faith plate in a catapult chain (fling.nut SoloCatapultChainLanding): the plate throws it on
+	local onPlate = false
+	if (portalFlight && down && t - ::SoloBotGroundT < 1.5) {
+		local cat = SoloCatapultAtBody(o)
+		onPlate = cat != null && cat.on
+	}
+	if (t - throwT < 0.5 || !down || t - ::SoloBotGroundT < 0.2 || onPlate) {
 		if (m != null) { m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t }
 		return true
 	}

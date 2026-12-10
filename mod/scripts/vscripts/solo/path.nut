@@ -660,6 +660,12 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			exit = SoloMapPortalLanding(q)
 			if (exit != null) type = "portal_flight"
 		}
+		// coming out into a catapult (a catch trigger around a slanted panel's mouth, handing the body on to a faith
+		// plate: mp_coop_lobby_3) - thrown, not walked out of: the chain's landing (fling.nut)
+		if (exit == null && entry != null) {
+			exit = SoloPortalExitCatapultLanding(q)
+			if (exit != null) type = "portal_flight"
+		}
 		if (exit == null && entry != null && nq.z > 0.9) {
 			local lands = SoloUpPortalLandings(q)
 			foreach (f in lands) out.append({ from = p, entry = entry, exit = f, type = "portal", entryOnBridge = entryOnBridge })

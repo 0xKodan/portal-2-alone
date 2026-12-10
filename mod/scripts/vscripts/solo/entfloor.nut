@@ -28,6 +28,7 @@
 ::SoloWorldClips <- []   // world player-clip walls (tools/brushfloors.py): convex brushes in world space
 ::SoloWorldClipFloors <- []   // world player clips filling a hole in a floor: their top polygons (world space)
 ::SoloStaticSolids <- []   // thin upright pieces of solid static props (railings), grown sideways: convex brushes in world space
+::SoloCatapultData <- {}   // trigger_catapult model -> { target, on } (launch targets: fling.nut SoloCatapultAtBody)
 try { IncludeScript("solo/maps/" + GetMapName()) } catch (e) { printl("[SOLO] no brush floor data for " + GetMapName()) }
 // fizzlers: follow their switching from map start (portals.nut; needs SoloStartOffCleansers from the data above)
 if (SoloFizz.list == null) SoloFizzHook()
