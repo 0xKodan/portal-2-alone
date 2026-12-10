@@ -130,16 +130,21 @@
 	local bi = SoloFunnelInside(b)
 	if (bi == null) bi = SoloFunnelHolding(b)
 	if (bi != null && bi.chain[0].ent == hf.chain[0].ent) { SoloFollow.ride = hf.seg.ent; SoloFollow.goal = null; return }
-	if (SoloFollow.ride == hf.seg.ent) return   // (set off for it already - also when that failed: until the human is out)
+	// (set off for it already - also when that failed: until the human is out. Not when the script time limit killed
+	// the tick mid-plan: nothing was ordered then, and the bot stood watching the human ride off - mp_coop_tbeam_end)
+	if (SoloFollow.ride == hf.seg.ent && !SoloFollowRideCut) return
 	if (t - SoloFollow.t < SOLO_FOLLOW_GAP || SoloPath.search != null) return
 	SoloFollow.ride = hf.seg.ent
 	SoloFollow.goal = null
 	SoloFollow.t = t
-	SoloLog("follow: the human rides a funnel - getting into it too")
+	SoloLog(SoloFollowRideCut ? "follow: getting into the human's funnel again (the last plan was cut off)" : "follow: the human rides a funnel - getting into it too")
+	::SoloFollowRideCut = true   // (cleared below: still set next tick if this one is cut off)
 	::SoloPingFunnelSeg = hf.seg
 	if (bi != null) SoloBotFunnelCross(bi, hf.chain, hf.seg)
 	else SoloBotRideFunnel(hf.chain)
+	::SoloFollowRideCut = false
 }
+::SoloFollowRideCut <- false
 
 ::SoloFollowSent <- -1   // the state the plugin has (the ping menu's icon)
 ::SoloFollowTick <- function(t) {
@@ -177,6 +182,7 @@
 	local hf = SoloFollowHumanFunnel(h)
 	if (hf != null) { SoloFollowRide(hf, t); return }
 	SoloFollow.ride = null
+	::SoloFollowRideCut = false
 	if (t - SoloFollow.t < SOLO_FOLLOW_GAP || SoloPath.search != null) return
 	local f = null, air = !SoloOnGround(h)
 	if (!air) SoloFollow.waitLand = false

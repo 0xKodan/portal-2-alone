@@ -387,7 +387,8 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		// (a stacked ping was judged when it was stacked: funnelEnt - the beam, or null)
 		local fch = null
 		if ("funnelEnt" in sig) {
-			if (sig.funnelEnt != null) foreach (ch in SoloFunnelChains()) foreach (sg in ch) if (sg.ent == sig.funnelEnt) { fch = ch; ::SoloPingFunnelSeg = sg }
+			if (sig.funnelEnt != null) foreach (ch in SoloFunnelChainsEx(true)) foreach (sg in ch) if (sg.ent == sig.funnelEnt) { fch = ch; ::SoloPingFunnelSeg = sg }
+			if (fch != null) SoloFunnelUnmark(fch)
 		} else if (sig.cmd == "funnel_ride") fch = SoloDirectFunnelPing(sig.pos)
 		else if (sig.cmd == "move_here") fch = SoloPingFunnel(sig)
 		if (fch != null) {
