@@ -137,6 +137,7 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 		}
 	}
 	try { SoloBadgeOnComplete(map) } catch (e) { SoloLog("badge error: " + e) }
+	try { SoloLevelEnd("map complete") } catch (e) { SoloLog("level end error: " + e) }   // (fallback: a map with no known exit)
 	return SoloNative.MarkMapComplete(map)
 }
 

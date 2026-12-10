@@ -90,6 +90,7 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	::SoloBadgeLiftT = t + 0.3
 	local n = 0
 	foreach (l in SoloExitLifts()) if (l.ent.IsValid()) n++
+	n += SoloPaintCloseTriggers()   // course 5's gel elevators (mp_coop_paint_come_along ...)
 	if (n > 0) { ::SoloBadgeLiftSeen = true; return }
 	if (::SoloBadgeLiftSeen) { SoloLog("exit tubes gone: level over"); SoloLevelEnd("exit tubes gone"); SoloBadgeOnComplete(GetMapName()) }
 }
