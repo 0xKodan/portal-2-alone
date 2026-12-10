@@ -781,8 +781,18 @@
 	local why = route.broken()
 	if (why == null && o.z < route.fallZ) why = "fell"
 	if (why == null && !state.launched && t - m.wpT0 > 12.0) why = "run-up timeout"
-	if (why == null && state.launched && t - m.wpT0 > 1.0 && SoloOnGround(bot) && v.Length() < 20 && !route.landed(o, v))
+	if (why == null && state.launched && t - m.wpT0 > 1.0 && SoloOnGround(bot) && v.Length() < 20 && !route.landed(o, v)) {
+		// Carried over all the same, just not onto the landing spot (report 40, mp_coop_paint_longjump_intro: the bounces
+		// put the bot in the room north of the grating, 32u above it and 490u from the spot - it had crossed, but was told
+		// it failed and said there was no way): the jump's work is done, plan the rest of the way from here.
+		if ("across" in route && route.across(o) && (m.onDone == null || "retry" in m)) {
+			SoloLog("wall jump: across, at rest at " + SoloVecStr(o) + " off the landing " + SoloVecStr(route.land) + " - planning on from here")
+			SoloBotBrake()
+			if (m.onDone == null) SoloBotGoTo(m.goal); else m.retry()
+			return
+		}
 		why = "came to rest short of the landing"
+	}
 	if (why != null) {
 		SoloLog("wall jump stopped (" + why + ") at " + SoloVecStr(o) + " vel " + SoloVecStr(v))
 		SoloBotMoveFail("no_path", "봇: 반발 젤 벽 점프 실패")

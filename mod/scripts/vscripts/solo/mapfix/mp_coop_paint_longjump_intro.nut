@@ -197,6 +197,10 @@ Solo.tickFns.append(SoloLjGuardTick)
 		landed = function(o, v) {
 			local there = this.back ? o.x > -1528 : (o.x > -2496 && o.x < -2304)
 			return there && fabs(o.z - this.land.z) < 8 && fabs(v.z) < 8 && SoloOnGround(Solo.bot)
+		},
+		// over the pit to the far side, anywhere on it (the room north of the grating, the ledge): gel.nut plans on from there
+		across = function(o) {
+			return (this.back ? o.x > -1528 : o.x < SOLO_LJ_WJ_BACK_EDGE + 24) && o.z > 330
 		}
 	}
 }
