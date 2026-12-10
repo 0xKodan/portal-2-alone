@@ -22,20 +22,38 @@
 // and the beam catches a falling body at any speed (mp_coop_tbeam_catch_grind_1: left on a wall panel's lip 264u over
 // the level beam, the old 220 kept the bot from stepping off into it)
 ::SOLO_FUNNEL_DROP <- 600.0
-::SoloFunnelRev <- {}   // segment entity -> true when it was seen flowing backwards
+::SoloFunnelRev <- {}   // segment entity -> Time() when it was seen flowing backwards
+// A reversed beam is left out of plans only for a while: maps flip a beam back and forth (mp_coop_tbeam_maze: the floor
+// button the bot stood on reverses it, stepping off sets it going forward again - the mark from that one moment kept the
+// whole chain out of every plan and every funnel ping for the rest of the map).
+::SOLO_FUNNEL_REV_TTL <- 15.0
+::SOLO_FUNNEL_REV_HOLD <- 0.6   // how long the body must keep moving against the flow (not just falling into the beam)
+::SoloFunnelIsRev <- function(e) {
+	if (!(e in SoloFunnelRev)) return false
+	local r = SoloFunnelRev[e]
+	return typeof r == "float" && Time() - r < SOLO_FUNNEL_REV_TTL
+}
+// a funnel the player points at is tried again, reversed mark or not
+::SoloFunnelUnmark <- function(chain) {
+	foreach (sg in chain) if (sg.ent in SoloFunnelRev) {
+		delete SoloFunnelRev[sg.ent]
+		SoloLog("funnel: " + sg.ent + " was marked as flowing backwards - pinged, trying it again")
+	}
+}
 
 ::SoloFunnelSegs <- function() {
 	local out = [], e = null
 	while ((e = Entities.FindByClassname(e, "trigger_tractorbeam")) != null) {
 		local len = e.GetBoundingMaxs().x
 		if (len < 16) continue
-		out.append({ ent = e, s = e.GetOrigin(), f = e.GetForwardVector(), len = len, rev = (e in SoloFunnelRev) })
+		out.append({ ent = e, s = e.GetOrigin(), f = e.GetForwardVector(), len = len, rev = SoloFunnelIsRev(e) })
 	}
 	return out
 }
 
 // segments joined through portals, in flow order: [ [seg, seg ...] ]
-::SoloFunnelChains <- function() {
+::SoloFunnelChains <- function() { return SoloFunnelChainsEx(false) }
+::SoloFunnelChainsEx <- function(keepRev) {
 	local segs = SoloFunnelSegs(), next = {}, hasPrev = {}
 	foreach (i, a in segs) {
 		local e = a.s + a.f * a.len
@@ -57,7 +75,7 @@
 		}
 		local rev = false
 		foreach (sg in c) if (sg.rev) rev = true
-		if (!rev) chains.append(c)
+		if (!rev || keepRev) chains.append(c)
 	}
 	return chains
 }
@@ -502,10 +520,16 @@
 			if (t - m.fpT > 1.0 && SoloOnGround(bot)) { SoloBotMoveFail("blocked", "봇이 유도 터널에서 떨어짐"); return }
 			return
 		}
-		if (SoloDot(v, w.chain[loc.i].f) < -40 && !(w.chain[loc.i].ent in SoloFunnelRev)) {   // pushed the other way: a reversed beam
-			SoloFunnelRev[w.chain[loc.i].ent] <- true
-			SoloLog("funnel: " + w.chain[loc.i].ent + " flows backwards - left out of plans")
-		}
+		// pushed the other way for a while: a reversed beam. (Not at once: a body falling or leaping into a beam still
+		// moves against its flow until the beam catches it - mp_coop_tbeam_maze, a leap into a rising beam.)
+		local against = SoloDot(v, w.chain[loc.i].f)
+		if (against < -40) {
+			if (!("fpRevT" in m) || m.fpRevK != m.k) { m.fpRevT <- t; m.fpRevK <- m.k }
+			else if (t - m.fpRevT > SOLO_FUNNEL_REV_HOLD && !SoloFunnelIsRev(w.chain[loc.i].ent)) {
+				SoloFunnelRev[w.chain[loc.i].ent] <- Time()
+				SoloLog(format("funnel: %s flows backwards (%.0fu/s against it) - left out of plans for %.0fs", w.chain[loc.i].ent.tostring(), -against, SOLO_FUNNEL_REV_TTL))
+			}
+		} else if ("fpRevT" in m) delete m.fpRevT
 		if (loc.along >= w.a1 - 6 && "xfer" in w) { m.fp = "cross"; m.fpT <- t; SoloLog("funnel: changing funnels at along " + loc.along + " toward " + SoloVecStr(w.xfer.to)); return }
 		if (loc.along >= w.a1 - 6) { m.fp = "out"; m.fpT <- t; m.fpQ <- w.Q; SoloLog("funnel: out at along " + loc.along + " toward " + SoloVecStr(w.Q)); return }
 		if ("deck" in w) {
@@ -761,7 +785,7 @@
 // even while the human rides the beam or the client flips the underside's normal.
 ::SoloDirectFunnelPing <- function(pos) {
 	local chain = null, best = 12.0
-	foreach (ch in SoloFunnelChains()) foreach (sg in ch) {
+	foreach (ch in SoloFunnelChainsEx(true)) foreach (sg in ch) {
 		local along = SoloDot(pos - sg.s, sg.f)
 		if (along < -4 || along > sg.len + 4) continue
 		local off = pos - (sg.s + sg.f * along)
@@ -771,6 +795,7 @@
 		chain = ch
 		::SoloPingFunnelSeg = sg
 	}
+	if (chain != null) SoloFunnelUnmark(chain)
 	return chain
 }
 
