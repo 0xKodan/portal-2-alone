@@ -9,6 +9,7 @@
 // from SoloFollowTick, solo_follow 1/0): the bot stops where it is.
 // Each leg is an ordinary move order to the floor under the human (SoloBotCommandMove: doors, exit lifts and all),
 // planned again as the human moves on; close enough, in plain sight, the bot stops short so it does not walk into them.
+// The human in an excursion funnel: the bot gets into the same beam and rides along (SoloFollowRide).
 // No way to the human: never the move order's walk to the closest spot - a wider search, then the follow ends
 // (SoloFollowNoPath).
 ::SOLO_FOLLOW_NEAR <- 96.0      // stop this close to the human (flat), in sight, on the same level
@@ -16,10 +17,12 @@
 ::SOLO_FOLLOW_IDLE <- 40.0      // standing (arrived or stopped short): again once the human moved this far
 ::SOLO_FOLLOW_GAP <- 1.0        // at least this long between two plans (each one is a path search)
 ::SOLO_FOLLOW_WIDE_NODES <- 9000   // no way found: one more search with this node limit (SoloPath.maxNodes 3000)
+::SOLO_FOLLOW_BEAM_SLACK <- 40.0   // a human off any floor this far past a funnel's radius counts as riding it
 
 // airT: the last landing guess for a human in the air; air: the leg goes to such a guess; wide: the leg's wider search
-// has run; waitLand: no way to the landing guess - nothing planned until the human is down
-::SoloFollow <- { on = false, goal = null, t = 0.0, airT = 0.0, air = false, wide = false, waitLand = false }
+// has run; waitLand: no way to the landing guess - nothing planned until the human is down; ride: the funnel segment
+// the human rides that the bot set off for (SoloFollowRide)
+::SoloFollow <- { on = false, goal = null, t = 0.0, airT = 0.0, air = false, wide = false, waitLand = false, ride = null }
 
 ::SoloFollowStart <- function() {
 	SoloBotStop()
@@ -27,6 +30,7 @@
 	SoloFollow.on = true
 	SoloFollow.goal = null
 	SoloFollow.t = 0.0
+	SoloFollow.ride = null
 	SoloLog("follow: on")
 	SoloHud("봇: 따라가기", 1.0)
 }
@@ -77,6 +81,52 @@
 	return true
 }
 
+// The funnel the human rides: { chain, seg, along } or null. Held by the beam (SoloFunnelHolding), or - off any floor
+// - just beside its axis: the follow used to wait for a rider to get off, and a human beside the beam was planned to
+// as a point in the air with no way to it, so the follow ended (mp_coop_tbeam_end: jumped into the vertical beam out
+// of the floor portal, 84u off its axis - the bot stopped, it came only for a funnel_ride ping).
+::SoloFollowHumanFunnel <- function(h) {
+	local inf = SoloFunnelInside(h)
+	if (inf == null) inf = SoloFunnelHolding(h)
+	if (inf != null) return inf
+	local o = h.GetOrigin()
+	if (SoloFindFloor(o.x, o.y, o.z + 8, o.z - 64) != null) return null
+	local c = o + Vector(0, 0, 36)
+	foreach (ch in SoloFunnelChains()) {
+		local l = SoloFunnelLocate(ch, c)
+		if (l == null) {
+			// (SoloFunnelLocate stops at the radius: a looser look for a body at the beam's edge)
+			foreach (i, sg in ch) {
+				local a = SoloDot(c - sg.s, sg.f)
+				if (a < -8 || a > sg.len + 8) continue
+				if ((c - (sg.s + sg.f * a)).Length() < SOLO_FUNNEL_R + SOLO_FOLLOW_BEAM_SLACK) return { chain = ch, seg = sg, along = a }
+			}
+			continue
+		}
+		return { chain = ch, seg = ch[l.i], along = l.along }
+	}
+	return null
+}
+
+// The human rides a funnel: the bot gets into the same one (as a funnel_ride ping on that beam: radial.nut) - once per
+// beam the human is in; already in that chain, it just rides along. Getting off is the ordinary follow once the human
+// is out (bot.nut: a path that starts inside a funnel gets off where the goal is reachable).
+::SoloFollowRide <- function(hf, t) {
+	local b = Solo.bot
+	local bi = SoloFunnelInside(b)
+	if (bi == null) bi = SoloFunnelHolding(b)
+	if (bi != null && bi.chain[0].ent == hf.chain[0].ent) { SoloFollow.ride = hf.seg.ent; SoloFollow.goal = null; return }
+	if (SoloFollow.ride == hf.seg.ent) return   // (set off for it already - also when that failed: until the human is out)
+	if (t - SoloFollow.t < SOLO_FOLLOW_GAP || SoloPath.search != null) return
+	SoloFollow.ride = hf.seg.ent
+	SoloFollow.goal = null
+	SoloFollow.t = t
+	SoloLog("follow: the human rides a funnel - getting into it too")
+	::SoloPingFunnelSeg = hf.seg
+	if (bi != null) SoloBotFunnelCross(bi, hf.chain, hf.seg)
+	else SoloBotRideFunnel(hf.chain)
+}
+
 ::SoloFollowSent <- -1   // the state the plugin has (the ping menu's icon)
 ::SoloFollowTick <- function(t) {
 	if (!Solo.ready) return
@@ -107,8 +157,12 @@
 		SoloFollow.goal = ho   // from here: walked off again past SOLO_FOLLOW_IDLE
 		return
 	}
-	// in a funnel or riding something: wait until they get off somewhere
-	if (h.GetMoveParent() != null || SoloFunnelInside(h) != null) return
+	// riding something: wait until they get off somewhere
+	if (h.GetMoveParent() != null) return
+	// in a funnel: get into it too, as a partner would (SoloFollowRide)
+	local hf = SoloFollowHumanFunnel(h)
+	if (hf != null) { SoloFollowRide(hf, t); return }
+	SoloFollow.ride = null
 	if (t - SoloFollow.t < SOLO_FOLLOW_GAP || SoloPath.search != null) return
 	local f = null, air = !SoloOnGround(h)
 	if (!air) SoloFollow.waitLand = false
