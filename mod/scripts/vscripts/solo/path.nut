@@ -413,6 +413,52 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	return false
 }
 
+// A goal inside an obstacle box can never be reached: the last step into it is always blocked. The boxes are grown by
+// the body width plus a margin, so a human standing right beside a door frame stands in one (mp_coop_lobby_3: the
+// human stood 34u in front of track1-prop_door_hall, 34u off its middle, inside the arch post's box; every follow
+// search ended PARTIAL 16u short and the bot gave up). Move such a goal out through the nearest side of the box, onto
+// floor with no wall between. Shut door boxes stay: the doors-open search handles them.
+::SOLO_GOAL_PUSH_MAX <- 48.0
+::SoloGoalOutOfObstacle <- function(goal) {
+	if (!("obstGrid" in SoloPath)) return goal
+	for (local pass = 0; pass < 2; pass++) {
+		local key = floor(goal.x / SOLO_EF_CELL).tointeger() + " " + floor(goal.y / SOLO_EF_CELL).tointeger()
+		if (!(key in SoloPath.obstGrid)) return goal
+		local box = null, lx = 0.0, ly = 0.0
+		foreach (b in SoloPath.obstGrid[key]) {
+			if ("door" in b) continue
+			local d = goal - b.o
+			local x = SoloDot(d, b.f), y = SoloDot(d, b.l), z = SoloDot(d, b.u)
+			if (x > b.mins.x && x < b.maxs.x && y > b.mins.y && y < b.maxs.y && z > b.mins.z && z < b.maxs.z) {
+				box = b; lx = x; ly = y; break
+			}
+		}
+		if (box == null) return goal
+		// the four sides, nearest first
+		local sides = [
+			{ d = lx - box.mins.x, v = box.f * -(lx - box.mins.x + 1.0) },
+			{ d = box.maxs.x - lx, v = box.f * (box.maxs.x - lx + 1.0) },
+			{ d = ly - box.mins.y, v = box.l * -(ly - box.mins.y + 1.0) },
+			{ d = box.maxs.y - ly, v = box.l * (box.maxs.y - ly + 1.0) }]
+		sides.sort(function(a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0) })
+		local moved = null
+		foreach (s in sides) {
+			if (s.d + 1.0 > SOLO_GOAL_PUSH_MAX) break
+			local c = goal + SoloFlat(s.v)
+			local f = SoloFindFloor(c.x, c.y, goal.z + SOLO_STEP_UP, goal.z - SOLO_STEP_UP)
+			if (f == null) continue
+			local k0 = goal + Vector(0, 0, SOLO_KNEE), k1 = Vector(f.x, f.y, goal.z + SOLO_KNEE)
+			if (SoloTrace(k0, k1, SoloIgnore()).hit) continue
+			moved = f
+			break
+		}
+		if (moved == null) return goal
+		SoloLog("path goal " + SoloVecStr(goal) + " is inside an obstacle box: moved out to " + SoloVecStr(moved))
+		goal = moved
+	}
+	return goal
+}
+
 // Remember that the bot could not get past `pos` (unknown obstacle) for a while
 ::SoloMarkBlocked <- function(pos) {
 	// wide enough to cover a doorway: re-planning must not just side-step into the same closed door
@@ -1046,6 +1092,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	SoloPathCancel()
 	SoloRefreshHazards()
 	SoloEntFloorFresh()
+	if (goalWaypoint == null) goal = SoloGoalOutOfObstacle(goal)
 	local start = { key = SoloKey(from), pos = from, g = 0.0, f = (goal - from).Length(), prev = null, type = "walk", portal = null }
 	SoloPath.search = {
 		goal = goal, goalWaypoint = goalWaypoint, done = done, open = [start], best = { [start.key] = start }, closed = {},
