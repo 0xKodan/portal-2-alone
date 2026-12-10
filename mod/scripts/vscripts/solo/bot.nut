@@ -1137,6 +1137,10 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 ::SoloBotEnterPortal <- function(portal, onPassed) {
 	SoloFireClearResume()
 	SoloFling.s = null
+	// the entry floor is looked up before any path search, so read the entity floors fresh first: a light bridge
+	// re-created through the portal just shot is a new entity, up to 3 s unseen (mp_coop_wall_block: the bridge out of
+	// the new wall portal was the only floor in front of it, the order came at once and was refused as "no entry")
+	SoloEntFloorFresh()
 	local n = portal.GetForwardVector(), o = portal.GetOrigin()
 	local entry = null
 	local laserPlan = null
