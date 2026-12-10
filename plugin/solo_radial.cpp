@@ -4895,18 +4895,40 @@ static std::string KeyCapText(const char* key) {
 static void LabelSetText(void* lbl, const char* text) {   // vgui::Label::SetText = +0x2E0 (as HudLabel)
     __try { VCall<const char*>(lbl, 0x2E0, text); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: key label fault"); }
 }
-// The hint row's key caps take the keys the player bound (the .res holds the default letters N and B)
+// The hint row's key caps take the keys the player bound (the .res holds the default letters N and B). The element
+// loads its .res again in its ApplySchemeSettings (client.dll CHUDChallengeStats, LoadControlSettings at vtable
+// +0x2DC), which puts N and B back: a hidden panel applies its scheme only when it first shows, so a text written
+// with the first show was undone at once. So while the caps show they are written again now and then (StackKeysFrame).
+static bool g_stackKeys = false;       // the box shows a key cap (the last solo_stackhud)
+static ULONGLONG g_stackKeysAt = 0;    // the next rewrite
+static bool g_stackKeysFailLogged = false;
 static void StackKeyLabels(VPANEL panel) {
-    const std::string stack = KeyCapText(KeyForBinding("solo_stack"));
-    const std::string stop = KeyCapText(KeyForBinding("+solo_stop"));
+    const char* stackKey = KeyForBinding("solo_stack");
+    const char* stopKey = KeyForBinding("+solo_stop");
+    const std::string stack = KeyCapText(stackKey);
+    const std::string stop = KeyCapText(stopKey);
     const struct { const char* name; const std::string* text; } labels[] = {
         { "SkHintCdN", &stack }, { "SkHintKeyB", &stop }, { "SkRunKeyB", &stop },
     };
+    bool ok = true;
     for (const auto& l : labels) {
         VPANEL ch = FindPanel(panel, l.name, 1);
         void* lbl = ch ? PanelObject(ch, ".?AVLabel@vgui@@") : nullptr;
         if (lbl) LabelSetText(lbl, l.text->c_str());
+        else if (!g_stackKeysFailLogged) { Log((std::string("stack hud: key cap ") + l.name + (ch ? " is not a Label" : " not found")).c_str()); ok = false; }
     }
+    if (!stackKey || !stopKey) {
+        if (!g_stackKeysFailLogged) Log((std::string("stack hud: key lookup ") + (stackKey ? stackKey : "-") + " / " + (stopKey ? stopKey : "-")).c_str());
+        ok = false;
+    }
+    if (!ok) g_stackKeysFailLogged = true;
+}
+static void StackKeysFrame() {
+    if (!g_stackOn || !g_stackKeys || !g_stackPanel) return;
+    const ULONGLONG now = GetTickCount64();
+    if (now < g_stackKeysAt) return;
+    g_stackKeysAt = now + 200;
+    __try { StackKeyLabels(g_stackPanel); } __except (EXCEPTION_EXECUTE_HANDLER) { g_stackKeys = false; Log("stack hud: key cap fault"); }
 }
 
 // solo_stackhud <on 0|1> <name>=<0|1> ...
@@ -4920,6 +4942,8 @@ static bool StackHud(const CCommand& args) {
             SetByName(g_stackPanel, args.argv[a]);
             if (strncmp(args.argv[a], "SkHintCdN=1", 11) == 0 || strncmp(args.argv[a], "SkRunKeyB=1", 11) == 0) keys = true;
         }
+        g_stackKeys = keys;
+        g_stackKeysAt = GetTickCount64() + 200;
         if (keys) StackKeyLabels(g_stackPanel);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("stack hud: fault"); return false; }
@@ -5912,7 +5936,7 @@ public:
         // (the scripts' language, solo_do key and settings go to them once they say this is solo play: SoloActivate)
         g_serverActive = true;
     }
-    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); StackKeysFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
     virtual void LevelShutdown() { g_radialMenu = nullptr; g_radialPanel = 0; g_stackPanel = 0; g_edgeRefreshN = 0; MpStatsShutdown(); if (g_resetPending) SoloResetFiles(); SoloDeactivate(); g_coopMap = false; g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
