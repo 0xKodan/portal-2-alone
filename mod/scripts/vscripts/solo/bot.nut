@@ -2374,17 +2374,57 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 ::SoloThrowRescue <- { checkT = 0.0, target = null, lastOrg = null, done = false }
 ::SOLO_RESCUE_AIR_ACCEL <- 760.0   // a little under the measured ~875 u/s^2 (the key is turned off the motion at times)
 // Where the arc from (o, v) first meets something: { pos, hazard } (null: still flying after 3 s)
+// Is there a hazard box over floor f, up to zTop? (the goo's hurt box floats above the goo's floor: the floor point
+// itself is outside it.) 24u around: the arc is traced from the body's centre, which runs on under a ledge the body's
+// side has already met (catapult_wall_bridge: the centre came down at x -575, the box ends at the ledge, -560)
+::SoloHazardOver <- function(f, zTop) {
+	foreach (h in SoloPath.hazards)
+		if (f.x > h.mins.x - 24.0 && f.x < h.maxs.x + 24.0 && f.y > h.mins.y - 24.0 && f.y < h.maxs.y + 24.0 && h.maxs.z > f.z - 16.0 && h.mins.z < zTop)
+			return true
+	return SoloInHazard(f + Vector(0, 0, 4))
+}
 ::SoloThrowArcEnd <- function(o, v) {
 	local p = o, vel = Vector(v.x, v.y, v.z), dt = 0.05
 	for (local i = 0; i < 60; i++) {
 		local nv = Vector(vel.x, vel.y, vel.z - SOLO_GRAVITY * dt)
 		local np = p + (vel + nv) * (0.5 * dt)
 		local tr = SoloTrace(p, np, Solo.bot)
-		if (tr.hit) return { pos = tr.pos, hazard = SoloInHazard(tr.pos + Vector(0, 0, 4)) }
+		if (tr.hit) {
+			// a floor ends the arc there; a wall (a ledge's side met below its top) only stops the sideways motion -
+			// the body slides down it, onto whatever is below (the goo under the door ledge, catapult_wall_bridge)
+			local back = tr.pos - SoloNorm(np - p) * 2.0
+			local f = SoloFindFloor(back.x, back.y, back.z + 2.0, back.z - 4096.0)
+			if (f != null && back.z - f.z < 6.0) return { pos = f, hazard = SoloHazardOver(f, back.z) }
+			return { pos = f != null ? f : tr.pos, hazard = f == null || SoloHazardOver(f, back.z) }
+		}
+		// a light bridge hanging down as a wall (TraceLine does not see it): the arc ends on it, not in the goo
+		// below - the human put it there to stop the throw. Steering waits until the bot has hit it.
+		if (SoloThrowHitsWallBridge(p, np)) return { pos = np, hazard = false }
 		if (SoloInHazard(np)) return { pos = np, hazard = true }
 		p = np; vel = nv
 	}
 	return null
+}
+// Does the segment a->b cross a (near) vertical light bridge? (64 wide, from its origin along its forward axis)
+::SoloThrowHitsWallBridge <- function(a, b) {
+	local e = null
+	while ((e = Entities.FindByClassname(e, "projected_wall_entity")) != null) {
+		local u = e.GetUpVector()
+		if (fabs(u.z) > 0.65) continue   // walked on: SoloBridgeFace's floor
+		local o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector()
+		local da = SoloDot(a - o, u), db = SoloDot(b - o, u)
+		if ((da > 0) == (db > 0)) continue
+		local p = a + (b - a) * (da / (da - db)), d = p - o
+		local along = SoloDot(d, f)
+		if (along < -16.0 || fabs(SoloDot(d, l)) > 48.0) continue   // (the body's half width past the edges)
+		local mins = e.GetBoundingMins(), maxs = e.GetBoundingMaxs(), len = 0.0
+		foreach (cx in [mins.x, maxs.x]) foreach (cy in [mins.y, maxs.y]) foreach (cz in [mins.z, maxs.z]) {
+			local k = cx * f.x + cy * f.y + cz * f.z
+			if (k > len) len = k
+		}
+		if (along <= len + 16.0) return true
+	}
+	return false
 }
 ::SoloThrowRescueTick <- function(t) {
 	local s = SoloThrowRescue, bot = Solo.bot
@@ -2402,11 +2442,15 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			s.target = null; s.done = true
 			return
 		}
-		SoloBotAirSteer(s.target, 0)
+		// crouched in the air the feet come up ~18u (a player's crouch over a ledge's lip): the throw met the door
+		// ledge's side 17u under its top (catapult_wall_bridge)
+		SoloBotAirSteer(s.target, s.target.z > o.z - 64.0 ? SOLO_IN_DUCK : 0)
 		return
 	}
 	if (s.done || t - ::SoloBotThrowT < 0.1 || t < s.checkT) return
-	s.checkT = t + 0.1
+	// the hazard boxes are listed by a script path search only: a plate ride (native search) came with none
+	if (s.checkT == 0.0) SoloRefreshHazards()
+	s.checkT = t + 0.05
 	local end = SoloThrowArcEnd(o, v)
 	if (end == null || !end.hazard) return
 	s.done = true   // (once per arc: a portal on the way starts a new one)
@@ -2426,7 +2470,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local hum = Solo.human.GetOrigin()
 	foreach (c in cands) {
 		local f = c.p
-		if (f.z > zTop - 8.0 || SoloInHazard(f + Vector(0, 0, 4))) continue
+		if (f.z > zTop - 8.0 || SoloHazardOver(f, f.z + 96.0)) continue
 		local disc = v.z * v.z + 2.0 * SOLO_GRAVITY * (o.z - f.z)
 		if (disc < 0) continue
 		local tl = SoloFallTimeTo(o.z, v.z, f.z)
@@ -2440,10 +2484,20 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		SoloLog("throw rescue: the arc ends in a hazard at " + SoloVecStr(end.pos) + " and no safe floor is in reach")
 		return
 	}
+	// a ledge's edge is a poor place to aim at: a little further in, toward the human standing on it (where the order
+	// was given from), when the floor goes on there at the same height
+	if (SoloOnGround(Solo.human) && fabs(best.z - hum.z) < 24.0) {
+		local d = SoloFlat(hum - best), dl = d.Length()
+		foreach (step in [40.0, 24.0, 12.0]) {
+			if (dl < 1.0) break
+			local q = best + SoloNorm(d) * (dl < step ? dl : step), f = SoloFindFloor(q.x, q.y, best.z + 24.0, best.z - 24.0)
+			if (f != null && fabs(f.z - best.z) < 4.0 && !SoloInHazard(f + Vector(0, 0, 4))) { best = f; break }
+		}
+	}
 	s.target = best
 	SoloLog("throw rescue: the arc ends in a hazard at " + SoloVecStr(end.pos) + " - air steer onto " + SoloVecStr(best))
 	SoloHud("봇: 공중에서 방향 틀기", 1.2)
-	SoloBotAirSteer(best, 0)
+	SoloBotAirSteer(best, best.z > o.z - 64.0 ? SOLO_IN_DUCK : 0)
 }
 ::SoloHookCatapults <- function() {
 	::SoloCatapultsHooked = true
