@@ -160,6 +160,7 @@
 
 ::SoloOnPortalPlaced <- function(portal) {
 	local now = Time()
+	SoloPortalOverlapClose(portal)
 	if (portal in SoloPortal.info) {   // known entity: group/slot never change
 		local k = SoloPortal.info[portal]
 		k.open = true; k.placedAt = now
@@ -227,6 +228,22 @@
 	foreach (p in [portal, partner])
 		if (p != null && p.IsValid() && SoloPortal.info[p].open)
 			SoloServerCmd(format("cmd1 solo_portaledge %d 2 %d", SoloEntIndex(p), SoloEntIndex(owner)))
+}
+// A portal opened over another open portal (report 51, mp_coop_fling_1: the bot's portal 2 shot onto the human's floor
+// portal - both on the same placement helper spot): the game shuts the one underneath, with no OnFizzle. Kept "open"
+// here, the path search went on routing through it and the bot stood on its dead face, jumping into it for 6 s each
+// order. Mark every open portal the new one covers (same plane, rectangles overlapping) closed.
+::SoloPortalOverlapClose <- function(portal) {
+	if (!portal.IsValid()) return
+	local o = portal.GetOrigin(), n = portal.GetForwardVector(), l = portal.GetLeftVector(), u = portal.GetUpVector()
+	foreach (p, k in SoloPortal.info) {
+		if (p == portal || !k.open || !p.IsValid()) continue
+		if (SoloDot(p.GetForwardVector(), n) < 0.9) continue
+		local d = p.GetOrigin() - o
+		if (fabs(SoloDot(d, n)) > 8.0 || fabs(SoloDot(d, l)) >= 64.0 || fabs(SoloDot(d, u)) >= 112.0) continue
+		k.open = false
+		SoloLog("portal " + p + " (group " + k.group + " #" + k.idx + ") covered by " + portal + " at " + SoloVecStr(o) + " - closed")
+	}
 }
 ::SoloOnPortalFizzled <- function(portal) {
 	if (portal in SoloPortal.info) SoloPortal.info[portal].open = false

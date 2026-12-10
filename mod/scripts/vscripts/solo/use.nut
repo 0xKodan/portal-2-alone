@@ -2369,6 +2369,13 @@ Solo.tickFns.append(SoloUseTick)
 	if ("walk" in r && r.walk != null && SoloBotMoveIs(r.walk)) {
 		SoloLog("button pressed on the way - the walk up to it is dropped")
 		SoloPathCancel(); SoloBot.move = null; SoloBot.pending = null
+		// steering off a floor portal's rise toward the button (report 50): back over the portal, so the loop the
+		// human uses goes on instead of the bot landing beside it
+		local s = SoloBotThrow
+		if (::SoloBotFlung != 0.0 && s.portal && s.steerTo != null && s.org != null) {
+			s.steerTo = null; s.returnTo = s.org
+			SoloLog("pressed rising out of a floor portal - steering back over it at " + SoloVecStr(s.org))
+		}
 	}
 }
 // Is the move with this onDone still the bot's move (walking, waiting to land, or its path being searched)?
