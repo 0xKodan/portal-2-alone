@@ -843,6 +843,72 @@ Solo.tickFns.append(SoloFlingTick)
 	return SoloFindFloor(p.x, p.y, p.z + 24, p.z - 300)
 }
 
+// ---- catapult chains: a body that comes out of a portal into a catapult trigger is thrown at the trigger's launch
+// target (tools/brushfloors.py: SoloCatapultData, VScript cannot read launchTarget), and where it comes down can be
+// another catapult - a faith plate the catch aims at (mp_coop_lobby_3's course entrances: a slanted panel high up,
+// a catch trigger around its mouth throwing the body down onto the plate, the plate up onto the course's ledge).
+
+// The catapult trigger the player body with its feet at `feet` overlaps: { ent, target (its launch target's origin),
+// on (always on, from the map's data) }, or null
+::SoloCatapultAtBody <- function(feet) {
+	if (SoloCatapultData.len() == 0) return null
+	local e = null
+	while ((e = Entities.FindByClassname(e, "trigger_catapult")) != null) {
+		local m = e.GetModelName()
+		if (!(m in SoloCatapultData)) continue
+		local box = SoloEntWorldBox(e), lo = box.mins, hi = box.maxs
+		if (feet.x + 16 < lo.x || feet.x - 16 > hi.x || feet.y + 16 < lo.y || feet.y - 16 > hi.y || feet.z + 72 < lo.z || feet.z - 32 > hi.z) continue   // (a plate's trigger can sit just under the floor it throws from)
+		local t = Entities.FindByName(null, SoloCatapultData[m].target)
+		if (t == null) continue
+		return { ent = e, target = t.GetOrigin(), on = SoloCatapultData[m].on }
+	}
+	return null
+}
+
+::SOLO_CATAPULT_CHAIN_MAX <- 4
+// Where a body caught by catapult `cat` comes to rest: on the floor at (or under) its launch target - or, landing in
+// another catapult, thrown on from there. null: a catapult the map switches (on or off now: unknown) in the chain, no
+// floor, a hazard, a loop.
+::SoloCatapultChainLanding <- function(cat) {
+	local seen = {}, names = ""
+	for (local i = 0; i < SOLO_CATAPULT_CHAIN_MAX; i++) {
+		if (!cat.on || (cat.ent in seen)) return null
+		seen[cat.ent] <- true
+		names += " " + cat.ent
+		local T = cat.target
+		local f = SoloFindFloor(T.x, T.y, T.z + 24, T.z - SOLO_MAX_DROP)
+		if (f == null || SoloInHazard(f)) return null
+		local next = SoloCatapultAtBody(f)
+		if (next == null) {
+			SoloLog("catapult chain" + names + " lands at " + SoloVecStr(f))
+			return f
+		}
+		cat = next
+	}
+	return null
+}
+
+// A body coming out of portal `q` (stepping into its partner: slow) that is caught by a catapult on the way out:
+// where the chain of throws sets it down, or null (no catapult there, or the chain cannot be followed).
+::SOLO_PORTAL_EXIT_SPEED <- 200.0
+::SoloPortalExitCatapultLanding <- function(q) {
+	if (SoloCatapultData.len() == 0) return null
+	local qo = q.GetOrigin(), nq = q.GetForwardVector()
+	local c = qo + nq * 24.0, v = nq * SOLO_PORTAL_EXIT_SPEED, prev = c
+	for (local t = 0.0; t <= 2.0; t += 0.04) {
+		local p = c + Vector(v.x * t, v.y * t, v.z * t - 0.5 * SOLO_GRAVITY * t * t)
+		if (t > 0.0 && SoloTrace(prev, p, SoloIgnore()).hit) return null
+		local cat = SoloCatapultAtBody(p - Vector(0, 0, 36))
+		if (cat != null) {
+			local f = SoloCatapultChainLanding(cat)
+			if (f != null) SoloLog("portal " + q + ": its exit is caught by catapult " + cat.ent + " - lands at " + SoloVecStr(f))
+			return f
+		}
+		prev = p
+	}
+	return null
+}
+
 // The feet's arc from body centre `c` with velocity `v` until it meets something: a floor there is the landing.
 ::SoloFlingArcLanding <- function(c, v) {
 	local feet = c - Vector(0, 0, 36), prev = feet

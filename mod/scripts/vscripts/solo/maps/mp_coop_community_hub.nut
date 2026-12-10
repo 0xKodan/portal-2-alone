@@ -13,3 +13,5 @@
 ::SoloWorldClipFloors <- []
 // thin upright pieces of solid static props (railings), grown sideways (convex brushes, world space)
 ::SoloStaticSolids <- []
+// catapult triggers with a launch target (trigger_catapult models): target name, on = always on
+::SoloCatapultData <- {}

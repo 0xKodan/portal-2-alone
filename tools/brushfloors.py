@@ -187,6 +187,15 @@ def extract(src):
     off = [e.get("model") for e in ents if e.classname == "trigger_portal_cleanser" and e.get("model").startswith("*")
            and e.get("StartDisabled") == "1"]
     result["__cleansersoff"] = sorted(set(off), key=lambda m: int(m[1:]))
+    # catapult triggers and where they throw a player: VScript cannot read a trigger_catapult's launchTarget, and a
+    # portal's exit can drop a body into a catch trigger that hands it on to a faith plate (mp_coop_lobby_3's course
+    # entrances). on: never switched by the map's I/O and not starting disabled (state known at runtime)
+    cats = {}
+    for e in ents:
+        if e.classname == "trigger_catapult" and e.get("model").startswith("*") and e.get("launchTarget"):
+            on = e.get("StartDisabled") != "1" and e.get("targetname").lower() not in toggled
+            cats[e.get("model")] = (e.get("launchTarget"), on)
+    result["__catapults"] = cats
     # world player-clip walls: brushes of the world model that block only players (railings' invisible collision,
     # mp_coop_bridge_catch). VScript's TraceLine does not hit them, so the bot planned along railings it could not
     # pass. Only upright blocks count: flat-topped, at least WALL_CLIP_H tall - low or sloped clips are ramps and step
@@ -441,6 +450,7 @@ def write_nut(mapname, data):
     clips = data.pop("__clips", [])
     clip_floors = data.pop("__clipfloors", [])
     statics = data.pop("__statics", [])
+    catapults = data.pop("__catapults", {})
     for model in sorted(data, key=lambda m: int(m[1:])):
         d = data[model]
         fl = []
@@ -467,6 +477,10 @@ def write_nut(mapname, data):
     lines.append("// thin upright pieces of solid static props (railings), grown sideways (convex brushes, world space)")
     lines.append("::SoloStaticSolids <- [%s]" % ", ".join(
         "[" + ", ".join("%.4f, %.4f, %.4f, %.2f" % pl for pl in bp) + "]" for bp in statics))
+    lines.append("// catapult triggers with a launch target (trigger_catapult models): target name, on = always on")
+    lines.append("::SoloCatapultData <- {%s}" % ", ".join(
+        '["%s"] = { target = "%s", on = %s }' % (m, t.replace('"', ''), "true" if on else "false")
+        for m, (t, on) in sorted(catapults.items(), key=lambda kv: int(kv[0][1:]))))
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     return path
