@@ -2191,6 +2191,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 				SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "")
 				return
 			}
+			// a precise stop whose caller measures again from wherever the body ends up (the laser slide): pressed
+			// against a wall this close to it is as far as it goes - not a blocked path (mp_coop_fan: 4u short, the
+			// "path blocked" chat came and then the beam was bent right from there)
+			if (last && ("nearOk" in wp) && dist <= wp.nearOk && fabs(wp.pos.z - o.z) < 24) {
+				SoloLog(format("bot: stopped %.0fu short of the destination against something - close enough", dist))
+				SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "")
+				return
+			}
 			if (!m.jumped) { m.jumped = true; SoloBotJump(); SoloLog("bot stuck -> jump") }
 			else if (wp.type == "jump" && !("duckTried" in m)) { m.duckTried <- true; SoloBotDuckJump() }
 			else if (last && !precise && wp.type == "walk" && dist < 40 && fabs(wp.pos.z - o.z) < 24) {
