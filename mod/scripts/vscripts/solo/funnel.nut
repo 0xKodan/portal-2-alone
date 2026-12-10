@@ -624,17 +624,13 @@
 // pings, too). Past that spot: across from here if the other beam is in reach, else say why (a beam has no way back).
 ::SoloBotFunnelCross <- function(inf, chain, seg) {
 	local c = Solo.bot.GetOrigin() + Vector(0, 0, 36)
-	// a later part of the beam being ridden (on through a portal): it gets there by itself
-	local base = 0.0
+	// a later part of the beam being ridden (on through a portal): it gets there by itself - unless it passes close by
+	// before that and the change across comes first (mp_coop_tbeam_polarity2, reversed: the level beam flows into the
+	// portal that lets out at the top of the vertical one, 1000u on, while the vertical beam passes 200u beside it on the
+	// way - the ping was taken for "ride on" and the bot went past the change it asked for)
+	local base = 0.0, later = null
 	foreach (sg in inf.chain) {
-		if (sg.ent == seg.ent && base > inf.along) {
-			SoloLog("funnel: the pinged beam is further along this one (" + base + " > " + inf.along + ") - riding on")
-			SoloPathCancel()
-			SoloBot.pending = null
-			SoloBot.doorWait = null
-			SoloBotFinishFunnelRide(null, "봇: 이 유도 터널로 그쪽까지 감")
-			return
-		}
+		if (sg.ent == seg.ent && base > inf.along) { later = base; break }
 		base += sg.len
 	}
 	// the best place to change ahead on this beam
@@ -643,9 +639,18 @@
 		if (X.chain[0].ent != inf.chain[0].ent) continue   // (chains are rebuilt per call: compare by entity)
 		foreach (xf in X.xfers) {
 			if (xf.seg != seg.ent || xf.from < inf.along + 16) continue
+			if (later != null && xf.from >= later) continue   // (on there by itself anyway)
 			local sc = xf.d + (xf.from - inf.along) * 0.05   // (the closest pass; a nearer one breaks a near tie)
 			if (pick == null || sc < score) { pick = xf; score = sc }
 		}
+	}
+	if (later != null && pick == null) {
+		SoloLog("funnel: the pinged beam is further along this one (" + later + " > " + inf.along + ") - riding on")
+		SoloPathCancel()
+		SoloBot.pending = null
+		SoloBot.doorWait = null
+		SoloBotFinishFunnelRide(null, "봇: 이 유도 터널로 그쪽까지 감")
+		return
 	}
 	SoloPathCancel()
 	if (pick != null) {
