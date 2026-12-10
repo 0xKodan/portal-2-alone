@@ -846,7 +846,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	local flags = (("gel" in s) ? 1 : 0) | 2 | (("keepStartOnPartial" in s) ? 4 : 0) |
 		(("gel" in s) && SoloBranchLevel(GetMapName()) != null ? 8 : 0)
 	q.append(format("cmd1 solo_path_begin %d %.1f %.1f %.1f %.1f %.1f %.1f %d %d",
-		id, from.x, from.y, from.z, s.goal.x, s.goal.y, s.goal.z, SoloPath.maxNodes, flags))
+		id, from.x, from.y, from.z, s.goal.x, s.goal.y, s.goal.z, s.maxNodes, flags))
 	// 2D region covering start, goal, guide, portals, and funnels (+800u margin) to avoid sending unrelated rooms
 	local box = [
 		from.x < s.goal.x ? from.x : s.goal.x, from.x > s.goal.x ? from.x : s.goal.x,
@@ -1039,6 +1039,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 }
 
 ::SoloPathDoorsOpenNext <- false
+::SoloPathMaxNodesNext <- 0   // >0: the next search may expand this many nodes instead of SoloPath.maxNodes (follow.nut)
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
 ::SoloPathStart <- function(from, goal, done, goalWaypoint) {
 	SoloPathCancel()
@@ -1053,6 +1054,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	}
 	// a search that takes every closed door as open (bot.nut SoloBotPartialDoor: is a closed door what stops the way?)
 	if (::SoloPathDoorsOpenNext) { SoloPath.search.doorsOpen <- true; ::SoloPathDoorsOpenNext = false }
+	SoloPath.search.maxNodes <- ::SoloPathMaxNodesNext > 0 ? ::SoloPathMaxNodesNext : SoloPath.maxNodes
+	::SoloPathMaxNodesNext = 0
 	SoloPathPortalCosts(SoloPath.search.portals, goal)
 	SoloPath.search.holes <- SoloFloorPortalHoles()
 	SoloPath.search.fsegs <- SoloFunnelSegs()
@@ -1267,7 +1270,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			continue
 		}
 		if (SoloGelFlush(s, t, false)) return
-		if (s.open.len() == 0 || s.expanded >= SoloPath.maxNodes) {
+		if (s.open.len() == 0 || s.expanded >= s.maxNodes) {
 			if (("gel" in s) && s.gel.nodes.len() > 0) return
 			if (!SoloGelFlush(s, t, true)) SoloPathFinish(s, s.nearest, false, null)
 			return

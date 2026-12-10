@@ -952,6 +952,8 @@
 		} else {
 			// The way ends at a closed door with the goal behind it: walk up and wait for it to open.
 			SoloBotPartialDoor(from, dest, partial, function() : (dest) { SoloBotGoToThen(dest, null, null) }, function() : (partial, dest) {
+				// a follow leg: no walk to the closest spot - a wider search, then the follow stops (follow.nut)
+				if (SoloFollowNoPath(dest)) return
 				local last = partial[partial.len() - 1].pos
 				if ((last - Solo.bot.GetOrigin()).Length() < 40) { SoloHud(SoloBriefMsg("no_path", "봇: 길이 막혀 있음 (닫힌 문일 수 있음)"), 1.8); return }
 				SoloHud("경로를 못 찾음 - 가장 가까운 곳까지 이동", 1.5)

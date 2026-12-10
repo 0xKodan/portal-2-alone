@@ -9,12 +9,17 @@
 // from SoloFollowTick, solo_follow 1/0): the bot stops where it is.
 // Each leg is an ordinary move order to the floor under the human (SoloBotCommandMove: doors, exit lifts and all),
 // planned again as the human moves on; close enough, in plain sight, the bot stops short so it does not walk into them.
+// No way to the human: never the move order's walk to the closest spot - a wider search, then the follow ends
+// (SoloFollowNoPath).
 ::SOLO_FOLLOW_NEAR <- 96.0      // stop this close to the human (flat), in sight, on the same level
 ::SOLO_FOLLOW_REPLAN <- 120.0   // walking: plan again once the human is this far from the leg's goal
-::SOLO_FOLLOW_IDLE <- 40.0      // standing (arrived, stopped short or no way there): again once the human moved this far
+::SOLO_FOLLOW_IDLE <- 40.0      // standing (arrived or stopped short): again once the human moved this far
 ::SOLO_FOLLOW_GAP <- 1.0        // at least this long between two plans (each one is a path search)
+::SOLO_FOLLOW_WIDE_NODES <- 9000   // no way found: one more search with this node limit (SoloPath.maxNodes 3000)
 
-::SoloFollow <- { on = false, goal = null, t = 0.0, airT = 0.0 }   // airT: the last landing guess for a human in the air
+// airT: the last landing guess for a human in the air; air: the leg goes to such a guess; wide: the leg's wider search
+// has run; waitLand: no way to the landing guess - nothing planned until the human is down
+::SoloFollow <- { on = false, goal = null, t = 0.0, airT = 0.0, air = false, wide = false, waitLand = false }
 
 ::SoloFollowStart <- function() {
 	SoloBotStop()
@@ -44,6 +49,32 @@
 	SoloBotStop()
 	SoloUse.reach = null
 	SoloHud("봇: 따라가기 그만", 1.0)
+}
+
+// A follow leg found no way to the human (bot.nut SoloBotGoToThen, after the closed-door check). Instead of walking to
+// the closest spot: search once more with a bigger node limit, and when that finds nothing either, stop following
+// and say so. A leg to where a human in the air will land only waits for them to come down. True when handled.
+::SoloFollowNoPath <- function(dest) {
+	if (!SoloFollow.on || SoloFollow.goal == null || (dest - SoloFollow.goal).Length() > 1.0) return false
+	if (SoloFollow.air) {
+		SoloLog("follow: no way to where the human comes down - waiting for them to land")
+		SoloFollow.goal = null
+		SoloFollow.waitLand = true
+		return true
+	}
+	if (!SoloFollow.wide) {
+		SoloFollow.wide = true
+		SoloLog("follow: no way to the human - searching wider (" + SOLO_FOLLOW_WIDE_NODES + " nodes)")
+		::SoloPathMaxNodesNext = SOLO_FOLLOW_WIDE_NODES
+		SoloBotGoToThen(dest, null, null)
+		return true
+	}
+	SoloFollowCancel("no way to the human")
+	SoloBotStop()
+	SoloUse.reach = null
+	SoloBrief("follow_no_path")
+	SoloHud("봇: 길이 없어 따라가기 멈춤", 1.5)
+	return true
 }
 
 ::SoloFollowSent <- -1   // the state the plugin has (the ping menu's icon)
@@ -79,8 +110,10 @@
 	// in a funnel or riding something: wait until they get off somewhere
 	if (h.GetMoveParent() != null || SoloFunnelInside(h) != null) return
 	if (t - SoloFollow.t < SOLO_FOLLOW_GAP || SoloPath.search != null) return
-	local f = null
-	if (!SoloOnGround(h)) {
+	local f = null, air = !SoloOnGround(h)
+	if (!air) SoloFollow.waitLand = false
+	if (air) {
+		if (SoloFollow.waitLand) return
 		if (t - SoloFollow.airT < 0.25) return   // (an arc of traces per guess)
 		SoloFollow.airT = t
 		// in the air (thrown by a catapult, flung out of a portal, a jump): set off at once for where they will come
@@ -101,6 +134,8 @@
 	}
 	SoloFollow.goal = f
 	SoloFollow.t = t
+	SoloFollow.air = air
+	SoloFollow.wide = false
 	SoloLog("follow: to the human at " + SoloVecStr(f))
 	SoloBotCommandMove(f, null)
 }
