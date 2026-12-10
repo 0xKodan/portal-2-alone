@@ -312,7 +312,7 @@
 	if (::SoloFireDeferred != null && !SoloFireShotBusy()) {
 		local d = ::SoloFireDeferred
 		::SoloFireDeferred = null
-		foreach (k in ["fireFromTries", "missRetry", "engineChecked", "engineClear", "fireUnreach"]) if (k in d.ping) delete d.ping[k]
+		foreach (k in ["fireFromTries", "missRetry", "engineChecked", "engineClear", "fireUnreach", "fireUnreachAt"]) if (k in d.ping) delete d.ping[k]
 		SoloLog("fire: now the put-off order for portal #" + d.idx)
 		SoloBotFire(d.idx, d.ping)   // (its end comes back here: then the interrupted move goes on)
 		return
@@ -338,14 +338,16 @@
 	if ("engineClear" in ping) delete ping.engineClear
 	local dest = tail.len() > 0 ? tail[tail.len() - 1].pos : spot
 	SoloLog("fire: walking to " + SoloVecStr(dest) + " to shoot from there")
-	// a few steps aside need no word - the walk shows it; only a long walk or one to another level is said
+	// a few steps aside need no word - the walk shows it; only a long walk or one to another level is said.
+	// Said once the way there is found (SoloBotGoToThen's finish), not now: report 24, mp_coop_tbeam_end - it said it
+	// would move and shoot, then found all three spots behind the light bridge out of reach and gave up, twice
 	local from = SoloBotFloor()
-	if (SoloFlat(dest - from).Length() > SOLO_FIRE_RELOCATE_SAY_DIST || fabs(dest.z - from.z) > SOLO_FIRE_RELOCATE_SAY_RISE)
-		SoloBrief("fire_relocate")
+	local say = SoloFlat(dest - from).Length() > SOLO_FIRE_RELOCATE_SAY_DIST || fabs(dest.z - from.z) > SOLO_FIRE_RELOCATE_SAY_RISE
 	SoloHud("봇: 쏠 수 있는 자리로 이동", 1.2)
 	::SoloReplanBudget = 1
 	::SoloFireWalkPing = ping
 	::SoloFireWalkIdx = idx
+	::SoloFireWalkSay = say ? { ping = ping, dest = spot } : null
 	// the bot has its other portal open: a way through a fizzler would take that one away - such a spot counts as out of reach
 	::SoloFireWalkGuard = SoloBotKeepsPortal(idx) ? { ping = ping, dest = spot } : null
 	SoloBotGoToThen(spot, tail, function(ok) : (idx, ping, onUnreachable) {
@@ -360,6 +362,20 @@
 ::SOLO_FIRE_RELOCATE_SAY_RISE <- 64.0   // ...or this much up or down
 ::SoloFireWalkPing <- null   // the ping whose walk to a spot to shoot from is under way
 ::SoloFireWalkGuard <- null  // { ping, dest }: that walk must not cross a fizzler (SoloFireGoVia)
+::SoloFireWalkSay <- null    // { ping, dest }: say fire_relocate once the way to that spot is found (SoloFireGoVia)
+// a spot this close to one already found out of reach is taken to be in the same closed-off place and skipped without a
+// search (report 24: the three nearest spots, all behind the light bridge within 130u of each other, used up every try)
+::SOLO_FIRE_UNREACH_NEAR <- 160.0
+::SoloFireNearUnreach <- function(ping, pos) {
+	if (!("fireUnreachAt" in ping)) return false
+	foreach (u in ping.fireUnreachAt) if (SoloFlat(pos - u).Length() < SOLO_FIRE_UNREACH_NEAR && fabs(pos.z - u.z) < 64) return true
+	return false
+}
+::SoloFireMarkUnreach <- function(ping, pos) {
+	ping.fireUnreach <- ("fireUnreach" in ping ? ping.fireUnreach : 0) + 1
+	if (!("fireUnreachAt" in ping)) ping.fireUnreachAt <- []
+	ping.fireUnreachAt.append(pos)
+}
 // floor spots around the target (rings out to 700u, own level +-200), nearest to the bot first - not checked for sight
 ::SoloFireSpots <- function(aimAt, awayFrom) {
 	local from = SoloBotFloor(), out = [], cs = []
@@ -438,8 +454,9 @@
 		if (SoloInHazard(s.pos) || SoloCubeBlocks(s.pos) || ("walk" in s && SoloInHazard(s.walk))) { i++; continue }
 		// (an older plugin does not know the fizzlers: a shot from there would fizzle on the way)
 		if (fz.len() > 0 && SoloFizzOnShot(s.pos + Vector(0, 0, eyeH), aimAt, fz) != null) { i++; continue }
-		local unreach = function() : (idx, ping, spots, i, aimAt) {
-			ping.fireUnreach <- ("fireUnreach" in ping ? ping.fireUnreach : 0) + 1
+		if (SoloFireNearUnreach(ping, s.pos)) { SoloLog("fire: " + SoloVecStr(s.pos) + " is next to a spot out of reach - skipped"); i++; continue }
+		local unreach = function() : (idx, ping, spots, i, aimAt, s) {
+			SoloFireMarkUnreach(ping, s.pos)
 			if (ping.fireUnreach < SOLO_FIRE_UNREACH_MAX) { SoloFireTrySpots(idx, ping, spots, i + 1, aimAt); return }
 			SoloLog("fire: " + ping.fireUnreach + " spots that see the target are out of reach - giving up")
 			SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 자리까지 못 감"), 1.5)
@@ -517,6 +534,7 @@
 ::SOLO_FIRE_UNREACH_MAX <- 3
 ::SoloFireSpotEngine <- function(idx, ping, aimAt, list, i) {
 	if (i >= list.len()) { SoloLog("fire: no spot among " + list.len() + " sees the target"); SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 수 있는 자리를 못 찾음"), 1.5); SoloFireResume(ping); return }
+	if (SoloFireNearUnreach(ping, list[i].pos)) { SoloLog("fire: " + SoloVecStr(list[i].pos) + " is next to a spot out of reach - skipped"); SoloFireSpotEngine(idx, ping, aimAt, list, i + 1); return }
 	local e = list[i].pos + Vector(0, 0, Solo.bot.EyePosition().z - Solo.bot.GetOrigin().z)
 	local aim = "aim" in list[i] ? list[i].aim : aimAt   // (spots from SoloFireSpotsThrough carry their own aim)
 	local target = aim - ping.normal * 1.5, past = SoloShotPast(e, target)
@@ -527,8 +545,8 @@
 		// (mp_coop_fan: the bot behind the observation glass, the target in the chamber - all 18 spots that saw it were
 		// across the glass or on the floor below, each a full path search plus a doors-open one, ~6s of the bot standing
 		// there "computing" before it gave up)
-		local unreach = function() : (ping, next) {
-			ping.fireUnreach <- ("fireUnreach" in ping ? ping.fireUnreach : 0) + 1
+		local unreach = function() : (ping, next, list, i) {
+			SoloFireMarkUnreach(ping, list[i].pos)
 			if (ping.fireUnreach < SOLO_FIRE_UNREACH_MAX) { next(); return }
 			SoloLog("fire: " + ping.fireUnreach + " spots that see the target are out of reach - giving up")
 			SoloHud(SoloBriefMsg("no_fire_spot", "봇이 쏠 자리까지 못 감"), 1.5)
@@ -890,6 +908,11 @@
 				if (onDone != null) onDone(false)
 				return
 			}
+		}
+		local sy = ::SoloFireWalkSay
+		if (sy != null && ::SoloFireWalkPing == sy.ping && (sy.dest - dest).Length() < 1.0) {
+			::SoloFireWalkSay = null
+			SoloBrief("fire_relocate")
 		}
 		SoloBotFollow(path, dest, onDone)
 		// how to start this whole move over (re-plan after the bot got stuck, with the stuck spots marked)
