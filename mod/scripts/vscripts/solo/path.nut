@@ -1040,6 +1040,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 
 ::SoloPathDoorsOpenNext <- false
 ::SoloPathMaxNodesNext <- 0   // >0: the next search may expand this many nodes instead of SoloPath.maxNodes (follow.nut)
+::SoloPathFunnelGoalNext <- null   // the next search ends on changing into this funnel segment entity (funnel.nut SoloBotRideFunnel)
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
 ::SoloPathStart <- function(from, goal, done, goalWaypoint) {
 	SoloPathCancel()
@@ -1056,6 +1057,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	if (::SoloPathDoorsOpenNext) { SoloPath.search.doorsOpen <- true; ::SoloPathDoorsOpenNext = false }
 	SoloPath.search.maxNodes <- ::SoloPathMaxNodesNext > 0 ? ::SoloPathMaxNodesNext : SoloPath.maxNodes
 	::SoloPathMaxNodesNext = 0
+	// a search for the way into a pinged funnel: changing into it from another beam ends it too (funnel.nut)
+	if (::SoloPathFunnelGoalNext != null) { SoloPath.search.funnelGoal <- ::SoloPathFunnelGoalNext; ::SoloPathFunnelGoalNext = null }
 	SoloPathPortalCosts(SoloPath.search.portals, goal)
 	SoloPath.search.holes <- SoloFloorPortalHoles()
 	SoloPath.search.fsegs <- SoloFunnelSegs()
@@ -1099,7 +1102,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if ("gel" in n) wp.gel <- n.gel
 		path.append(wp)
 	}
-	if (reached) path.append(waypoint != null ? waypoint : { pos = s.goal, type = "walk", portal = null })
+	if (reached && !("funnelGoal" in node)) path.append(waypoint != null ? waypoint : { pos = s.goal, type = "walk", portal = null })
 	// centring, then smoothing, spread over the next ticks (doing it all at once hit the script time limit)
 	s.ce <- { path = path, i = 1, reached = reached }
 }
@@ -1282,6 +1285,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		s.expanded++
 		local hd = (s.goal - cur.pos).Length()
 		if (!("keepStartOnPartial" in s) && hd < (s.goal - s.nearest.pos).Length()) s.nearest = cur
+		// changed into the pinged funnel on the way (funnel.nut SoloPathFunnels): that is the goal itself
+		if ("funnelGoal" in cur) { s.cur = null; SoloPathFinish(s, cur, true, null); return }
 		if (s.goalWaypoint != null) {
 			local waypoint = s.goalWaypoint(cur.pos)
 			if (waypoint != null) { s.cur = null; SoloPathFinish(s, cur, true, waypoint); return }
@@ -1347,6 +1352,16 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	if (key in s.best && s.best[key].g <= g) return
 	local n = { key = key, pos = pos, g = g, f = g + SoloPathEstimate(s, pos), prev = cur, type = type, portal = portal }
 	if (gel != null) n.gel <- gel
+	s.best[key] <- n
+	SoloHeapPush(s.open, n)
+}
+// A node inside the pinged funnel (reached by changing into it from another beam): the search ends there, in the air.
+::SoloPathPushFunnelGoal <- function(s, cur, pos, cost, w) {
+	local key = "fg" + SoloKey(pos)
+	if (key in s.closed) return
+	local g = cur.g + cost
+	if (key in s.best && s.best[key].g <= g) return
+	local n = { key = key, pos = pos, g = g, f = g, prev = cur, type = "funnel", portal = w, funnelGoal = true }
 	s.best[key] <- n
 	SoloHeapPush(s.open, n)
 }
