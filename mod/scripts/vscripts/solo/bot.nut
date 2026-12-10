@@ -1882,7 +1882,17 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// portal waypoint: aim through the portal (the teleport check above advances past it)
 	if (wp.type == "portal" || wp.type == "portal_flight") {
 		m.lastOrg = o
-		if (t - m.wpT0 > 6.0) { SoloBotMoveFail("portal_enter_fail", "봇이 포탈에 못 들어감"); return }
+		if (t - m.wpT0 > 6.0) {
+			// standing right on a floor portal's face and still not through it: the portal is shut in the game though
+			// tracked open (report 51) - mark it closed so the next order is not routed into it again
+			local q = wp.portal
+			if (q.IsValid() && (q in SoloPortal.info) && q.GetForwardVector().z > 0.7 && SoloFlat(o - q.GetOrigin()).Length() < 28.0
+				&& fabs(o.z - q.GetOrigin().z) < 6.0 && SoloOnGround(Solo.bot)) {
+				SoloPortal.info[q].open = false
+				SoloLog("portal " + q + ": the bot stands on its face and is not taken through - taken for closed")
+			}
+			SoloBotMoveFail("portal_enter_fail", "봇이 포탈에 못 들어감"); return
+		}
 		if (!wp.portal.IsValid() || ((wp.portal in SoloPortal.info) && !SoloPortalOpen(wp.portal))) {
 			SoloBotMoveFail("portal_closed", "봇: 포탈이 닫힘"); return
 		}
@@ -2346,12 +2356,29 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	SoloLog("bot thrown by a catapult at " + SoloVecStr(Solo.bot.GetOrigin()))
 }
 // The current throw: where it started, and whether it goes straight up (decided once a moment after the throw)
-::SoloBotThrow <- { org = null, vertical = null, steerTo = null }
+// portal = shot up out of a floor portal (SoloBotPortalThrowTick); returnTo = after a button pressed in flight, steer
+// back over where it rose from (SoloBotThrowReturnTick); reachOrg = the spot a rise was already ridden from for a press
+::SoloBotThrow <- { org = null, vertical = null, steerTo = null, portal = false, returnTo = null, reachOrg = null }
 ::SoloBotThrowStart <- function(o) {
 	// thrown again from the same spot while already steering off it: keep the spot to steer to
 	local same = SoloBotThrow.org != null && SoloFlat(o - SoloBotThrow.org).Length() < 24
-	SoloBotThrow.org = o; SoloBotThrow.vertical = null
-	if (!same) SoloBotThrow.steerTo = null
+	SoloBotThrow.org = o; SoloBotThrow.vertical = null; SoloBotThrow.portal = false; SoloBotThrow.returnTo = null
+	if (!same) { SoloBotThrow.steerTo = null; SoloBotThrow.reachOrg = null }
+}
+// Does a straight rise from o0 (body at o, speed v) bring the eyes within reach of the button armed for a press in
+// flight (SoloUse.reach)? Report 50, mp_coop_fling_1: shot up out of the human's floor portal 81u beside a pedestal
+// button, the rise passed it within reach anyway - but the press waited as a walk, so the bot steered off the portal
+// toward the button's spot, pressed on the way and came down beside the portal, out of the loop the human was using to
+// carry it on to the second button.
+::SoloThrowRiseReaches <- function(o0, o, v) {
+	local r = SoloUse.reach
+	if (r == null || !r.btn.IsValid() || Time() > r.until || v.z <= 0) return false
+	local c = r.btn.GetCenter(), horiz = SoloFlat(c - o0).Length(), reach = SOLO_REACH - 8.0
+	if (horiz >= reach) return false
+	local eyeTop = o.z + v.z * v.z / (2.0 * SOLO_GRAVITY) + (Solo.bot.EyePosition().z - o.z)
+	if (eyeTop < c.z - sqrt(reach * reach - horiz * horiz)) return false
+	local tr = SoloTrace(Vector(o0.x, o0.y, c.z), c, Solo.bot)
+	return !tr.hit || (tr.pos - c).Length() < 24
 }
 // Thrown straight up by a faith plate (mp_coop_bridge_catch): the arc comes back down onto the same plate, which
 // throws it up again - it never "lands", so a move given meanwhile ("착지하면 이동") waited forever and the bot bounced
@@ -2370,6 +2397,12 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 	if (!s.vertical) return
 	if (s.steerTo == null) {
+		// the rise itself passes the button to press: ride it straight (once from a spot - a miss steers off next time)
+		if (s.reachOrg == null && SoloThrowRiseReaches(o0, o, v)) {
+			s.vertical = false; s.reachOrg = o0
+			SoloLog("vertical throw at " + SoloVecStr(o0) + ": the rise passes the button within reach - riding it straight")
+			return
+		}
 		local d = SoloFlat(dest - o0), dist = d.Length()
 		if (dist < 48.0) { s.vertical = false; return }   // the goal is the plate itself: ride on
 		local dir = SoloNorm(d)
@@ -2735,7 +2768,7 @@ Solo.tickFns.append(SoloDieLeapTick)
 	}
 	// landed
 	::SoloBotFlung = 0.0
-	SoloBotThrow.steerTo = null
+	SoloBotThrow.steerTo = null; SoloBotThrow.returnTo = null
 	if (m == null) return false
 	local wp = m.path[m.k < m.path.len() ? m.k : m.path.len() - 1]
 	if (wp.type == "portal_flight") {
@@ -2876,10 +2909,22 @@ Solo.tickFns.append(SoloDieLeapTick)
 	if (::SoloBotFlung == 0.0) { ::SoloBotFlung = t; ::SoloBotGroundT = 0.0 }
 	::SoloBotThrowT = t
 	SoloBotThrowStart(o)
+	SoloBotThrow.portal = true
 	if (t - ::SoloBotPortalThrowLogT > 5.0) {
 		::SoloBotPortalThrowLogT = t
 		SoloLog("bot shot up out of floor portal " + exit + " at " + SoloVecStr(o) + " v " + SoloVecStr(bot.GetVelocity()) + " - riding it as a throw")
 	}
+}
+
+// A button pressed in flight while steering off a floor portal's rise (SoloBotReachPress): steer back over the portal
+// so the body falls into it again and the loop goes on - the human carries the bot on by moving the other portal
+::SoloBotThrowReturnTick <- function() {
+	local s = SoloBotThrow
+	if (s.returnTo == null) return
+	if (::SoloBotFlung == 0.0 || SoloBot.move != null || SoloBot.pending != null || SoloFunnelInside(Solo.bot) != null) {
+		s.returnTo = null; return
+	}
+	SoloBotAirSteer(s.returnTo, 0)
 }
 
 ::SoloBotTick <- function(t) {
@@ -2889,6 +2934,7 @@ Solo.tickFns.append(SoloDieLeapTick)
 	SoloBotPortalThrowTick(t)
 	if (SoloBot.move == null) SoloBotRideFling(t, null)
 	if (SoloBot.pending != null && ::SoloBotFlung != 0.0) SoloBotSteerOffThrow(t, SoloBot.pending.dest)
+	SoloBotThrowReturnTick()
 	SoloThrowRescueTick(t)
 	if (SoloBot.pending != null && ::SoloBotFlung == 0.0 && SoloSettled()) {
 		local p = SoloBot.pending
