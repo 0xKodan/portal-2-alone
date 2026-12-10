@@ -490,9 +490,8 @@
 		if (lx != null && lx.d < SOLO_FUNNEL_R - 6) {
 			m.fpW = x; m.fp = "ride"; if ("fpA" in m) delete m.fpA
 			SoloLog("funnel: changed - riding on at along " + lx.along)
-			// native: the crossing's sideways speed would carry the body on through the other beam: settle onto its axis
-			local xs = "seg" in x ? x.seg : x.chain[lx.i]
-			SoloBotHoldOver(xs.s + xs.f * SoloDot(c - xs.s, xs.f), 1.2)
+			// (no input of ours from here: the beam pulls the body onto its axis by itself. A hold onto the axis that
+			// was here pressed W in a new direction every tick and the bot shook - mp_coop_tbeam_polarity2)
 			if (x.a1 == null) SoloBotFinishFunnelRide(m, "봇: 유도 터널 갈아탐")
 			return
 		}

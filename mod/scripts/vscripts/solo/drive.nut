@@ -142,8 +142,6 @@
 // Falling through a floor portal under a ceiling portal (an infinite fall): stay over `pos` (the portal's axis) for
 // `secs` when nobody else drives - the old code zeroed the sideways speed on every pass; natively the air control has
 // to hold the body there, or it drifts a little per pass until it falls out of the loop (tests/ift_jump)
-::SOLO_HOLD_FUNNEL_NEAR <- 10.0   // u off a funnel's axis: near enough, let go (SoloDriveTick)
-::SOLO_HOLD_FUNNEL_MIN <- 40.0    // u/s: a smaller push toward a funnel's axis is not pressed
 ::SoloBotHoldOver <- function(pos, secs) {
 	SoloDrive.holdOver = pos; SoloDrive.holdUntil = Time() + secs
 }
@@ -193,30 +191,11 @@
 	if (::SoloBotDuckUntil > 0.0 && t >= ::SoloBotDuckUntil) { ::SoloBotDuckUntil = 0.0; SoloBotCmd("-duck") }
 	local d = SoloDrive
 	if (!d.asked && t < d.holdUntil && d.holdOver != null && Solo.bot != null && Solo.bot.IsValid()) {
-		local o = Solo.bot.GetOrigin(), v = Solo.bot.GetVelocity()
-		local hold = null
-		try { hold = SoloFunnelHolding(Solo.bot) } catch (e) {}
-		if (hold == null) {
-			local vdes = SoloFlat(d.holdOver - o) * 5.0
-			if (vdes.Length() > SOLO_DRIVE_KEY) vdes = SoloNorm(vdes) * SOLO_DRIVE_KEY
-			SoloBotDriveWish(SoloAirWish(Vector(v.x, v.y, 0), vdes), 0)
-		}
-		else {
-			// In a funnel: onto the axis of the beam holding the body now, across the flow only, and let go once
-			// nearly there. The beam itself takes the body the rest of the way. Holding the fixed point the old way
-			// pressed W at full beam speed in a new direction every tick around the axis, against the flow too on a
-			// level beam. The head spun and the body shook right after a change of funnels (mp_coop_tbeam_polarity2).
-			local sg = hold.seg, f = sg.f, c = o + Vector(0, 0, 36)
-			local off = sg.s + f * SoloDot(c - sg.s, f) - c
-			off = SoloFlat(off - f * SoloDot(off, f))
-			local vp = SoloFlat(v - f * SoloDot(v, f))
-			local w = off * 5.0 - vp
-			if (w.Length() > SOLO_DRIVE_KEY) w = SoloNorm(w) * SOLO_DRIVE_KEY
-			if ((off.Length() < SOLO_HOLD_FUNNEL_NEAR && vp.Length() < 60.0) || w.Length() < SOLO_HOLD_FUNNEL_MIN) {
-				d.fwd = 0.0; d.side = 0.0; d.buttons = 0; d.pitch = 999.0; SoloDriveSend(false)
-			}
-			else SoloBotDriveWish(w, 0)
-		}
+		local o = Solo.bot.GetOrigin(), v = Solo.bot.GetVelocity(), vdes = SoloFlat(d.holdOver - o) * 5.0
+		if (vdes.Length() > SOLO_DRIVE_KEY) vdes = SoloNorm(vdes) * SOLO_DRIVE_KEY
+		// (in a funnel the brake has to fight the momentum as well: the funnel's own way of steering, SoloBotDriveWish)
+		local w = SoloBotInFunnel() ? vdes - Vector(v.x, v.y, 0) : SoloAirWish(Vector(v.x, v.y, 0), vdes)
+		SoloBotDriveWish(w, 0)
 	}
 	else if (!d.asked && t < d.brakeUntil && Solo.bot != null && Solo.bot.IsValid()) {
 		local v = Solo.bot.GetVelocity()
