@@ -112,9 +112,10 @@
 	SoloLog("pedestal button " + btn + " at " + SoloVecStr(o) + " -> spot " + SoloVecStr(spot))
 	SoloHud("봇: 버튼 누르러 감", 1.0)
 	local r = SoloUse.reach
-	r.walk <- SoloBotGoThenDo(spot, "cant_reach_use", "봇이 버튼까지 못 감 - 근처로 날아가면 누름", function() : (btn, target) {
+	local onDone = function(ok) : (btn, target) {
+		if (!ok) { SoloBotCantReachButton(btn); return }
 		if (!btn.IsValid()) return
-		if ((Solo.bot.GetOrigin() - btn.GetOrigin()).Length() > 110) { SoloHud(SoloBriefMsg("cant_reach_use", "봇이 버튼까지 못 감 - 근처로 날아가면 누름"), 1.5); return }
+		if ((Solo.bot.GetOrigin() - btn.GetOrigin()).Length() > 110) { SoloBotCantReachButton(btn); return }
 		SoloUse.reach = null
 		SoloBotFace(target)
 		SoloLater(0.2, function() : (btn) {
@@ -123,8 +124,27 @@
 			SoloLog("bot pressed " + btn)
 			SoloHud("봇: 버튼 누름", 1.0)
 		})
-	})
+	}
+	r.walk <- onDone
+	SoloBotGoToThen(spot, [], onDone)
 	if (SoloBot.move == null && SoloBot.pending == null && SoloPath.search == null) r.walk = null   // over already (no way)
+}
+
+// No way to the pedestal button. In the air with the press still armed (mp_coop_fling_1: looping between two floor
+// portals, the search from mid-flight found no way, the bot said it could not reach the button and pressed it in
+// flight a moment later), the chat line waits: SoloReachTick says it once the bot has stood still a while or the
+// armed press runs out, and not at all if the press comes first.
+::SOLO_CANT_REACH_STAND <- 0.6
+::SoloBotCantReachButton <- function(btn) {
+	local msg = "봇이 버튼까지 못 감 - 근처로 날아가면 누름"
+	local r = SoloUse.reach
+	if (r != null && r.btn == btn && !SoloOnGround(Solo.bot)) {
+		r.cantSay <- true; r.standT <- null
+		SoloHud(msg, 1.5)
+		SoloLog("no way to " + btn + " from the air - the cant-reach line waits for a landing or the armed press to run out")
+		return
+	}
+	SoloHud(SoloBriefMsg("cant_reach_use", msg), 1.5)
 }
 
 // ---------------------------------------------------------------- cubes
@@ -2332,7 +2352,18 @@ Solo.tickFns.append(SoloUseTick)
 ::SoloReachTick <- function(t) {
 	local r = SoloUse.reach
 	if (r == null || !Solo.ready) return
-	if (!r.btn.IsValid() || t > r.until) { SoloUse.reach = null; return }
-	if (SoloBotCanReach(r.btn)) SoloBotReachPress()
+	if (!r.btn.IsValid()) { SoloUse.reach = null; return }
+	if (t <= r.until && SoloBotCanReach(r.btn)) { SoloBotReachPress(); return }
+	if ("cantSay" in r && r.cantSay) {
+		// the line held back by SoloBotCantReachButton: said once the bot stands (not a gel bounce's touch) or time is up
+		if (!SoloOnGround(Solo.bot)) r.standT = null
+		else if (r.standT == null) r.standT = t
+		if (t > r.until || (r.standT != null && t - r.standT >= SOLO_CANT_REACH_STAND)) {
+			r.cantSay = false
+			SoloLog("armed press of " + r.btn + " still not done " + (t > r.until ? "(ran out)" : "after landing") + " - cant-reach line")
+			SoloBrief("cant_reach_use")
+		}
+	}
+	if (t > r.until) SoloUse.reach = null
 }
 Solo.tickFns.append(SoloReachTick)
