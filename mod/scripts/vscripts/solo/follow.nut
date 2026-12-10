@@ -228,7 +228,14 @@
 		return
 	}
 	SoloFollow.inPortal = false
-	if (t - SoloFollow.t < SOLO_FOLLOW_GAP || SoloPath.search != null) return
+	// A search to where the human was guessed to come down is still going, and they are down now: the guess may be far
+	// off (air control, a landing the arc's traces missed), so look at where they really are and plan there if it is
+	// not near the guess (that cancels the search). mp_coop_paint_longjump_intro, report 41: the long jump's arc was
+	// guessed onto the pit floor 240u below the far platform, that search ran on for seconds with no way, and the
+	// follow waited on it while the human stood on the platform.
+	local landed = SoloFollow.air && SoloFollow.goal != null && SoloPath.search != null && SoloOnGround(h)
+	if (SoloPath.search != null && !landed) return
+	if (!landed && t - SoloFollow.t < SOLO_FOLLOW_GAP) return
 	local f = null, air = !SoloOnGround(h)
 	if (!air) SoloFollow.waitLand = false
 	if (air) {
@@ -250,6 +257,7 @@
 	if (g != null) {
 		local moved = (f - g).Length()
 		if (moved < (SoloBotMoving() ? SOLO_FOLLOW_REPLAN : SOLO_FOLLOW_IDLE)) return
+		if (landed) SoloLog("follow: the human came down at " + SoloVecStr(f) + ", " + format("%.0f", moved) + "u from the guess - planning there instead")
 	}
 	SoloFollow.goal = f
 	SoloFollow.t = t
