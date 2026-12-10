@@ -1,7 +1,9 @@
 // Follow ping: the ping menu's wait wedge outside stack mode (a wait means nothing there) is "follow" - the plugin sends
 // it as that command and draws its own icon (solo_radial.cpp SignifyFunnelRadial, cmd_follow). The bot walks after the
 // human until another order: any other ping (radial.nut SoloRadialDo) or the stop key (commands.nut SoloCmd_Stop).
-// A portal ping is not such an order: the bot shoots (walking to a spot to shoot from, if it has to) and then goes on
+// A look ping is not such an order: the bot turns to the spot (once it stands, when walking) and keeps following - only
+// a look that aims a held reflection cube's laser ends it.
+// A portal ping is not such an order either: the bot shoots (walking to a spot to shoot from, if it has to) and then goes on
 // following - the follow plans nothing while a shot is under way (SoloFireShotBusy), then plans afresh.
 // It also ends once the bot is in its exit lift (exitlift.nut): the human has their own tube; and when the level is
 // over (badge.nut SoloBadgeDone), for an end that came another way.

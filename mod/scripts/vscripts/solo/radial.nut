@@ -346,8 +346,11 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	SoloRadialDo(sig)
 }
 ::SoloRadialDo <- function(sig) {
-	// any other order ends a follow (follow.nut) - but a portal shot: the follow waits for it, then goes on
-	if (sig.cmd.find("portal_place") == 0) SoloFollowPause(); else SoloFollowCancel(sig.cmd)
+	// any other order ends a follow (follow.nut) - but a portal shot: the follow waits for it, then goes on. A look is
+	// no order either: the bot turns to the spot and keeps following, as a partner would (report 26, mp_coop_lobby_3:
+	// a look ping at the floor ended the follow and the bot stayed down there while the human went on up through the
+	// portals). Only a look that aims the laser with a held reflection cube is a task - that one ends it (below).
+	if (sig.cmd.find("portal_place") == 0) SoloFollowPause(); else if (sig.cmd != "look") SoloFollowCancel(sig.cmd)
 	local ping = SoloSigPing(sig)
 	if (sig.cmd != "look") { SoloUseCancel(); SoloBot.panelWait <- null }
 	if (sig.cmd != "look" && sig.cmd.find("portal") != 0) SoloUse.reach = null   // a button ping re-arms below
@@ -511,6 +514,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		SoloBot.lookAfterMove = null
 		local held = SoloUse.held
 		if (SoloIsReflectCube(held) && SoloHolding(held)) {
+			SoloFollowCancel("look")
 			SoloFireClearResume()
 			// a ping next to an open portal (not on a receiver, relay or turret): send the beam through that portal
 			if (e == null || !SoloIsClass(e, ["prop_laser_catcher", "prop_laser_relay", "npc_portal_turret_floor", "prop_portal"])) {
