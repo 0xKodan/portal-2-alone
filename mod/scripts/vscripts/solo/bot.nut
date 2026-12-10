@@ -1573,6 +1573,10 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 	local dir = SoloNorm(SoloFlat(aim - o))
 	local speed = wall ? SoloPropulsionMoveSpeed(t, m, o, v, dir, gap, SOLO_WALK_SPEED, false) : SOLO_WALK_SPEED
+	// a landing under the exit's panel (SoloBotUnderTick): walk in slowly - the speed out of the exit carries the body
+	// away from the panel, and turning it back costs time the fall does not have
+	if (wall && lwp != null && lwp.portal == portal && speed > 70.0 && gap < 48.0 && SoloBotUnderExit(portal, lwp.pos) != null)
+		speed = 70.0
 	local want = dir * speed
 	// boosted run on the ground: make up for the friction tick the engine takes off the set velocity
 	if (wall && speed > SOLO_WALK_SPEED + 40 && SoloOnGround(bot)) want = dir * SoloGroundSpeedSet(speed)
@@ -1639,6 +1643,35 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		}
 	}
 	SoloBotVel(Vector(want.x, want.y, v.z))
+}
+
+// The linked exit of wall portal `portal` when `land` (the portal waypoint's point) lies behind that exit's plane and
+// well below it: a landing under the panel the exit is on (path.nut SoloWallExitUnderLanding), else null
+::SoloBotUnderExit <- function(portal, land) {
+	if (portal == null || !portal.IsValid() || !(portal in SoloPortal.info) || fabs(portal.GetForwardVector().z) > 0.5) return null
+	local k = SoloPortal.info[portal], q = SoloPortalOfGroup(k.group, 1 - k.idx)
+	if (q == null || !q.IsValid() || fabs(q.GetForwardVector().z) > 0.5) return null
+	local qo = q.GetOrigin()
+	if (SoloDot(SoloFlat(land - qo), SoloNorm(SoloFlat(q.GetForwardVector()))) > -4.0 || land.z > qo.z - 80.0) return null
+	return q
+}
+// Out of that exit, falling: crouch (the head gets under the panel's edge sooner), press back toward the landing
+// at once - the body slides down the panel's face until it is past the edge - and ease onto it when close.
+::SoloBotUnderTick <- function(t, m, o, v) {
+	local u = m.under, to = u.to
+	m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t; m.t0 = t
+	if (v.z < -20.0) u.fell <- true
+	if (("fell" in u) && SoloOnGround(Solo.bot) && t - u.t0 > 0.15) {
+		delete m.under
+		SoloLog(format("under: landed at %s, %.0fu from the planned spot", SoloVecStr(o), SoloFlat(to - o).Length()))
+		if (fabs(o.z - to.z) > SOLO_JUMP_UP) { SoloBotMoveFail("blocked", "봇: 포탈에서 나와 목표 지점에 착지하지 못함"); return }
+		if (m.k >= m.path.len()) { m.viaPortal <- true; SoloBotMoveDone(true, m.onDone == null ? "봇 도착" : "") }
+		return
+	}
+	if (t - u.t0 > 3.0) { delete m.under; SoloBotMoveFail("blocked", "봇: 포탈에서 나와 목표 지점에 착지하지 못함"); return }
+	local d = SoloFlat(to - o)
+	if (d.Length() > 12.0) SoloBotDriveWish(SoloAirWish(SoloFlat(v), SoloNorm(d) * SOLO_WALK_SPEED), 0)
+	else SoloBotAirSteer(to, 0)
 }
 
 // The linked exit of `portal` when it faces straight up (a floor portal), else null
@@ -1759,6 +1792,17 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			SoloBotHopTick(t, m, o, v)
 			return
 		}
+		// out of a wall exit on a thin panel, the landing under it (path.nut SoloWallExitUnderLanding)
+		local underQ = j < m.path.len() && m.path[j].type == "portal" ? SoloBotUnderExit(m.path[j].portal, m.path[j].pos) : null
+		if (underQ != null && prevLP == null) {
+			if ("speedRun" in m) delete m.speedRun
+			m.k = j + 1
+			m.under <- { t0 = t, to = m.path[j].pos }
+			SoloBotDuckFor(1.5)
+			SoloLog("under: out of " + underQ + " v " + SoloVecStr(v) + " -> landing " + SoloVecStr(m.under.to))
+			SoloBotUnderTick(t, m, o, v)
+			return
+		}
 		// came out of a wall portal after an X-jump over a laser: coast straight along exitDir (no mid-air steering)
 		if (prevLP != null && prevLP.plan != null) {
 			local pl = prevLP.plan
@@ -1807,6 +1851,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	}
 
 	if ("hop" in m) { SoloBotHopTick(t, m, o, v); return }
+	if ("under" in m) { SoloBotUnderTick(t, m, o, v); return }
 	if ("laserCoast" in m) { SoloBotLaserCoastTick(t, m, o, v); return }
 	// portal waypoint: aim through the portal (the teleport check above advances past it)
 	if (wp.type == "portal" || wp.type == "portal_flight") {

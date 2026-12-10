@@ -645,6 +645,47 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	return out
 }
 
+// A wall exit on a thin panel over a drop (mp_coop_catapult_wall_intro, report 27: the human's portal on the panel
+// above the light bridge - straight down in front of it is goo, but sliding down the panel's face and pushing back
+// under it once the head is past its bottom edge lands on the bridge): a floor spot behind the portal's plane, under
+// the panel, that the falling body reaches. The body pressed to the face has no speed toward it until clear, then
+// moves at the air cap (~55u/s pressing straight) for the rest of the fall: the spot is where its far edge gets to.
+// Crouched on the way down (SoloBotUnderTick): ducking in the air lifts the feet 18u and lowers the head 18u, so the
+// head passes the edge sooner and the feet come down later.
+::SoloWallExitUnderLanding <- function(q) {
+	local qo = q.GetOrigin(), n = SoloNorm(SoloFlat(q.GetForwardVector())), side = Vector(-n.y, n.x, 0)
+	local feet0 = qo.z - SOLO_PORTAL_HALF_H + 18.0, face = qo + n * 16.0
+	foreach (b in [0.0, 16.0, -16.0]) {
+		local c = qo - n * 24.0 + side * b
+		local f = SoloFindFloor(c.x, c.y, feet0 - 8.0, qo.z - SOLO_MAX_DROP)
+		if (f == null || SoloInHazard(f)) continue
+		// the panel's bottom edge (straight up just behind the portal's plane, from that floor's height), and the height
+		// the feet must fall to before the head passes under it. A wall down to the floor: the trace starts in it.
+		local back = qo - n * 1.0 + side * b
+		local up = SoloTrace(Vector(back.x, back.y, f.z + 2.0), Vector(back.x, back.y, qo.z), SoloIgnore())
+		if (!up.hit) continue
+		local clearZ = up.pos.z - 38.0   // (crouched: 36u tall)
+		if (clearZ < f.z + 2.0) continue
+		if (clearZ > feet0) clearZ = feet0
+		// falling straight down the face to there, then across under the bottom edge
+		local fx = face.x + side.x * b, fy = face.y + side.y * b
+		if (SoloTrace(Vector(fx, fy, feet0 + 18.0), Vector(fx, fy, clearZ + 18.0), SoloIgnore()).hit) continue
+		local vh = sqrt(2.0 * SOLO_GRAVITY * (feet0 - clearZ)), rest = clearZ - f.z
+		local tl = (-vh + sqrt(vh * vh + 2.0 * SOLO_GRAVITY * rest)) / SOLO_GRAVITY
+		local r = (tl - 0.03) * 55.0 - 16.0   // how far behind the plane the body's centre gets
+		if (r < 0.0) continue
+		local land = qo - n * (r + 12.0) + side * b   // its far edge, 4u in from the body's side
+		local lf = SoloFindFloor(land.x, land.y, clearZ, f.z - SOLO_STEP_UP)
+		if (lf == null || fabs(lf.z - f.z) > SOLO_STEP_UP || SoloInHazard(lf)) continue
+		local a = Vector(fx, fy, clearZ + 2.0), e = Vector(lf.x, lf.y, clearZ + 2.0)
+		if (SoloTrace(a, e, SoloIgnore()).hit || SoloTrace(a + Vector(0, 0, 32), e + Vector(0, 0, 32), SoloIgnore()).hit) continue
+		SoloLog(format("portal %s: wall exit over a drop - land under its panel at %s (edge %.0f, %.0fu behind)",
+			q.tostring(), SoloVecStr(lf), up.pos.z, r + 12.0))
+		return lf
+	}
+	return null
+}
+
 // Open portal pairs usable as shortcuts: [ { from, entry, exit } ]
 ::SoloPortalEdges <- function() {
 	local out = [], pairs = {}
@@ -683,7 +724,13 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		// exits: a wall portal anywhere up a wall drops us onto whatever is below in front of it (no fall damage -
 		// mp_coop_wall_block: a portal high on the far wall was searched only 160u down, found nothing and the pair
 		// was left out); a slanted one facing up (a 45 degree panel) pushes us out forwards and up, landing ahead of it
-		if (fabs(nq.z) < 0.5) exit = SoloFindFloor(qo.x + nq.x * 36, qo.y + nq.y * 36, qo.z + 8, qo.z - SOLO_MAX_DROP)
+		if (fabs(nq.z) < 0.5) {
+			exit = SoloFindFloor(qo.x + nq.x * 36, qo.y + nq.y * 36, qo.z + 8, qo.z - SOLO_MAX_DROP)
+			// straight down into goo or a pit: no exit that way (the edge led the search into the hazard, where it
+			// stopped - report 27); try steering back under the panel the portal is on
+			if (exit != null && SoloInHazard(exit)) exit = null
+			if (exit == null && entry != null) exit = SoloWallExitUnderLanding(q)
+		}
 		else if (nq.z < -0.9) exit = SoloFindFloor(qo.x, qo.y, qo.z - 40, qo.z - SOLO_MAX_DROP)
 		else if (nq.z < -0.5) {
 			// slanted, facing down (a 45 degree ceiling panel): we come out forwards and down. Right under its middle the
