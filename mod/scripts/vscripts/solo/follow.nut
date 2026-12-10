@@ -66,6 +66,18 @@
 		SoloFollow.waitLand = true
 		return true
 	}
+	// riding a beam that goes up past the human's floor: the bot is still below it, so there is no way off yet - the next
+	// plan (SOLO_FOLLOW_GAP later) gets off once it is level (bot.nut SoloBotGoToThen). mp_coop_tbeam_end: the bot in
+	// the vertical beam out of the floor portal, 70-95u below the ledge the human stood on - both searches ran while it
+	// rose and the follow stopped with the bot hanging in the beam
+	local inf = SoloFunnelInside(Solo.bot)
+	if (inf != null && inf.seg.f.z > 0.7 && inf.seg.s.z + inf.seg.f.z * inf.seg.len > dest.z + 48 &&
+		dest.z > Solo.bot.GetOrigin().z + 24) {
+		SoloLog("follow: the beam carries the bot up to the human's floor - planning again once it is level")
+		SoloFollow.goal = null
+		SoloFollow.wide = false
+		return true
+	}
 	if (!SoloFollow.wide) {
 		SoloFollow.wide = true
 		SoloLog("follow: no way to the human - searching wider (" + SOLO_FOLLOW_WIDE_NODES + " nodes)")
