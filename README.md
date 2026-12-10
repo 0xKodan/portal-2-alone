@@ -57,7 +57,7 @@ The mod binds these keys once, on the first solo map; after that they are yours 
 |---|---|
 | H | Swap (Atlas <-> P-body) |
 | N | Action stack: press once to queue the following pings, press again to run them in order |
-| ALT | Hold while pinging during stacking to have the bot do that ping right away instead of queueing it |
+| SHIFT | Hold while pinging during stacking to have the bot do that ping right away instead of queueing it |
 | B | Stop the bot (a running stack stops and stays). While stacking: tap to take the last action off, hold to empty the stack |
 | TAB | Hold to see the bot's view (split screen) |
 | F8 | Bug report: opens a window over the pause menu. Pick the map where the problem happened (from the last 8 maps you played), then describe what went wrong. Send uploads your note and the mod's own log lines from that map (nothing else from your console, and Windows user names in paths are masked) to the developer's report server, and shows a report number. If sending fails, the same text is saved on your desktop instead (`Portal 2 Alone bug report <date time>.txt`) |

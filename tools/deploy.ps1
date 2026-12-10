@@ -32,7 +32,7 @@ $options = if (Test-Path $optionsFile) { Get-Content -Raw $optionsFile } else { 
 
 Remove-Owned
 if ($Uninstall) {
-    # the keys the mod bound go back to the game (B H N ALT F8 unbound, TAB +remote_view), as the release's uninstaller does
+    # the keys the mod bound go back to the game (B H N SHIFT F8 unbound, TAB +remote_view), as the release's uninstaller does
     $cfg = Join-Path $GameDir 'portal2\cfg\config.cfg'
     if (Test-Path $cfg) {
         $q = [char]34
