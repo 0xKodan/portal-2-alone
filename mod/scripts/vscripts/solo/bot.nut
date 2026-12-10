@@ -2202,6 +2202,12 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		// the line looked clear, but the shot did not open the portal at the target: the game's own shot says it is
 		// hidden from here after all - walk to a spot elsewhere that sees it and shoot once more
 		local near = ok && p != null && (p.GetOrigin() - a.pos).Length() < 64
+		// the game's placement correction can move it further than that on the very surface aimed at (mp_coop_tbeam_end:
+		// a ping 60u above the floor opened at 128, 68u up) - another spot would get the same fit, so that is a hit too
+		if (!near && ok && p != null) {
+			local pn = p.GetForwardVector(), d = p.GetOrigin() - a.pos
+			near = pn.Dot(a.normal) > 0.98 && fabs(d.Dot(pn)) < 4.0 && d.Length() < 128
+		}
 		// (once per order - also after a walk to a spot to shoot from: a miss from there went unnoticed and the next
 		// order shot again from the same spot)
 		if (!near && "ping" in a && !("missRetry" in a.ping)) {
