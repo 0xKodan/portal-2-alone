@@ -336,6 +336,17 @@
 	SoloBotVel(Vector(want.x, want.y, v.z))
 }
 
+// Getting into the beam failed. A ride ordered by a funnel ping tries other ways in after this (fallback in its
+// waypoint): only the last try tells the player in chat.
+::SoloFunnelInFail <- function(w, msg) {
+	if ("fallback" in w && w.fallback) {
+		SoloLog("funnel: " + msg + " - trying another way in")
+		SoloBotMoveDone(false, "")
+		return
+	}
+	SoloBotMoveFail("funnel_no_path", msg)
+}
+
 // ---- riding (bot.nut SoloBotTickMove hands "funnel" waypoints here). Phases: in (walk / jump into the beam), ride
 // (let it carry us to the exit point), out (push sideways out of the beam), down (fall onto the exit floor).
 // a1 null: ride to wherever it goes and stay in.
@@ -353,15 +364,27 @@
 			if (w.a1 == null) { SoloBotFinishFunnelRide(m, "봇: 유도 터널 탑승"); return }
 			return
 		}
-		if (t - m.fpT > 8.0) { SoloBotMoveFail("funnel_no_path", "봇이 유도 터널에 못 들어감"); return }
+		if (t - m.fpT > 8.0) { SoloFunnelInFail(w, "봇이 유도 터널에 못 들어감"); return }
 		if ("leapSeg" in w) {
 			// The beam can already slow the fall while the centre of the body is still outside its radius.
 			if (m.fpJ != 0.0 && t - m.fpJ > 2.5) {
-				SoloBotMoveFail("funnel_no_path", "봇이 유도 터널에 못 들어감")
+				SoloFunnelInFail(w, "봇이 유도 터널에 못 들어감")
 				return
 			}
 			if (m.fpJ == 0.0 && SoloOnGround(bot)) {
-				if (!SoloFunnelCanLeap(o, w.leapSeg)) { SoloBotMoveFail("funnel_no_path", "봇이 유도 터널로 뛸 자리를 못 찾음"); return }
+				if (!SoloFunnelCanLeap(o, w.leapSeg)) {
+					// The walk hands over once near the takeoff spot, so the body can stop short of or slide past the
+					// spot the search checked: step onto it before giving up (mp_coop_tbeam_catch_grind_1).
+					local d = SoloFlat(wp.pos - o)
+					if (d.Length() > 6) {
+						local speed = d.Length() * 6.0
+						local want = SoloNorm(d) * (speed < SOLO_WALK_SPEED ? speed : SOLO_WALK_SPEED)
+						SoloBotVel(Vector(want.x, want.y, v.z))
+						return
+					}
+					SoloFunnelInFail(w, "봇이 유도 터널로 뛸 자리를 못 찾음")
+					return
+				}
 				m.fpJ = t
 				v.z = SOLO_JUMP_SPEED
 				SoloLog("funnel: jumping into vertical beam from " + SoloVecStr(o))
@@ -709,7 +732,7 @@
 			SoloBotFollow(path, goal, function(ok) : (chain) { if (!ok) SoloBotRideFunnelFromFloor(chain) })
 		}, function(p) : (chain, sg) {
 			if (!SoloFunnelCanLeap(p, sg)) return null
-			return { pos = p, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, leapSeg = sg } }
+			return { pos = p, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, leapSeg = sg, fallback = true } }
 		})
 		return
 	}
@@ -758,7 +781,7 @@
 	local best = picks[i]
 	SoloLog("funnel ping: get in from " + SoloVecStr(best) + " (spot " + (i + 1) + " of " + picks.len() + ")")
 	::SoloReplanBudget = 1
-	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, Q = best } }],
+	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = chain, a1 = null, Q = best, fallback = true } }],
 		function(ok) : (chain, picks, i) { if (!ok && SoloFunnelInside(Solo.bot) == null) SoloBotRideFunnelTry(chain, picks, i + 1) })
 }
 
