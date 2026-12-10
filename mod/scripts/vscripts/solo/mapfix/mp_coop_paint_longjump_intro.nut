@@ -214,7 +214,10 @@ Solo.tickFns.append(SoloLjGuardTick)
 // (z 384, three brushes side by side), the landing far below on the other side. It is the only way on, and found the
 // ordinary way the search took 10-20 s to probe its way along the strip to it - name the lane so it is probed first
 // (longjump.nut). Down its middle: the run is straight and the body stays clear of both edges.
+// (From the pit room, or from the walkway itself: a follow stops the bot short of the human, out on the walkway -
+// report 41, at y -1169 - and the lane was not named from there.)
 ::SoloMapLongjumps = function(from, goal) {
-	if (goal.y < -736 || from.y < -2000 || from.y > -1250 || from.x < -1600 || from.x > 700 || fabs(from.z - 384) > 48) return null
+	if (goal.y < -736 || from.y < -2000 || from.x < -1600 || from.x > 700 || fabs(from.z - 384) > 48) return null
+	if (from.y > -1250 && (from.y > -744 || fabs(from.x) > 80)) return null
 	return [{ a = Vector(0, -1896, 384), b = Vector(0, -744, 384) }]
 }
