@@ -1044,7 +1044,12 @@
 	SoloBotDoorsOpenSearch(from, dest, retry, fail)
 }
 
-// Search again with every closed door taken as open: the first closed door on that way is the one to wait at
+// Search again with every closed door taken as open: the first closed door on that way is the one to wait at.
+// A way found with no closed door on it needs none of them: the world opened up between the two searches (mp_coop_start,
+// report 46: the human stepped on the button of the blue airlock - telescoping panels and a func_brush, no tracked door
+// - while the first search ran; it ended PARTIAL in front of the airlock, the doors-open search 0.2s later walked
+// through, and the bot went to the closest spot and stopped with "no way"). Search again normally, once per goal.
+::SoloDoorsOpenRetried <- null   // { dest, t } of the last such search again
 ::SoloBotDoorsOpenSearch <- function(from, dest, retry, fail) {
 	local any = false
 	foreach (d, open in SoloDoors)
@@ -1055,6 +1060,15 @@
 	::SoloPathDoorsOpenNext = true
 	SoloPathStart(from, dest, function(path, part) : (dest, retry, fail) {
 		local hit = path != null ? SoloDoorOnPath(path) : null
+		if (hit == null && path != null) {
+			local r = ::SoloDoorsOpenRetried
+			if (r == null || (r.dest - dest).Length() > 1.0 || Time() - r.t > 5.0) {
+				::SoloDoorsOpenRetried = { dest = dest, t = Time() }
+				SoloLog("doors-open search: no closed door on the way - the way opened, search again")
+				retry()
+				return
+			}
+		}
 		if (hit == null) { SoloLog("doors-open search: " + (path == null ? "no way either" : "no closed door on the way")); fail(); return }
 		local before = path.slice(0, hit.i + 1)
 		SoloLog("doors-open search: the way goes through closed door " + hit.door)
