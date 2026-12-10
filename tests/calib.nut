@@ -33,8 +33,8 @@ if (!("SoloHudOrig" in getroottable())) ::SoloHudOrig <- SoloHud
 		EntFire("eventlisten_gestures", "Enable")
 		CW(t, 0.5); break
 	case 5:
-		SoloServerCmd("cmd1 taunt smallWave")   // the human waves; the plugin reports it, the bot answers
-		CW(t, 6.0); break
+		SoloServerCmd("cmd1 taunt smallWave")   // the human waves; the plugin reports it, the bot answers once it is over
+		CW(t, 9.0); break
 	case 6:
 		SoloTest("waves" in C, "calib_bot_waves_back", "gesture counter hit max: " + ("waves" in C))
 		C.stage = 30; break
