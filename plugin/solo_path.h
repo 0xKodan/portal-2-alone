@@ -28,6 +28,8 @@ static constexpr float WALK_SPEED = 175.0f;
 static constexpr float GRAVITY = 600.0f;
 static constexpr float FUNNEL_R = 55.0f;
 static constexpr float FUNNEL_JUMP = 36.0f + 44.0f + 55.0f - 16.0f;
+// how far below the body's centre a beam can be dropped into off a ledge (funnel.nut SOLO_FUNNEL_DROP)
+static constexpr float FUNNEL_DROP = 600.0f;
 static constexpr float GEL_SPEED = 485.0f;
 // propulsion paint (propulsion.nut SOLO_PROPULSION_*)
 static constexpr float PROP_MAX = 800.0f;
@@ -1009,11 +1011,11 @@ struct SearchState {
                     ok = delta.z >= -24.0f && delta.z < FUNNEL_JUMP && !Trace(f + Vec{ 0.0f, 0.0f, 36.0f }, A).hit;
                 }
             }
-            if (!ok && v.z < 0.0f && v.z > -220.0f && h < FUNNEL_R + 40.0f) {
+            if (!ok && v.z < 0.0f && v.z > -FUNNEL_DROP && h < FUNNEL_R + 40.0f) {
                 Vec dummy; bool dob = false;
                 if (!FindFloor(A.x, A.y, c.z - 30.0f, A.z + FUNNEL_R, dummy, dob)) ok = true;
             }
-            if (!ok && beside && v.z < 16.0f && v.z > -220.0f && h >= FUNNEL_R + 40.0f && h < FUNNEL_R + 160.0f) {
+            if (!ok && beside && v.z < 16.0f && v.z > -FUNNEL_DROP && h >= FUNNEL_R + 40.0f && h < FUNNEL_R + 160.0f) {
                 Vec dummy; bool dob = false;
                 if (!FindFloor(A.x, A.y, c.z - 30.0f, A.z + FUNNEL_R, dummy, dob)) {
                     Vec over = { A.x, A.y, c.z + 24.0f };
