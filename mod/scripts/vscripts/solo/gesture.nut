@@ -75,8 +75,11 @@ SoloProgress.waiters.append(function() { SoloGestureSync() })
 	local team = false
 	foreach (n in SOLO_TEAM_TAUNTS) if (n == name) team = true
 	SoloLog("taunt from client " + client + ": " + name + (mirror || team ? " -> bot answers" : ""))
-	if (team && client == 0) { SoloTeamTauntAnswer(name); return }
-	if (!mirror || client != 0) return
+	// the human's own key gives client -1 (the plugin's command client is unset for it), a test's "cmd1" 0, the
+	// bot's "cmd2" 1
+	local human = client <= 0
+	if (team && human) { SoloTeamTauntAnswer(name); return }
+	if (!mirror || !human) return
 	SoloTaunt.copy++
 	SoloTauntCopyWait(SoloTaunt.copy, name, now, dur, null)
 }
