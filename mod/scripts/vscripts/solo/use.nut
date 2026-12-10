@@ -198,7 +198,8 @@
 	hooked = {}, dropHooked = {},
 	ent = null, entT = 0.0, by = null, byT = 0.0,
 	botCube = null, botT = 0.0,
-	holder = {}, lostSince = {}, lastScan = -100.0
+	holder = {}, lostSince = {}, lastScan = -100.0,
+	dropped = {}   // cube -> Time() of its last OnPhysGunDrop
 }
 ::SoloHookCubePickup <- function(cube) {
 	if (cube == null || !cube.IsValid()) return
@@ -231,6 +232,7 @@
 }
 ::SoloOnCubeDropped <- function(cube) {
 	local e = SoloPickEvents
+	if (cube != null) e.dropped[cube] <- Time()
 	if (cube in e.holder) {
 		if (Time() < e.holder[cube].lockUntil) return
 		delete e.holder[cube]
@@ -281,7 +283,7 @@
 // placeAt (or null): set the cube down exactly there right after letting go. Dropped where it overlaps a
 // floor button, the physics pops it up into the bot's face - which also looked like "still held".
 ::SoloBotDrop <- function(onDone, placeAt) {
-	local cube = SoloUse.held
+	local cube = SoloUse.held, dropT = Time()
 	SoloBotCmd("+use")
 	SoloServerCmdDelayed("cmd2 -use", 0.1)
 	if (placeAt != null) SoloLater(0.08, function() : (cube, placeAt) {
@@ -296,10 +298,21 @@
 		local a = SoloEyeAngles("bot")
 		SoloBotCmd(format("setang -10 %.2f 0", a.y))
 	})
-	SoloLater(0.6, function() : (cube, onDone) {
+	// Geometry alone (SoloHolding: hold point within 44) misreads a cube set down close in front of the bot - a button
+	// 56u ahead left it 43.6 from the hold point (report 47, mp_coop_start): "can't put it down" with the cube on the
+	// button, then "dropped it!" a second later. The engine's OnPhysGunDrop since this drop, or the cube resting on
+	// the spot it was set down at, settles it.
+	SoloLater(0.6, function() : (cube, onDone, placeAt, dropT) {
+		local e = SoloPickEvents, why = ""
+		local evDrop = cube != null && (cube in e.dropped) && e.dropped[cube] >= dropT - 0.05
+		local onSpot = placeAt != null && cube != null && cube.IsValid() && SoloFlat(cube.GetOrigin() - placeAt).Length() < 24
+			&& fabs(cube.GetOrigin().z - placeAt.z) < 48 && SoloCubeHeldBy(Solo.bot) != cube
 		local ok = !SoloHolding(cube)
+		if (!ok && evDrop) { ok = true; why = " (drop event)" }
+		else if (!ok && onSpot) { ok = true; why = " (rests on the set-down spot)" }
+		if (cube in e.dropped) delete e.dropped[cube]
 		if (ok) SoloUse.held = null
-		SoloLog("bot drop " + cube + " ok=" + ok + (cube != null && cube.IsValid() ? " hold err " + SoloHoldError(cube) : ""))
+		SoloLog("bot drop " + cube + " ok=" + ok + why + (cube != null && cube.IsValid() ? " hold err " + SoloHoldError(cube) : ""))
 		if (onDone != null) onDone(ok)
 	})
 }
