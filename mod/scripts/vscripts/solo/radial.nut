@@ -320,9 +320,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 
 ::SoloRadialOverride <- null   // map fixes: function(sig) -> true when it handled the ping
 ::SoloLookAt <- function(sig, target) {
-	// The ping menu can't target a lever directly: its trace hits the wall behind it.
-	local lever = SoloSigLever(sig)
-	if (lever != null) { SoloBot.lookAfterMove = null; SoloFireClearResume(); SoloUseCancel(); SoloUse.reach = null; SoloLog("look ping on a lever -> pull it"); SoloBotPullLever(lever); return }
+	// (a lever is pulled only by its own ping, lever_pull - the plugin's "Entity.SoloLever" menu; a look near one just looks)
 	if (SoloBotMoving()) {
 		SoloBot.lookAfterMove = target
 		SoloLog("look: queued " + SoloVecStr(target) + " for after move")
@@ -362,8 +360,6 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		return
 	}
 	if (sig.cmd.find("button") == 0) {   // button_press, button_tall_press ...
-		local lever = SoloSigLever(sig)   // the ping menu's "pull the lever" comes as button_tall_press
-		if (lever != null) { SoloBotPullLever(lever); return }
 		local btn = SoloSigEntity(sig, SOLO_PEDESTAL_CLASSES, 96)
 		if (btn == null) btn = SoloSigEntity(sig, SOLO_FLOOR_BUTTON_CLASSES, 96)
 		if (btn == null) { SoloHud("가리킨 버튼을 찾지 못함", 1.2); return }

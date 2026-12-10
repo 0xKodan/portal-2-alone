@@ -39,9 +39,9 @@
 // a stacked wait's seconds (its own, from the wheel, or the countdown's)
 ::SoloWaitSecs <- function(it) { return ("secs" in it) ? it.secs : SOLO_COUNTDOWN_SECS }
 ::SoloRadialWaitSecs <- 0   // set by the plugin right before a countdown ping (1..9; 0: none)
-// the lever's own ping (lever_pull), or a button or look ping at a lever: the bot pulls it (radial.nut)
+// only the lever's own ping (lever_pull) pulls it (radial.nut); a look or button ping near a lever stays what it is
 ::SoloSigPullsLever <- function(sig) {
-	return (sig.cmd == "lever_pull" || sig.cmd.find("button") == 0 || sig.cmd == "look") && SoloSigLever(sig) != null
+	return sig.cmd == "lever_pull" && SoloSigLever(sig) != null
 }
 
 // The "now" key (Alt by default, +solo_now: solo_binds.cfg) held in stack mode: a ping is done at once, not stacked;
