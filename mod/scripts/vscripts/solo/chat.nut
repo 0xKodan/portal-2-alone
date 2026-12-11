@@ -11,11 +11,6 @@
 // Korean name ("동행 봇" showed as "동행 "), so the space is what gets cut. (English names keep every character.)
 ::SOLO_CHAT_NAME <- "동행 봇 "
 ::SOLO_CHAT_NAME_EN <- "Companion Bot"
-// Seconds before the same message key may be said again (a replanning loop must not flood the chat).
-::SOLO_CHAT_COOLDOWN <- 4.0
-
-::SoloChatLast <- {}
-
 // The second player's name is sent when it joins, so a name2 set at script load (before the join, on every map
 // change) is lost and the chat shows "split"/"empty". It is set once both players are there instead - first to
 // something else, because name2 already holds the name and setting the same value sends nothing.
@@ -133,15 +128,13 @@ Solo.tickFns.append(SoloChatNameTick)
 ::SOLO_CHAT_GAP <- 1.0
 ::SoloChatAnyT <- -100.0
 
-// Say the line of `key`; the same key is quiet for SOLO_CHAT_COOLDOWN seconds.
+// Say the line of `key` (only the SOLO_CHAT_GAP after any line keeps it quiet).
 ::SoloBrief <- function(key) {
 	if (!(key in SOLO_CHAT_LINES)) { SoloLog("chat: unknown key " + key); return }
 	// the level is ending (badge.nut SoloLevelEnd): a walk or search cut short by the end scene is no failure to report
 	if (::SoloLevelEnding) { SoloLog("chat: " + key + " kept quiet (level ending)"); return }
 	local t = Time()
-	if (key in SoloChatLast && t - SoloChatLast[key] < SOLO_CHAT_COOLDOWN) return
 	if (t - ::SoloChatAnyT < SOLO_CHAT_GAP) return
-	SoloChatLast[key] <- t
 	::SoloChatAnyT = t
 	SoloSay(SoloL(SOLO_CHAT_LINES[key], key in SOLO_CHAT_LINES_EN ? SOLO_CHAT_LINES_EN[key] : SOLO_CHAT_LINES[key]))
 }
