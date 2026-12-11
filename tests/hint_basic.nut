@@ -1,5 +1,5 @@
-// Hint engine (solo/hint.nut) on its own data: the first ask gives level 1, an ask within SOLO_HINT_REPEAT only pings
-// again, a later ask gives level 2, a pressed button (fired condition) moves to the next step, past the last level the
+// Hint engine (solo/hint.nut) on its own data: the first ask gives level 1, an ask within SOLO_HINT_REPEAT is
+// ignored, a later ask gives level 2, a pressed button (fired condition) moves to the next step, past the last level the
 // last hint comes again, all steps done gives the finish line. Screenshot of the bot's hint ping: hb_ping.
 ::HB_BTN <- { cls = "prop_floor_button", at = Vector(-10112, -960, 3) }
 ::HB <- { stage = 0, until = 0.0, btn = null }
@@ -27,7 +27,7 @@
 		HBW(t, 2.0); break
 	case 2:
 		SoloServerCmd("jpeg hb_ping 80")
-		SoloCmd_Hint()   // 2 s later: within 5 s - the same ping
+		SoloCmd_Hint()   // 2 s later: within 5 s - ignored
 		SoloTest(SoloHint.level.s1 == 1, "hint_repeat_within_window", HBLog())
 		HBW(t, 6.0); break
 	case 3:

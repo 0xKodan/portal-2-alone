@@ -1,7 +1,7 @@
 // Hints: asked with the hint key (J, solo_key hint -> SoloCmd_Hint). The bot answers as a partner thinking aloud: a line
 // or two in the chat and its own ping on the thing that matters (shown as the partner's ping, solo_pingshow). Asked
-// again later, it gets more specific, up to near the answer; asked again within SOLO_HINT_REPEAT seconds it only shows
-// the same ping again (a key pressed twice must not jump to the answer). Hints have nothing to do with the no-swap badge.
+// again later, it gets more specific, up to near the answer; asked again within SOLO_HINT_REPEAT seconds it does nothing
+// (a key pressed twice must not jump to the answer). Hints have nothing to do with the no-swap badge.
 //
 // The engine knows no map. Each supported map has its data in solo/hints/<map>.nut (::SOLO_HINT_DATA, a SOLO_ name so
 // a reload takes edited data): an ordered list of steps, each with the condition that puts it behind the players and
@@ -22,7 +22,7 @@
 //            { all = [<cond>, ...] }  { any = [<cond>, ...] }  { not = <cond> }
 //            { ever = <cond> } (true from the first time it holds)  { fn = function() { return true } }
 
-::SOLO_HINT_REPEAT <- 5.0       // an ask within this many seconds of the last hint shows the same ping again
+::SOLO_HINT_REPEAT <- 5.0       // an ask within this many seconds of the last hint is ignored
 ::SOLO_HINT_LINE_GAP <- 2.2     // seconds between the lines of one hint
 ::SOLO_HINT_TICK <- 0.25
 
@@ -229,10 +229,9 @@ Solo.tickFns.append(SoloHintTick)
 	if (d == null) { SoloLog("hint: no hint data for " + GetMapName()); SoloHintSay([SOLO_HINT_LINES.none]); return }
 	SoloHintUpdate()
 	local id = SoloHint.step < d.steps.len() ? d.steps[SoloHint.step].id : "(finish)"
-	// asked again right after: the same ping once more, no new line
+	// asked again right after: nothing (a key pressed twice must not jump to the next hint)
 	if (t - SoloHint.lastT < SOLO_HINT_REPEAT && SoloHint.lastStep == id && SoloHint.lastHint != null) {
-		SoloLog("hint: asked again within " + SOLO_HINT_REPEAT + "s - the same ping (step " + id + ")")
-		if ("ping" in SoloHint.lastHint) SoloHintPing(SoloHint.lastHint.ping)
+		SoloLog("hint: asked again within " + SOLO_HINT_REPEAT + "s - ignored (step " + id + ")")
 		return
 	}
 	local hints = SoloHint.step < d.steps.len() ? d.steps[SoloHint.step].hints : ("finish" in d ? d.finish : null)
