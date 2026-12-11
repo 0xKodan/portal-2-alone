@@ -11,8 +11,11 @@
 //     steps = [ { id = "door1", done = <cond>, keep = false (optional: not latched, checked anew), hints = [<hint>, ...] }, ... ]
 //     finish = [<hint>, ...]   (optional: once every step is done; else a generic "to the exit" line)
 //   }
-//   <hint> = { say = [["한국어", "English"], ...], ping = <ping> (optional), skip = <cond> (optional: passed over while it
-//              holds, so a player who already did what it says gets the next one; the last hint is never passed over) }
+//   <hint> = { say = [["한국어", "English"], ...], ping = <ping> or [<ping>, ...] (optional; a list is pinged one by one,
+//              SOLO_HINT_PING_GAP apart), skip = <cond> (optional: passed over while it holds, so a player who already did
+//              what it says gets the next one; the last hint is never passed over),
+//              alts = [{ when = <cond>, say = ..., ping = ... }, ...] (optional: the first alt whose when holds gives its
+//              say and ping in place of the hint's own, e.g. when the bot went ahead instead of the human) }
 //   <ping> = { at = <ref> or Vector, off = Vector (optional, added to the point), icon = "look" (the radial command
 //              whose icon shows: look, move_here, box_pickup, button_press, portal_place_floor ...), normal = Vector }
 //   <ref>  = "targetname" or { cls = "prop_floor_button", at = Vector(...) } (the nearest of that class within 64u)
@@ -23,9 +26,10 @@
 
 ::SOLO_HINT_LINE_GAP <- 2.2     // seconds between the lines of one hint
 ::SOLO_HINT_TICK <- 0.25
+::SOLO_HINT_PING_GAP <- 0.7     // seconds between the pings of a ping list
 
 // the maps with hint data (solo/hints/<map>.nut)
-::SOLO_HINT_MAPS <- ["mp_coop_doors"]
+::SOLO_HINT_MAPS <- ["mp_coop_doors", "mp_coop_race_2"]
 ::SOLO_HINT_DATA <- null
 
 ::SOLO_HINT_LINES <- {
@@ -51,7 +55,8 @@
 	lastHint = null,
 	asks = 0,          // asks on this map (logged, in the F8 dump)
 	next = 0.0,
-	sayQ = []          // lines still to say: { t, text }
+	sayQ = [],         // lines still to say: { t, text }
+	pingQ = []         // pings still to show: { t, ping }
 }
 
 ::SoloHintRefKey <- function(ref) {
@@ -171,11 +176,20 @@
 		::SoloChatAnyT = t   // the bot's briefings wait for the hint (chat.nut SOLO_CHAT_GAP)
 		SoloSay(q.text)
 	}
+	if (SoloHint.pingQ.len() > 0 && t >= SoloHint.pingQ[0].t) {
+		local p = SoloHint.pingQ[0].ping
+		SoloHint.pingQ.remove(0)
+		SoloHintPingOne(p, false)
+	}
 	if (::SOLO_HINT_DATA == null || !Solo.ready || t < SoloHint.next) return
 	SoloHint.next = t + SOLO_HINT_TICK
+	// hint conditions are checked every tick too, so their ever latches see what happens between asks
 	foreach (s in ::SOLO_HINT_DATA.steps) {
 		SoloHintHookCond(s.done)
-		foreach (h in s.hints) if ("skip" in h) SoloHintHookCond(h.skip)
+		foreach (h in s.hints) {
+			if ("skip" in h) { SoloHintHookCond(h.skip); SoloHintCond(h.skip) }
+			if ("alts" in h) foreach (a in h.alts) { SoloHintHookCond(a.when); SoloHintCond(a.when) }
+		}
 	}
 	SoloHintUpdate()
 }
@@ -195,6 +209,16 @@ Solo.tickFns.append(SoloHintTick)
 	return { pos = pos, normal = "normal" in p ? p.normal : Vector(0, 0, 1), ent = ent }
 }
 ::SoloHintPing <- function(p) {
+	SoloHint.pingQ = []
+	if (p == null) return
+	if (typeof p != "array") { SoloHintPingOne(p, true); return }
+	local t = Time()
+	foreach (i, x in p) {
+		if (i == 0) SoloHintPingOne(x, true)
+		else SoloHint.pingQ.append({ t = t + i * SOLO_HINT_PING_GAP, ping = x })
+	}
+}
+::SoloHintPingOne <- function(p, face) {
 	if (p == null) return
 	local a = SoloHintPingAt(p)
 	if (a == null) return
@@ -202,7 +226,7 @@ Solo.tickFns.append(SoloHintTick)
 	SoloServerCmd(format("cmd2 solo_pingshow signify %s %d 0.00 %.2f %.2f %.2f %.3f %.3f %.3f", icon, a.ent,
 		a.pos.x, a.pos.y, a.pos.z, a.normal.x, a.normal.y, a.normal.z))
 	// a partner who is free looks at what it points out; one on an order keeps on with it
-	if (!SoloBotOrderGoesOn()) SoloBotFace(a.pos)
+	if (face && !SoloBotOrderGoesOn()) SoloBotFace(a.pos)
 }
 
 // Lines in order, SOLO_HINT_LINE_GAP apart (a new answer drops lines of the last one not said yet)
@@ -211,7 +235,16 @@ Solo.tickFns.append(SoloHintTick)
 	local t = Time()
 	foreach (i, l in lines) SoloHint.sayQ.append({ t = t + i * SOLO_HINT_LINE_GAP, text = SoloL(l[0], l[1]) })
 }
+// the say and ping of a hint: its own, or those of its first alt whose when holds
+::SoloHintPick <- function(h) {
+	if ("alts" in h) foreach (i, a in h.alts) if (SoloHintCond(a.when)) {
+		SoloLog("hint: alt " + (i + 1) + " of the hint")
+		return { say = "say" in a ? a.say : ("say" in h ? h.say : []), ping = "ping" in a ? a.ping : ("ping" in h ? h.ping : null) }
+	}
+	return h
+}
 ::SoloHintGive <- function(h, extra) {
+	h = SoloHintPick(h)
 	local lines = []
 	if ("say" in h) foreach (l in h.say) lines.append(l)
 	// the extra line goes in front of the first line, as one message
@@ -220,7 +253,7 @@ Solo.tickFns.append(SoloHintTick)
 		else lines.append(extra)
 	}
 	SoloHintSay(lines)
-	if ("ping" in h) SoloHintPing(h.ping)
+	SoloHintPing("ping" in h ? h.ping : null)
 }
 
 ::SoloCmd_Hint <- function() {
