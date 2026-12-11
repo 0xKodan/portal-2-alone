@@ -12,7 +12,8 @@
 //     steps = [ { id = "door1", done = <cond>, keep = false (optional: not latched, checked anew), hints = [<hint>, ...] }, ... ]
 //     finish = [<hint>, ...]   (optional: once every step is done; else a generic "to the exit" line)
 //   }
-//   <hint> = { say = [["한국어", "English"], ...], ping = <ping> (optional) }
+//   <hint> = { say = [["한국어", "English"], ...], ping = <ping> (optional), skip = <cond> (optional: passed over while it
+//              holds, so a player who already did what it says gets the next one; the last hint is never passed over) }
 //   <ping> = { at = <ref> or Vector, off = Vector (optional, added to the point), icon = "look" (the radial command
 //              whose icon shows: look, move_here, box_pickup, button_press, portal_place_floor ...), normal = Vector }
 //   <ref>  = "targetname" or { cls = "prop_floor_button", at = Vector(...) } (the nearest of that class within 64u)
@@ -26,13 +27,13 @@
 ::SOLO_HINT_TICK <- 0.25
 
 // the maps with hint data (solo/hints/<map>.nut)
-::SOLO_HINT_MAPS <- []
+::SOLO_HINT_MAPS <- ["mp_coop_doors"]
 ::SOLO_HINT_DATA <- null
 
 ::SOLO_HINT_LINES <- {
 	none = ["여긴 저도 처음 와 봐서 뭘 해야 할지 잘 모르겠어요.", "I've never been here before either, so I'm not sure what to do."],
 	finish = ["이제 출구로 가면 될 것 같아요.", "I think we just need to head for the exit now."],
-	last = ["제가 생각나는 건 이게 다예요.", "That's all I can think of."],
+	last = ["더 이상 드릴 힌트가 없어요.", "I don't have any more hints."],
 	not_ready = ["잠깐만요, 아직 주변을 둘러보는 중이에요.", "Hold on, I'm still looking around."]
 }
 
@@ -174,7 +175,10 @@
 	}
 	if (::SOLO_HINT_DATA == null || !Solo.ready || t < SoloHint.next) return
 	SoloHint.next = t + SOLO_HINT_TICK
-	foreach (s in ::SOLO_HINT_DATA.steps) SoloHintHookCond(s.done)
+	foreach (s in ::SOLO_HINT_DATA.steps) {
+		SoloHintHookCond(s.done)
+		foreach (h in s.hints) if ("skip" in h) SoloHintHookCond(h.skip)
+	}
 	SoloHintUpdate()
 }
 Solo.tickFns.append(SoloHintTick)
@@ -240,6 +244,10 @@ Solo.tickFns.append(SoloHintTick)
 	}
 	local lv = id in SoloHint.level ? SoloHint.level[id] : 0
 	local extra = null
+	while (lv < hints.len() - 1 && "skip" in hints[lv] && SoloHintCond(hints[lv].skip)) {
+		SoloLog("hint: step " + id + " level " + (lv + 1) + " passed over (already done)")
+		lv++
+	}
 	if (lv >= hints.len()) { lv = hints.len() - 1; extra = SOLO_HINT_LINES.last }
 	SoloHint.level[id] <- lv + 1
 	SoloLog("hint: step " + id + " level " + (lv + 1) + "/" + hints.len() + " (ask " + SoloHint.asks + ")")
