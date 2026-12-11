@@ -18,7 +18,8 @@
 //              say and ping in place of the hint's own, e.g. when the bot went ahead instead of the human) }
 //   <ping> = { at = <ref> or Vector, off = Vector (optional, added to the point), icon = "look" (the radial command
 //              whose icon shows: look, move_here, box_pickup, button_press, portal_place_floor ...), normal = Vector }
-//   <ref>  = "targetname" or { cls = "prop_floor_button", at = Vector(...) } (the nearest of that class within 64u)
+//   <ref>  = "targetname" or { cls = "prop_floor_button", at = Vector(...), r = 64 (optional) } (the nearest of that class
+//            within r of the point; a big r finds a cube that was carried away)
 //   <cond> = { fired = <ref>, output = "OnPressed", unfire = "OnUnPressed" (optional: the output that undoes it) }
 //            { area = [Vector mins, Vector maxs], who = "any" | "both" | "human" | "bot" }
 //            { all = [<cond>, ...] }  { any = [<cond>, ...] }  { not = <cond> }
@@ -29,7 +30,8 @@
 ::SOLO_HINT_PING_GAP <- 0.7     // seconds between the pings of a ping list
 
 // the maps with hint data (solo/hints/<map>.nut)
-::SOLO_HINT_MAPS <- ["mp_coop_doors", "mp_coop_race_2"]
+::SOLO_HINT_MAPS <- ["mp_coop_doors", "mp_coop_race_2", "mp_coop_laser_2", "mp_coop_rat_maze", "mp_coop_laser_crusher",
+	"mp_coop_teambts"]
 ::SOLO_HINT_DATA <- null
 
 ::SOLO_HINT_LINES <- {
@@ -70,7 +72,7 @@
 	if (key in SoloHint.refs && SoloHint.refs[key] != null && SoloHint.refs[key].IsValid()) return SoloHint.refs[key]
 	local e = null
 	if (typeof ref == "string") e = Entities.FindByName(null, ref)
-	else e = Entities.FindByClassnameNearest(ref.cls, ref.at, 64)
+	else e = Entities.FindByClassnameNearest(ref.cls, ref.at, "r" in ref ? ref.r : 64)
 	if (e == null) SoloLog("hint: no entity for " + key)
 	SoloHint.refs[key] <- e
 	return e
