@@ -1,5 +1,5 @@
-// Hint engine (solo/hint.nut) on its own data: the first ask gives level 1, an ask within SOLO_HINT_REPEAT gets
-// the same hint, a later ask gives level 2, a pressed button (fired condition) moves to the next step, past the last level the
+// Hint engine (solo/hint.nut) on its own data: the first ask gives level 1, every ask (even a quick one) gives the
+// next level, a pressed button (fired condition) moves to the next step, past the last level the
 // last hint comes again, all steps done gives the finish line. Screenshot of the bot's hint ping: hb_ping.
 ::HB_BTN <- { cls = "prop_floor_button", at = Vector(-10112, -960, 3) }
 ::HB <- { stage = 0, until = 0.0, btn = null }
@@ -27,34 +27,30 @@
 		HBW(t, 2.0); break
 	case 2:
 		SoloServerCmd("jpeg hb_ping 80")
-		SoloCmd_Hint()   // 2 s later: within 5 s - the same hint
-		SoloTest(SoloHint.level.s1 == 1, "hint_repeat_within_window", HBLog())
-		HBW(t, 6.0); break
+		SoloCmd_Hint()   // 2 s later: a quick ask goes on to the next hint
+		SoloTest(SoloHint.level.s1 == 2 && SoloHint.sayQ.len() >= 1, "hint_quick_ask_level2", HBLog() + " queued " + SoloHint.sayQ.len())
+		HBW(t, 1.0); break
 	case 3:
-		SoloCmd_Hint()
-		SoloTest(SoloHint.level.s1 == 2 && SoloHint.sayQ.len() >= 1, "hint_later_ask_level2", HBLog() + " queued " + SoloHint.sayQ.len())
-		HBW(t, 6.0); break
-	case 4:
 		SoloCmd_Hint()   // past the last level: the last hint again, the 'no more' line joined to its first line
 		SoloTest(SoloHint.level.s1 == 2 && SoloHint.lastHint.say[0][0] == "테스트 힌트 2" && SoloHint.sayQ.len() == 2, "hint_past_last_level", HBLog())
 		EntFireByHandle(HB.btn, "PressIn", "", 0, null, null)
 		HBW(t, 1.0); break
-	case 5:
+	case 4:
 		SoloTest(SoloHint.step == 1, "hint_button_moves_step", HBLog())
 		SoloCmd_Hint()
 		SoloTest(SoloHint.lastStep == "s2", "hint_next_step_hint", HBLog())
 		::SOLO_HINT_DATA.steps[1].done = { area = [Vector(-99999, -99999, -99999), Vector(99999, 99999, 99999)], who = "both" }
 		HBW(t, 6.0); break
-	case 6:
+	case 5:
 		SoloCmd_Hint()
 		SoloTest(SoloHint.step == 2 && SoloHint.lastStep == "(finish)", "hint_finish", HBLog())
 		::SOLO_HINT_DATA = null
 		HBW(t, 6.0); break
-	case 7:
+	case 6:
 		SoloCmd_Hint()
 		SoloTest(SoloHint.sayQ.len() == 1, "hint_no_data_line", "")
 		HBW(t, 2.5); break
-	case 8: SoloServerCmd("quit"); HB.stage = 100; break
+	case 7: SoloServerCmd("quit"); HB.stage = 100; break
 	}
 }
 Solo.tickFns.append(HBStep)
