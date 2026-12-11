@@ -868,8 +868,10 @@
 		}
 		if (tr != null && "fail" in tr) {
 			SoloLog("move to " + SoloVecStr(dest) + " given up: " + tr.why)
-			SoloHud(SoloBriefMsg("chat" in tr ? tr.chat : "no_path", tr.fail), 1.5)
+			SoloHud(tr.fail, 1.5)
+			local said = ::SoloChatAnyT
 			if (onDone != null) onDone(false)
+			SoloBriefUnlessGoesOn("chat" in tr ? tr.chat : "no_path", said)
 			return
 		}
 		if (tr != null) {
@@ -1259,10 +1261,28 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	SoloBotGoToThen(entry, [{ pos = Vector(o.x, o.y, entry.z), type = "walk", portal = null, plate = true }], null)
 }
 
-// a failed move with a chat briefing (chat.nut)
+// a failed move with a chat briefing (chat.nut). A walk that is one step of a bigger order (the walk to a shooting spot,
+// a cube chase, a follow leg) is no failure yet: the order may go on - another spot, a new plan - and says its own line
+// when it gives up. The walk's line is said only if the order stops here without a line of its own.
 ::SoloBotMoveFail <- function(key, msg) {
-	SoloBrief(key)
+	local m = SoloBot.move
+	local said = ::SoloChatAnyT
 	SoloBotMoveDone(false, msg)
+	if (m != null && m.onDone != null) SoloBriefUnlessGoesOn(key, said)
+	else if (SoloFollow.on) SoloLog("chat: " + key + " kept quiet (the follow plans again)")
+	else SoloBrief(key)
+}
+// Is the bot still on an order (a new walk, a path search, a wait, a chase, a shot ...)?
+::SoloBotOrderGoesOn <- function() {
+	return SoloBot.move != null || SoloBot.pending != null || SoloPath.search != null || SoloBot.doorWait != null ||
+		SoloBot.act != null || SoloUse.chase != null || SoloFling.s != null || SoloFollow.on || ::SoloBotTransit != null
+}
+// After a step of an order failed and the order had its say (`said`: SoloChatAnyT before it): say `key` only if the
+// order neither said a line of its own nor went on.
+::SoloBriefUnlessGoesOn <- function(key, said) {
+	if (::SoloChatAnyT != said) return
+	if (SoloBotOrderGoesOn()) { SoloLog("chat: " + key + " kept quiet (the order goes on)"); return }
+	SoloBrief(key)
 }
 
 // A move on a partial path (no full way found) that ends this close to the ping counts as there: no "could not find a
