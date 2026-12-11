@@ -215,8 +215,12 @@ Solo.tickFns.append(SoloHintTick)
 }
 ::SoloHintGive <- function(h, extra) {
 	local lines = []
-	if (extra != null) lines.append(extra)
 	if ("say" in h) foreach (l in h.say) lines.append(l)
+	// the extra line goes in front of the first line, as one message
+	if (extra != null) {
+		if (lines.len() > 0) lines[0] = [extra[0] + " " + lines[0][0], extra[1] + " " + lines[0][1]]
+		else lines.append(extra)
+	}
 	SoloHintSay(lines)
 	if ("ping" in h) SoloHintPing(h.ping)
 }

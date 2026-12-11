@@ -35,8 +35,8 @@
 		SoloTest(SoloHint.level.s1 == 2 && SoloHint.sayQ.len() >= 1, "hint_later_ask_level2", HBLog() + " queued " + SoloHint.sayQ.len())
 		HBW(t, 6.0); break
 	case 4:
-		SoloCmd_Hint()   // past the last level: the last hint again
-		SoloTest(SoloHint.level.s1 == 2 && SoloHint.lastHint.say[0][0] == "테스트 힌트 2" && SoloHint.sayQ.len() == 3, "hint_past_last_level", HBLog())
+		SoloCmd_Hint()   // past the last level: the last hint again, the 'no more' line joined to its first line
+		SoloTest(SoloHint.level.s1 == 2 && SoloHint.lastHint.say[0][0] == "테스트 힌트 2" && SoloHint.sayQ.len() == 2, "hint_past_last_level", HBLog())
 		EntFireByHandle(HB.btn, "PressIn", "", 0, null, null)
 		HBW(t, 1.0); break
 	case 5:
