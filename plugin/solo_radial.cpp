@@ -675,8 +675,8 @@ struct SoloSetting {
     const char* key;
     const char* label;            // #token
     const char* desc;             // #token: the page's description on the right while the setting is selected
-    const char* values[4];
-    const char* tokens[4];
+    const char* values[5];
+    const char* tokens[5];
     int count;
     int value;                    // index into values
     bool shown;                   // false: kept in the file, not on the page (binds)
@@ -686,8 +686,8 @@ static SoloSetting g_settings[] = {
     // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
     { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
     // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone;
-    // 1: the first set, 2: the now key (+solo_now, on SHIFT) added, 3: the stop key held (+solo_stop)
-    { "binds", "", "", { "0", "1", "2", "3" }, { "", "", "", "" }, 4, 0, false },
+    // 1: the first set, 2: the now key (+solo_now, on SHIFT) added, 3: the stop key held (+solo_stop), 4: the hint key (J)
+    { "binds", "", "", { "0", "1", "2", "3", "4" }, { "", "", "", "", "" }, 5, 0, false },
 };
 static const int SOLO_SETTING_COUNT = sizeof(g_settings) / sizeof(g_settings[0]);
 static bool g_serverActive = false;   // a map is running (ServerActivate .. LevelShutdown): the scripts can take a push
@@ -788,17 +788,37 @@ static void SoloMoveStopBind() {
     char m[80]; _snprintf_s(m, sizeof(m), _TRUNCATE, "settings: stop key moved to +solo_stop (%d key(s))", moved); Log(m);
 }
 
+// Is `key` bound to anything in the first player's config.cfg (a key the player put to use stays theirs)?
+static bool SoloKeyBound(const char* want) {
+    char path[kPathU8];
+    GameDirFile("cfg\\config.cfg", path, sizeof(path));
+    FILE* f = nullptr;
+    if ((f = FileOpenU8(path, "rb")) == nullptr) return false;
+    char line[256];
+    bool bound = false;
+    while (!bound && fgets(line, sizeof(line), f)) {
+        char key[64] = {0}, cmd[64] = {0};
+        if (sscanf_s(line, "bind \"%63[^\"]\" \"%63[^\"]\"", key, (unsigned)sizeof(key), cmd, (unsigned)sizeof(cmd)) != 2) continue;
+        if (_stricmp(key, want) == 0 && cmd[0]) bound = true;
+    }
+    fclose(f);
+    return bound;
+}
+
 static void SoloBindsCheck() {
     SoloSetting* s = SettingFind("binds");
-    if (!s || s->value == 3) return;
+    if (!s || s->value == 4) return;
     // a player who had an earlier set gets only what changed since (the rest are theirs now)
     if (s->value == 0) ServerCommand("exec solo_binds_default\n");
     else {
         if (s->value < 2) ServerCommand("bind \"SHIFT\" \"+solo_now\"\n");
-        SoloMoveStopBind();
+        if (s->value < 3) SoloMoveStopBind();
+        // the hint key: on J unless the player has J for something else
+        if (SoloKeyBound("j")) Log("settings: J is the player's - the hint key is left unbound");
+        else ServerCommand("bind \"j\" \"solo_hint\"\n");
     }
     ServerCommand("host_writeconfig\n");
-    s->value = 3;
+    s->value = 4;
     SettingsSave();
     Log("settings: default key binds set (once)");
 }
@@ -1162,7 +1182,7 @@ static char* g_keysGetItem = nullptr;
 static char* g_keysAddBinding = nullptr;
 static const char* const kSoloDefaultKeys[][2] = {
     { "+solo_stop", "b" }, { "solo_stack", "n" }, { "+solo_now", "SHIFT" }, { "solo_swap", "h" }, { "+solo_peek", "TAB" },
-    { "solo_report", "F8" },
+    { "solo_report", "F8" }, { "solo_hint", "j" },
 };
 static void KeysDefaultsSolo(void* self) {
     typedef void*(__thiscall * GetItemFn)(void*, const char*, int);
@@ -6063,7 +6083,7 @@ public:
             static const char* const kKeys[][2] = {
                 { "stop", "SoloCmd_Stop" }, { "stop_down", "SoloStopDown" }, { "stop_up", "SoloStopUp" },
                 { "swap", "SoloCmd_Swap" }, { "report", "SoloCmd_Report" }, { "stack", "SoloCmd_Stack" },
-                { "peek_on", "SoloPeekOn" }, { "peek_off", "SoloPeekOff" },
+                { "peek_on", "SoloPeekOn" }, { "peek_off", "SoloPeekOff" }, { "hint", "SoloCmd_Hint" },
             };
             for (const auto& k : kKeys) {
                 if (_stricmp(args.argv[1], k[0]) != 0) continue;

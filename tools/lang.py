@@ -42,8 +42,8 @@ TOKENS = {
     "Solo_OptOn": ("사용", "On"),
     "Solo_OptOff": ("미사용", "Off"),
     # the page's description on the right of the selected control ("\\n": a line break in the game's text)
-    "Solo_DescKeys": ("봇 정지, 행동 쌓기, 스왑, 봇 시점 보기 등 키를 바꿉니다. 목록의 '홀로 플레이' 항목에 모여 있습니다.",
-                      "Change the keys, including Bot: stop, Stack actions, Swap and Bot's view, under 'Play Solo' in the list."),
+    "Solo_DescKeys": ("봇 정지, 행동 쌓기, 스왑, 봇 시점 보기, 힌트 묻기 등 키를 바꿉니다. 목록의 '홀로 플레이' 항목에 모여 있습니다.",
+                      "Change the keys, including Bot: stop, Stack actions, Swap, Bot's view and Ask for a hint, under 'Play Solo' in the list."),
     "Solo_DescStackEnd": ("쌓은 행동을 끝까지 실행한 뒤 어떻게 할지 정합니다.",
                           "What happens to the stacked actions once a run finishes."),
     "Solo_DescAchievements": ("일부 도전과제는 홀로 플레이에 맞춘 특별한 조건으로 얻습니다.\\n\\n"
@@ -100,6 +100,7 @@ TOKENS = {
     "Solo_KeySwap": ("스왑", "Swap"),
     "Solo_KeyPeek": ("봇 시점 보기", "Bot's view"),
     "Solo_KeyReport": ("버그 리포트", "Bug report"),
+    "Solo_KeyHint": ("힌트 묻기", "Ask for a hint"),
     # the pause menu's Guide button (ingamemainmenu_solo.res) and its page (the plugin builds resource/solo/solo_guide.res in memory:
     # SoloGuideRes): a topic per button on the left, its text on the right (written in GLaDOS's voice, talking to the
     # two robots, in Korean and English).

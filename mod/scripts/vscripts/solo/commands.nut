@@ -111,6 +111,7 @@
 		printl(format("[SOLO-REPORT] %s %s name=%s team=%d model=%s org=%s eye=%s vel=%s", role, p.tostring(), p.GetName(), p.GetTeam(), p.GetModelName(),
 			SoloVecStr(p.GetOrigin()), SoloVecStr(SoloEyeAngles(role)), SoloVecStr(p.GetVelocity())))
 	}
+	if ("SoloHintReport" in getroottable()) SoloHintReport()
 	printl("[SOLO-REPORT] bot move=" + (SoloBot.move ? SoloVecStr(SoloBot.move.target) : "none") + " act=" + (SoloBot.act ? SoloBot.act.phase : "none"))
 	local search = SoloPath.search
 	if (search != null) printl(format("[SOLO-REPORT] path search goal=%s expanded=%d elapsed=%.2fs",
