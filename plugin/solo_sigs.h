@@ -43,6 +43,17 @@ enum SoloSigWhere { SIG_CODE, SIG_DATA };
     X(RadialArm, "client.dll", "55 8B EC 53 56 8B 75 08 57 8B F9 83 FE 09", 0, SIG_CODE) \
     X(RadialButtonSetImage, "client.dll", "55 8B EC 56 8B F1 83 BE AC 02 00 00 00", 0, SIG_CODE) \
     X(KeyValuesGetString, "client.dll", "55 8B EC 81 EC 40 02 00 00 53 56 57", 0, SIG_CODE) \
+    /* client.dll: the community chamber list's co-op Play (CCommunityMapDialog: starts the online partner flow); */ \
+    /* +0x13 calls CBaseModPanel::GetSingleton, +0x1A SetCurrentCommunityMapID, +0x30 the single player Play */ \
+    /* (download, then launch at its +0x165), +0x49 the map name of a file */ \
+    X(CoopChamberPlay, "client.dll", "55 8B EC 83 EC 10 53 56 8B 75 0C 57 8B 7D 08 56 57 8B D9 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? A1 ?? ?? ?? ?? 83 78 30 00 74 ?? 6A 00 56 57 8B CB E8", 0, SIG_CODE) \
+    /* client.dll: PeTI Workshop map end rating dialog (RateMapDialog) for co-op chambers played solo (no match session): */ \
+    /* CUIGameData::OnEvent "OnRequestMapRating" mode==0||mode==2 jne; RateMapDialog::UpdateFooter co-op has-next branch; */ \
+    /* RateMapDialog::LaunchNextOrWait mode switch jmp; RateMapDialog::LaunchMap OpenWindow(WT_FADEOUTSTARTGAME) call */ \
+    X(RateMapModeCheck, "client.dll", "0B C2 74 ?? E8 ?? ?? ?? ?? 83 B8 CC 02 00 00 00 74 ?? E8 ?? ?? ?? ?? 83 B8 CC 02 00 00 02 75 ??", 30, SIG_CODE) \
+    X(RateMapFooterNext, "client.dll", "8B 80 CC 02 00 00 83 F8 03 74 05 83 F8 01 75 0A A0 ?? ?? ?? ?? 88 45 FF EB 17", 9, SIG_CODE) \
+    X(RateMapNextJump, "client.dll", "53 8B D9 E8 ?? ?? ?? ?? 8B 80 CC 02 00 00 83 F8 03 0F 87 ?? ?? ?? ?? 56 57 FF 24 85 ?? ?? ?? ??", 25, SIG_CODE) \
+    X(RateMapOpenNext, "client.dll", "C7 45 FC 37 00 00 00 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 33 C0 89 87 A8 08 00 00 89 87 AC 08 00 00", 14, SIG_CODE) \
     X(DidHitNonWorld, "client.dll", "56 8B F1 83 7E 4C 00 74 ?? 8B 0D ?? ?? ?? ?? 6A 00", 0, SIG_CODE) \
     /* client.dll: drawing pings */ \
     X(LocalPing, "client.dll", "55 8B EC 81 EC 3C 01 00 00 8B 0D ?? ?? ?? ?? 8B 01", 0, SIG_CODE) \

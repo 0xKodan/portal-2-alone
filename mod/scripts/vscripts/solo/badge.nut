@@ -30,7 +30,8 @@
 	if (::SoloSwapCount == 1 && SoloBadgeShows()) SoloServerCmd("cmd1 playvol " + SOLO_BADGE_SOUND + " 0.7")
 }
 ::SOLO_BADGE_SOUND <- "weapons/portalgun/portal_fizzle_01.wav"
-// the no-swap badge shows on the course maps (not in calibration: its swaps are forced)
+// the no-swap badge shows on the course maps only (not in calibration: its swaps are forced; not on Workshop maps:
+// swapping is part of the fun there, so no badge pushes against it)
 ::SoloBadgeShows <- function() {
 	return ::SoloHudOK != false && SoloBranchLevel(GetMapName()) != null
 }
@@ -102,3 +103,15 @@ Solo.tickFns.append(SoloSwapCounterTick)
 	if (::SoloBadgeLiftSeen) { SoloLog("exit tubes gone: level over"); SoloLevelEnd("exit tubes gone"); SoloBadgeOnComplete(GetMapName()) }
 }
 Solo.tickFns.append(SoloBadgeTick)
+
+// PeTI Workshop maps end by calling RequestMapRating() (transitions/voting_dialog.nut callvote). Wrap it so the
+// level-end state is recorded even on maps without standard exit tube triggers, and the plugin knows rating was
+// requested (fallback to main menu if RateMapDialog cannot open, e.g. a map started from console without a Workshop ID).
+if ("RequestMapRating" in SoloNative) {
+	::RequestMapRating <- function() {
+		try { SoloLevelEnd("map rating") } catch (e) { SoloLog("level end error: " + e) }
+		SoloLog("workshop: RequestMapRating called")
+		SoloServerCmd("cmd1 solo_rate_requested")
+		return SoloNative.RequestMapRating()
+	}
+}

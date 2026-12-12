@@ -135,6 +135,40 @@ static int EngineClientConnected() {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
 }
 
+// IVEngineClient slot 108 (+0x1B0) ClientCmd_Unrestricted: the text into the active split slot's command buffer, the
+// way the menu's FadeOutStartGame sends "map"/"ss_map" ("push ebp; mov ebp, esp; mov eax, [split state]; mov eax,
+// [eax+30h]" - the active slot). false when the code is not as expected (nothing sent)
+static bool ClientCmdUnrestricted(const char* text) {
+    HMODULE en = GetModuleHandleA("engine.dll");
+    CreateInterfaceFn ci = en ? (CreateInterfaceFn)GetProcAddress(en, "CreateInterface") : nullptr;
+    void* ec = ci ? ci("VEngineClient015", nullptr) : nullptr;
+    if (!ec) return false;
+    static const unsigned char kHead[4] = { 0x55, 0x8B, 0xEC, 0xA1 };
+    static const unsigned char kSlot[3] = { 0x8B, 0x40, 0x30 };
+    __try {
+        void* f = (*reinterpret_cast<void***>(ec))[108];
+        const unsigned char* fn = static_cast<const unsigned char*>(f);
+        if (memcmp(fn, kHead, 4) != 0 || memcmp(fn + 8, kSlot, 3) != 0) return false;
+        reinterpret_cast<void(__thiscall*)(void*, const char*)>(f)(ec, text);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+// IVEngineClient slot 104 (+0x1A0) ExecuteClientCmd: the text into the command buffer and the buffer run now ("push ebp;
+// mov ebp, esp; mov eax, [ebp+8]; push 0; push eax; call" - Cbuf_AddText, "\n", Cbuf_Execute). false when not as expected
+static bool ClientCmdNow(const char* text) {
+    HMODULE en = GetModuleHandleA("engine.dll");
+    CreateInterfaceFn ci = en ? (CreateInterfaceFn)GetProcAddress(en, "CreateInterface") : nullptr;
+    void* ec = ci ? ci("VEngineClient015", nullptr) : nullptr;
+    if (!ec) return false;
+    static const unsigned char kHead[10] = { 0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x6A, 0x00, 0x50, 0xE8 };
+    __try {
+        void* f = (*reinterpret_cast<void***>(ec))[104];
+        if (memcmp(f, kHead, sizeof(kHead)) != 0) return false;
+        reinterpret_cast<void(__thiscall*)(void*, const char*)>(f)(ec, text);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
 // The local client's sign-on state (the engine's CClientState +0x68, as EngineClientConnected's code reads it: 6 = fully
 // in the game), -1 when the code is not as expected
 static int EngineClientSignon() {
@@ -173,8 +207,11 @@ static char* MessageCommand(void* kv) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
 }
 
+static void CoopChambersMessage(char* cmd);
+
 static void __fastcall HookPostMessage(void* self, void* /*edx*/, unsigned int target, void* kv, unsigned int from, float delay) {
     char* cmd = MessageCommand(kv);
+    CoopChambersMessage(cmd);   // (the community menu's buttons; first, so a "SoloCoopChambers" becomes the game's command)
     if (cmd && strcmp(cmd, "SoloCoopStart") == 0 && GetTickCount() - g_soloStartTick > 3000) {
         g_soloStartTick = GetTickCount();
         // no progress file yet: calibration first (like a new co-op player). The script creates the file on the
@@ -274,6 +311,172 @@ static void LangSolo(bool on) {
         g_langSoloOn = on;
         Log(on ? "lang: solo play's wording of game text on" : "lang: game text back to the game's own");
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("lang: localize call faulted"); }
+}
+
+// ---- Workshop co-op chambers, solo: the community menu's "Play Co-op Chambers Solo" (puzzlemakermenu.res) ----
+// The button's command "SoloCoopChambers" becomes the game's own "PlayCoopChambers": the same chamber list
+// (CCommunityMapDialog in co-op mode) opens, and this list is marked as Play Solo's (g_coopChambersSolo, until one of
+// the menu's other list buttons opens it the game's way). The list's Play on a co-op chamber normally starts the online
+// partner flow (a "playonline" lobby, mode coop_community); for Play Solo's list it goes the single player chamber way
+// instead - the file is downloaded if needed (the game's wait box) - and where that would launch the map, the plugin
+// starts Play Solo on it: the map as two-player (cm_is_current_community_map_coop 1 - server.dll gives a map two
+// slots only for an mp_coop_ name or this cvar), "ss_map workshop\<file>\<name>". The cvar goes back to 0 at the
+// first menu message after that game is over (the local client not connected), so later single player maps open as
+// one-player again.
+static bool g_coopChambersSolo = false;
+static std::string g_wsLaunchMap;              // the map the community menu's list started, and its file number
+static unsigned long long g_wsLaunchId = 0;
+static bool g_cmCoopSet = false;        // the plugin turned cm_is_current_community_map_coop on
+static unsigned int g_coopChamberLo = 0, g_coopChamberHi = 0;   // the chamber whose Play went the single player way
+static bool g_coopChamberPending = false;
+static unsigned char* g_coopPlayTramp = nullptr;
+static unsigned char* g_chamberLaunchTramp = nullptr;
+typedef void(__thiscall* ChamberPlayFn)(void* self, unsigned int lo, unsigned int hi);
+typedef void(__thiscall* ChamberStartFn)(void* self, unsigned int lo, unsigned int hi, int arg);
+typedef void*(__thiscall* MapNameFn)(void* self, void* out, unsigned int lo, unsigned int hi);
+typedef void*(__cdecl* BaseModPanelGetFn)();
+typedef void(__thiscall* SetCommunityMapIdFn)(void* panel, unsigned int lo, unsigned int hi);
+static ChamberStartFn g_chamberStart = nullptr;
+static MapNameFn g_chamberMapName = nullptr;
+static BaseModPanelGetFn g_baseModPanelGet = nullptr;
+static SetCommunityMapIdFn g_setCommunityMapId = nullptr;
+static void CoopSetCommunityMapId(unsigned int lo, unsigned int hi) {
+    if (!g_baseModPanelGet || !g_setCommunityMapId) return;
+    __try {
+        void* panel = g_baseModPanelGet();
+        if (panel) g_setCommunityMapId(panel, lo, hi);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("menu: SetCurrentCommunityMapID faulted"); }
+}
+static unsigned char* ExecAlloc(size_t n);
+static void ExecSeal(void* p, size_t n);
+static bool HudWrite(char* at, const unsigned char* with, size_t n);
+
+// the game's map name of a chamber file into out ("" when none): a CUtlString the game builds, freed by its allocator
+static void CoopChamberMapName(void* self, unsigned int lo, unsigned int hi, char* out, size_t size) {
+    unsigned int str[8] = { 0 };
+    out[0] = 0;
+    __try {
+        g_chamberMapName(self, str, lo, hi);
+        const char* p = reinterpret_cast<const char*>(static_cast<size_t>(str[0]));
+        if (p) strncpy_s(out, size, p, _TRUNCATE);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { out[0] = 0; }
+    if (str[0] && static_cast<int>(str[2]) >= 0) {
+        HMODULE t0 = GetModuleHandleA("tier0.dll");
+        void** alloc = t0 ? reinterpret_cast<void**>(GetProcAddress(t0, "g_pMemAlloc")) : nullptr;
+        __try {
+            if (alloc && *alloc) {
+                void* a = *alloc;
+                reinterpret_cast<void(__thiscall*)(void*, void*)>((*reinterpret_cast<void***>(a))[5])(a, reinterpret_cast<void*>(static_cast<size_t>(str[0])));
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    }
+}
+
+static void CoopChamberLaunchSolo(void* self, unsigned int lo, unsigned int hi) {
+    // the map's name as the game builds it for a co-op chamber ("workshop/<file>/<name>")
+    char name[MAX_PATH];
+    CoopChamberMapName(self, lo, hi, name, sizeof(name));
+    std::string map = name;
+    for (char& c : map) if (c == '/') c = '\\';   // (the name the game itself shows for a Workshop map)
+    if (map.empty() || map.find_first_of("\";\n\r") != std::string::npos) { Log("menu: co-op chamber solo - no map name for that file"); return; }
+    char m[400];
+    _snprintf_s(m, sizeof(m), _TRUNCATE, "menu: co-op chamber %llu solo -> %s",
+        (static_cast<unsigned long long>(hi) << 32) | lo, map.c_str());
+    Log(m);
+    CoopSetCommunityMapId(lo, hi);
+    g_soloStartTick = GetTickCount();
+    PlaySoloMark(g_soloStartTick ? g_soloStartTick : 1);
+    g_wsLaunchMap = map;
+    g_wsLaunchId = (static_cast<unsigned long long>(hi) << 32) | lo;
+    g_cmCoopSet = true;
+    ServerCommand("exec solo\n");
+    ServerCommand("cm_is_current_community_map_coop 1\n");
+    ServerCommand(("ss_map " + map + "\n").c_str());
+}
+// the list's co-op Play: Play Solo's list takes the single player way (download, then ChamberLaunchHook)
+static void __fastcall CoopChamberPlayHook(void* self, void*, unsigned int lo, unsigned int hi) {
+    if (!g_coopChambersSolo || !g_chamberStart) {
+        reinterpret_cast<ChamberPlayFn>(g_coopPlayTramp)(self, lo, hi);
+        return;
+    }
+    CoopSetCommunityMapId(lo, hi);
+    g_coopChamberLo = lo; g_coopChamberHi = hi; g_coopChamberPending = true;
+    g_chamberStart(self, lo, hi, 0);
+}
+// the single player way's launch (after the download): Play Solo's chamber starts solo, any other the game's way
+static void __fastcall ChamberLaunchHook(void* self, void*, unsigned int lo, unsigned int hi) {
+    if (g_coopChamberPending && lo == g_coopChamberLo && hi == g_coopChamberHi && g_coopChambersSolo) {
+        g_coopChamberPending = false;
+        CoopChamberLaunchSolo(self, lo, hi);
+        return;
+    }
+    reinterpret_cast<ChamberPlayFn>(g_chamberLaunchTramp)(self, lo, hi);
+}
+// a detour of a function's first n bytes (whole instructions, no relative ones) to `to`; the trampoline runs the rest
+static unsigned char* MenuDetour(char* at, int n, void* to) {
+    unsigned char* t = ExecAlloc(32);
+    if (!t) return nullptr;
+    memcpy(t, at, n);
+    t[n] = 0xE9;
+    const int back = static_cast<int>((at + n) - reinterpret_cast<char*>(t + n + 5));
+    memcpy(t + n + 1, &back, 4);
+    ExecSeal(t, 32);
+    unsigned char jmp[5] = { 0xE9 };
+    const int rel = static_cast<int>(reinterpret_cast<char*>(to) - (at + 5));
+    memcpy(jmp + 1, &rel, 4);
+    return HudWrite(at, jmp, 5) ? t : nullptr;
+}
+static bool CoopChambersHook() {
+    static int state = 0;   // 0 not tried, 1 hooked, -1 failed
+    if (state) return state > 0;
+    char* play = Sig(SIG_CoopChamberPlay);
+    if (!play) { state = -1; return false; }
+    state = -1;
+    char* start = RelTarget(play + 0x31);
+    char* name = RelTarget(play + 0x4A);
+    static const unsigned char kPlay[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10 };              // push ebp; mov ebp, esp; sub esp, 10h
+    static const unsigned char kLaunch[9] = { 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0x0C, 0x02, 0x00, 0x00 };   // ...; sub esp, 20Ch
+    __try {
+        if ((unsigned char)play[0x13] != 0xE8 || (unsigned char)play[0x1A] != 0xE8 ||
+            (unsigned char)play[0x30] != 0xE8 || (unsigned char)play[0x49] != 0xE8 || (unsigned char)start[0x165] != 0xE8) {
+            Log("menu: the chamber list's Play is not as expected - no Play Co-op Chambers Solo"); return false;
+        }
+        char* launch = RelTarget(start + 0x166);
+        if (memcmp(play, kPlay, 6) != 0 || memcmp(launch, kLaunch, 9) != 0) {
+            Log("menu: the chamber list's Play is not as expected - no Play Co-op Chambers Solo"); return false;
+        }
+        g_baseModPanelGet = reinterpret_cast<BaseModPanelGetFn>(RelTarget(play + 0x14));
+        g_setCommunityMapId = reinterpret_cast<SetCommunityMapIdFn>(RelTarget(play + 0x1B));
+        g_chamberStart = reinterpret_cast<ChamberStartFn>(start);
+        g_chamberMapName = reinterpret_cast<MapNameFn>(name);
+        g_chamberLaunchTramp = MenuDetour(launch, 9, reinterpret_cast<void*>(&ChamberLaunchHook));
+        if (!g_chamberLaunchTramp) { Log("menu: chamber launch hook failed"); return false; }
+        g_coopPlayTramp = MenuDetour(play, 6, reinterpret_cast<void*>(&CoopChamberPlayHook));
+        if (!g_coopPlayTramp) { Log("menu: co-op chamber Play hook failed"); return false; }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { Log("menu: co-op chamber hooks faulted"); return false; }
+    state = 1;
+    Log("menu: Play Co-op Chambers Solo hooked");
+    return true;
+}
+static void CoopChambersMessage(char* cmd) {
+    // the cvar back off once the game it was for is over (any menu message with no game running)
+    if (g_cmCoopSet && EngineClientConnected() == 0 && !(cmd && strcmp(cmd, "SoloCoopChambers") == 0) && GetTickCount() - g_soloStartTick > 15000) {
+        g_cmCoopSet = false;
+        ServerCommand("cm_is_current_community_map_coop 0\n");
+        Log("menu: cm_is_current_community_map_coop back to 0");
+    }
+    if (!cmd) return;
+    if (strcmp(cmd, "SoloCoopChambers") == 0) {
+        if (CoopChambersHook()) {
+            g_coopChambersSolo = true;
+            g_coopChamberPending = false;
+            Log("menu: co-op chamber list for Play Solo");
+        }
+        strcpy_s(cmd, strlen("SoloCoopChambers") + 1, "PlayCoopChambers");   // (same length: the message's own buffer)
+    } else if (strcmp(cmd, "PlayCoopChambers") == 0 || strcmp(cmd, "PlayTestChambers") == 0 || strcmp(cmd, "MyChambers") == 0) {
+        g_coopChambersSolo = false;
+        g_coopChamberPending = false;
+    }
 }
 
 static void HookMenu() {
@@ -4747,6 +4950,202 @@ static void ReportNoticeFrame() {
     }
 }
 
+// ---- PeTI Workshop map rating dialog (RateMapDialog) for co-op chambers played solo ----
+// When a PeTI Workshop map ends, voting_dialog.nut's callvote() runs RequestMapRating(), which broadcasts
+// "OnRequestMapRating" on the client. In vanilla Portal 2, co-op queue mode (CBaseModPanel +0x2CC == 1) is handled
+// by CCommunityCoopManager over an online IMatchSession, while CUIGameData::OnEvent opens RateMapDialog locally only
+// when mode is 0 (SP queue) or 2 (SP quick play) and cm_current_community_map is non-empty. In Play Solo there is no
+// match session, so keeping mode == 1 (so "Return to Queue" returns to the co-op queue and GetNextCommunityMap reads
+// the co-op queue) while patching only these four client.dll sites during SoloActivate makes RateMapDialog open,
+// vote, return to the co-op queue, and launch the next co-op chamber in Play Solo cleanly:
+//   1. RateMapModeCheck  (2B): NOP the mode!=0 && mode!=2 jne so OnRequestMapRating opens RateMapDialog in mode 1
+//   2. RateMapFooterNext (2B): jmp past the online co-op has-next byte straight to GetNextCommunityMap()
+//   3. RateMapNextJump   (7B): NOP the mode switch jmp in LaunchNextOrWait so mode 1 uses the local download+launch path
+//   4. RateMapOpenNext   (4B): redirect OpenWindow(WT_FADEOUTSTARTGAME) in LaunchMap to RateMapOpenNextHook (ss_map solo)
+// Sites 2-4 are patched together (all or nothing, plus KeyValuesGetString), so "Next Puzzle" can never launch singleplayer.
+// If RateMapDialog still does not appear (e.g. a Workshop map started from console without a Workshop ID, or a missing
+// signature), solo_rate_requested starts a 2.5 s fallback timer (RateFallbackFrame) that leaves cleanly to the main menu.
+typedef void*(__thiscall* RateMapOpenWinFn)(void* panel, const int* wt, void* caller, bool hidePrev, void* kv);
+static RateMapOpenWinFn g_origRateMapOpenWin = nullptr;
+static char* g_rateModeAt = nullptr;
+static unsigned char g_rateModeOrig[2] = { 0 };
+static char* g_rateFooterAt = nullptr;
+static unsigned char g_rateFooterOrig[2] = { 0 };
+static char* g_rateNextAt = nullptr;
+static unsigned char g_rateNextOrig[7] = { 0 };
+static char* g_rateOpenAt = nullptr;
+static unsigned char g_rateOpenOrig[4] = { 0 };
+static DWORD g_rateFallbackAt = 0;
+
+static void RateMapReadNext(void* kv, void* caller, char* out, size_t size, unsigned int* lo, unsigned int* hi) {
+    out[0] = 0; *lo = 0; *hi = 0;
+    char* getString = Sig(SIG_KeyValuesGetString);
+    if (kv && getString) {
+        typedef const char*(__thiscall* KvGetStringFn)(void*, const char*, const char*);
+        __try {
+            const char* s = reinterpret_cast<KvGetStringFn>(getString)(kv, "map", "");
+            if (s) strncpy_s(out, size, s, _TRUNCATE);
+        } __except (EXCEPTION_EXECUTE_HANDLER) { out[0] = 0; }
+    }
+    if (caller) {
+        __try {
+            *lo = *reinterpret_cast<const unsigned int*>(reinterpret_cast<const char*>(caller) + 0x8A8);
+            *hi = *reinterpret_cast<const unsigned int*>(reinterpret_cast<const char*>(caller) + 0x8AC);
+        } __except (EXCEPTION_EXECUTE_HANDLER) { *lo = 0; *hi = 0; }
+    }
+}
+
+// (RateMapOpenNextHook: leave this game for the next chamber at once, the queue mode kept)
+static void RateNextLeaveGame() {
+    void* basePanel = nullptr;
+    int mode = -1;
+    __try { basePanel = g_baseModPanelGet ? g_baseModPanelGet() : nullptr; if (basePanel) mode = *reinterpret_cast<int*>(static_cast<char*>(basePanel) + 0x2CC); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { basePanel = nullptr; }
+    if (!ClientCmdNow("gameui_hide") || !ClientCmdNow("disconnect"))
+        Log("workshop: no ExecuteClientCmd - next chamber without leaving this game first");
+    if (basePanel && mode >= 0) {
+        __try {
+            int* at = reinterpret_cast<int*>(static_cast<char*>(basePanel) + 0x2CC);
+            if (*at != mode) {
+                char t[120];
+                _snprintf_s(t, sizeof(t), _TRUNCATE, "workshop: queue mode %d after leaving - back to %d", *at, mode);
+                Log(t);
+                *at = mode;
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    }
+}
+
+static void* __fastcall RateMapOpenNextHook(void* panel, void*, const int* wt, void* caller, bool hidePrev, void* kv) {
+    if (!g_soloActive) {
+        return g_origRateMapOpenWin ? g_origRateMapOpenWin(panel, wt, caller, hidePrev, kv) : nullptr;
+    }
+    char name[MAX_PATH];
+    unsigned int lo = 0, hi = 0;
+    RateMapReadNext(kv, caller, name, sizeof(name), &lo, &hi);
+    std::string map = name;
+    for (char& c : map) if (c == '/') c = '\\';
+    if (map.empty() || map.find_first_of("\";\n\r") != std::string::npos) {
+        Log("workshop: rate dialog next map - invalid map name");
+        return nullptr;
+    }
+    char m[400];
+    _snprintf_s(m, sizeof(m), _TRUNCATE, "workshop: rate dialog next co-op chamber %llu solo -> %s",
+        (static_cast<unsigned long long>(hi) << 32) | lo, map.c_str());
+    Log(m);
+    // leave this game at once, as the game itself does before it starts a map with no match session ("gameui_hide",
+    // then ExecuteClientCmd "disconnect", which runs now), then start the map through the client's command buffer, as
+    // the game's FadeOutStartGame sends its "map"/"ss_map" (ClientCmd_Unrestricted). Tried and dropped on the way:
+    // - ss_map from the server's buffer while still in this game: the new server started while both splitscreen
+    //   clients were still in this one; they never connected to it ("Disconnect: Server shutting down").
+    // - the pause menu's Exit to main menu (SIG_UiLeaveGame): it closes a match session instead of disconnecting when
+    //   there is one (the co-op queue's); that disconnect came after the new map had loaded and dropped both clients.
+    // The queue mode (CBaseModPanel +0x2CC, 1: co-op queue) and the map's file number are put back after leaving, so
+    // this map's end opens this dialog again and its Next reads the co-op queue.
+    RateNextLeaveGame();
+    CoopSetCommunityMapId(lo, hi);
+    g_soloStartTick = GetTickCount();
+    PlaySoloMark(g_soloStartTick ? g_soloStartTick : 1);
+    g_wsLaunchMap = map;
+    g_wsLaunchId = (static_cast<unsigned long long>(hi) << 32) | lo;
+    g_cmCoopSet = true;
+    const std::string line = "exec solo; cm_is_current_community_map_coop 1; ss_map " + map + "\n";
+    if (!ClientCmdUnrestricted(line.c_str())) {
+        Log("workshop: no client command buffer - next chamber from the server's");
+        ServerCommand("exec solo\n");
+        ServerCommand("cm_is_current_community_map_coop 1\n");
+        ServerCommand(("ss_map " + map + "\n").c_str());
+    }
+    return nullptr;
+}
+
+static void PatchRateMap() {
+    if (!g_rateModeAt) {
+        char* at = Sig(SIG_RateMapModeCheck);
+        if (at) {
+            static const unsigned char kNop2[2] = { 0x90, 0x90 };
+            __try {
+                if ((unsigned char)at[0] == 0x75) {
+                    memcpy(g_rateModeOrig, at, 2);
+                    if (HudWrite(at, kNop2, 2)) {
+                        g_rateModeAt = at;
+                        Log("workshop: RateMapDialog enabled for co-op queue solo");
+                    }
+                }
+            } __except (EXCEPTION_EXECUTE_HANDLER) {}
+        }
+    }
+    if (!g_rateOpenAt) {
+        char* footer = Sig(SIG_RateMapFooterNext);
+        char* nextJmp = Sig(SIG_RateMapNextJump);
+        char* openCall = Sig(SIG_RateMapOpenNext);
+        char* getString = Sig(SIG_KeyValuesGetString);
+        if (footer && nextJmp && openCall && getString) {
+            static const unsigned char kFooterJmp[2] = { 0xEB, 0x0F };
+            static const unsigned char kNop7[7] = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+            __try {
+                if ((unsigned char)footer[0] == 0x74 && (unsigned char)footer[1] == 0x05 &&
+                    (unsigned char)nextJmp[0] == 0xFF && (unsigned char)nextJmp[1] == 0x24 && (unsigned char)nextJmp[2] == 0x85 &&
+                    (unsigned char)openCall[0] == 0xE8) {
+                    memcpy(g_rateFooterOrig, footer, 2);
+                    memcpy(g_rateNextOrig, nextJmp, 7);
+                    memcpy(g_rateOpenOrig, openCall + 1, 4);
+                    g_origRateMapOpenWin = reinterpret_cast<RateMapOpenWinFn>(RelTarget(openCall + 1));
+                    const int rel = static_cast<int>(reinterpret_cast<char*>(&RateMapOpenNextHook) - (openCall + 5));
+                    if (HudWrite(openCall + 1, reinterpret_cast<const unsigned char*>(&rel), 4)) {
+                        g_rateOpenAt = openCall;
+                        if (HudWrite(footer, kFooterJmp, 2) && HudWrite(nextJmp, kNop7, 7)) {
+                            g_rateFooterAt = footer;
+                            g_rateNextAt = nextJmp;
+                            Log("workshop: RateMapDialog Next Puzzle hooked for Play Solo");
+                        } else {
+                            // keep atomic: roll back openCall if footer or nextJmp write failed
+                            HudWrite(openCall + 1, g_rateOpenOrig, 4);
+                            if (g_rateFooterAt) { HudWrite(g_rateFooterAt, g_rateFooterOrig, 2); g_rateFooterAt = nullptr; }
+                            g_rateOpenAt = nullptr;
+                        }
+                    }
+                }
+            } __except (EXCEPTION_EXECUTE_HANDLER) {}
+        }
+    }
+}
+
+static void UnpatchRateMap() {
+    g_rateFallbackAt = 0;
+    if (g_rateModeAt) { HudWrite(g_rateModeAt, g_rateModeOrig, 2); g_rateModeAt = nullptr; }
+    if (g_rateFooterAt) { HudWrite(g_rateFooterAt, g_rateFooterOrig, 2); g_rateFooterAt = nullptr; }
+    if (g_rateNextAt) { HudWrite(g_rateNextAt, g_rateNextOrig, 7); g_rateNextAt = nullptr; }
+    if (g_rateOpenAt) { HudWrite(g_rateOpenAt + 1, g_rateOpenOrig, 4); g_rateOpenAt = nullptr; }
+}
+
+static void RateFallbackFrame() {
+    if (!g_rateFallbackAt) return;
+    if (!g_soloActive) { g_rateFallbackAt = 0; return; }
+    bool open = false;
+    __try {
+        if (IPanelOk()) {
+            VPANEL r = FindPanelSafe(GameUiPanel(), "RateMapDialog", 8);
+            open = r && IPanelCall<bool>(15, r);   // IsVisible
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    if (open) {
+        g_rateFallbackAt = 0;
+        Log("workshop: RateMapDialog opened");
+        return;
+    }
+    if (static_cast<int>(GetTickCount() - g_rateFallbackAt) < 0) return;
+    g_rateFallbackAt = 0;
+    if (char* leave = Sig(SIG_UiLeaveGame)) {
+        Log("workshop: RateMapDialog did not open (no Workshop ID or sig missing) - leaving to main menu");
+        __try { reinterpret_cast<void (*)()>(leave)(); return; }
+        __except (EXCEPTION_EXECUTE_HANDLER) { Log("workshop: fault leaving game - disconnect instead"); }
+    } else {
+        Log("workshop: RateMapDialog did not open - disconnect instead");
+    }
+    ServerCommand("disconnect\n");
+}
+
 // tests (solo_report_ui): type into the window's text box (TextEntry::SetText(const wchar_t*), +0x2E0, as typed keys
 // arrive) or press a button
 static void ReportUiText(const char* text) {
@@ -6107,7 +6506,7 @@ static void SoloActivate() {
     g_soloActive = true;
     Log("solo: solo play on (Play Solo's local splitscreen game on a co-op map)");
     Name2Keep();
-    SigResolveAll(); ModCmdsLook(); PatchPauseMenuRes(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu();
+    SigResolveAll(); ModCmdsLook(); PatchPauseMenuRes(); PatchRateMap(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu();
     PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); RadialFileSolo(true); LangSolo(true);
     FloorDataMake();   // (before the scripts load: entfloor.nut includes it)
     // the scripts load the mod now (mapspawn.nut), then get its state - in this order, the command buffer runs them so
@@ -6118,7 +6517,7 @@ static void SoloActivate() {
 static void SoloDeactivate(bool unloading = false) {
     const bool was = g_soloActive;
     g_soloActive = false;
-    UnpatchAchCheck(); UnpatchPauseMenuRes(); UnpatchViewReset(); UnpatchFunnelMenu(); UnpatchCatapultMenu(); UnpatchWaitWheel();
+    UnpatchAchCheck(); UnpatchRateMap(); UnpatchPauseMenuRes(); UnpatchViewReset(); UnpatchFunnelMenu(); UnpatchCatapultMenu(); UnpatchWaitWheel();
     UnpatchProgressSignDay(); NameMsgUnpatch(); HudUnpatch(); RadialFileSolo(false, !unloading);
     if (!unloading) LangSolo(false);
     g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); g_clipFloors.clear();
@@ -6207,7 +6606,7 @@ public:
             Log("solo: a two-player map without an mp_coop_ name (a Workshop co-op map)");
         }
     }
-    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); ClientInFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); StackKeysFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); RateFallbackFrame(); ClientInFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); StackKeysFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
     virtual void LevelShutdown() { g_radialMenu = nullptr; g_radialPanel = 0; g_stackPanel = 0; g_edgeRefreshN = 0; MpStatsShutdown(); if (g_resetPending) SoloResetFiles(); SoloDeactivate(); g_coopMap = false; g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
@@ -6563,6 +6962,12 @@ public:
             g_perfOn = false; ServerCommand(line); return PLUGIN_STOP;
         }
         if (_stricmp(args.argv[0], "solo_progress_set") == 0) { ProgressSet(args); return PLUGIN_STOP; }
+        if (_stricmp(args.argv[0], "solo_rate_requested") == 0) {
+            const DWORD at = GetTickCount() + 2500;
+            g_rateFallbackAt = at ? at : 1;
+            Log("workshop: RequestMapRating received");
+            return PLUGIN_STOP;
+        }
         // the rest reads the players' own commands for the bot: outside solo play they are the game's alone
         if (!g_soloActive) return PLUGIN_CONTINUE;
         // gestures ("taunt smallWave" ...): let the bot answer a wave. The game still handles the command.

@@ -47,7 +47,7 @@
 if (!("SoloNative" in getroottable())) ::SoloNative <- {}
 foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "IsPlayerBranchComplete",
 	"GetHighestActiveBranch", "MarkMapComplete", "GetGladosSpokenFlags", "AddGladosSpokenFlags",
-	"GetHaveSeenDLCTubesReveal", "SetHaveSeenDLCTubesReveal"]) {
+	"GetHaveSeenDLCTubesReveal", "SetHaveSeenDLCTubesReveal", "RequestMapRating"]) {
 	if (!(n in SoloNative) && (n in getroottable())) SoloNative[n] <- getroottable()[n]
 }
 

@@ -20,6 +20,7 @@ OUT = os.path.join(ROOT, "mod", "resource", "solo")
 TOKENS = {
     "Solo_Lang": ("ko", "en"),
     "Solo_PlaySolo": ("홀로 플레이", "Play Solo"),
+    "Solo_PlayCoopChambers": ("협동 실험실 홀로 플레이", "Play Co-op Chambers Solo"),   # the community menu (puzzlemakermenu.res)
     "Solo_StackTitle": ("행동 쌓기", "Stacking"),
     "Solo_StackTitleRun": ("행동 실행", "Running"),
     "Solo_StackWheel": ("휠을 사용해 대기 시간 조절", "Scroll to adjust wait time"),
