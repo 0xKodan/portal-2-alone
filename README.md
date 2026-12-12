@@ -1,88 +1,138 @@
 # Portal 2 Alone
 
-A mod for playing the Portal 2 co-op campaign alone. You are always player 1; player 2 is a bot you direct with the ping menu.
-When a section needs both players to act at once, **swap (H)** exchanges the two characters' identities (position, view, team, model and portal ownership), so you take over the other side.
+[![Latest Release](https://img.shields.io/github/v/release/0xKodan/portal-2-alone?include_prereleases&style=flat-square)](https://github.com/0xKodan/portal-2-alone/releases)
+[![License](https://img.shields.io/github/license/0xKodan/portal-2-alone?style=flat-square)](LICENSE)
 
-The intended way to play is to **swap as little as possible**. Finish a map without a single swap to earn its no-swap badge.
+English | [한국어](README-ko.md)
 
-- Supported: calibration, the hub, and co-op courses 1-6 (community co-op maps are planned)
-- Progress is saved separately in `portal2/SAVE/solo_coop_progress.txt`. Your regular co-op save is left untouched.
+**Portal 2 Alone** is a mod for playing Portal 2's co-op campaign solo. You always control Player 1, while Player 2 is a bot you direct with the game's built-in ping menu. When a puzzle needs two actions timed together, you can queue orders with **Action Stacking** (`N`), or press **Swap** (`H`) to trade places, views, teams, and portal ownership with your partner.
+
+It covers Calibration, the Hub, Courses 1-6, and Steam Workshop co-op chambers. Progress is kept in a separate file so your regular co-op save, single-player, and online co-op are left alone. Both English and Korean are included and switch automatically with your Portal 2 language setting (other languages default to English).
+
+The mod is built around minimizing swaps: clear an official course chamber without swapping once to earn its **No-Swap Badge**.
 
 ## Installation
 
-### From a release
-Download the latest zip from [Releases](https://github.com/0xKodan/portal-2-alone/releases), close Portal 2 and extract it into the Portal 2 folder (Steam: right-click Portal 2 > Manage > Browse local files). To remove the mod, run `Portal 2 Alone uninstall.cmd` from that folder: it deletes only the mod's files and gives back the keys the mod bound.
+Requires Windows and a Steam copy of Portal 2.
 
-### From source
-Requirements: Windows, Portal 2 (Steam), PowerShell, Python 3. Building the plugin yourself requires Visual Studio 2022 (Desktop development with C++).
+1. Download the latest zip from [Releases](https://github.com/0xKodan/portal-2-alone/releases).
+2. Close Portal 2 and extract it straight into your Portal 2 folder (*Steam > right-click Portal 2 > Manage > Browse local files*). If updating, let `update/` merge and overwrite older mod files.
+3. Launch Portal 2 and pick **Co-op > Play Solo**.
+   - First-time runs start in Calibration (`mp_coop_start`); after that, you spawn in the Hub.
+   - For Steam Workshop co-op maps, pick **Community Test Chambers > Play Co-op Chambers Solo**.
 
-```powershell
-.\tools\build_plugin.ps1     # plugin/solo_radial.cpp -> mod/addons/solo_radial.dll
-.\tools\deploy.ps1           # mod/ -> <Portal 2>\update (adds only the mod's own files)
-```
-- To uninstall, run `.\tools\deploy.ps1 -Uninstall`. It removes exactly the files the mod added.
-- The game is found through your Steam libraries (`tools/common.ps1`); set `PORTAL2_DIR` to point the tools at another copy.
-- `.\tools\release.ps1` builds the release zip in `dist/`.
+### Uninstalling
 
-## Getting started
-Main menu -> **Co-op** -> **Play Solo**. A new player starts at calibration (`mp_coop_start`); after that you start in the hub.
-- You can also open a map from the console, e.g. `exec solo; ss_map mp_coop_lobby_3`.
-- For development, `.\tools\launch.ps1 -Map mp_coop_doors` launches the game straight into a map.
+Close Portal 2 and run `Portal 2 Alone uninstall.cmd` in the Portal 2 folder. It removes only the files added by the mod and restores key bindings while leaving your saves and progress files alone.
 
-Note: the mod leaves `sv_cheats` at 0 and runs the few cheat commands it needs through its plugin. Steam achievements unlock only with Options > Play Solo > achievements on (off by default) and `sv_cheats` 0 since the map was loaded. Turn `sv_cheats 1` on yourself if you want cheats; achievements then stay off until the next map load.
+## Gameplay
 
-## Directing the bot
+**Ping menu (`Z`)**
+Hold your ping key to open the radial menu. Available orders depend on what you're aiming at: walls, portals, buttons, cubes, faith plates, funnels, levers, or hazards.
 
-### Ping menu (Z)
-The game's own ping menu is used as is. The actions offered depend on what you point at.
+**Action stacking (`N`)**
+Press `N` to start queueing pings instead of running them immediately. While stacking, you can also insert 1-9s **Countdown** waits (scroll the mouse wheel to adjust the timer), then press `N` again to run the whole sequence in order.
+- Hold `Shift` while pinging (or hold `G` instead of `Z`) to send an immediate order without adding it to the stack.
+- Tap `V` to clear the queue and exit stacking in one go.
 
-| Ping | Bot action |
-|---|---|
-| Move | Finds a path and walks there. At a closed door it waits and goes through once it opens; at an exit lift it gets in |
-| Look | Looks at that spot and turns a nearby laser toward it |
-| Portal 1 / Portal 2 | Fires the bot's portal onto that surface |
-| Enter portal | Walks or jumps into that portal |
-| Press button | Presses a pedestal button, or stands on a floor button |
-| Pull lever | Pulls the lever |
-| Pick up / put down cube | Picks up a cube, or puts the held cube down there (centered on a cube button) |
-| Ride faith plate | Launches off an Aerial Faith Plate |
-| Ride funnel | Rides an Excursion Funnel |
-| Follow / Countdown | Outside stacking: the bot follows you until you give another order or press stop. While stacking: a wait in the action stack (1-9 s, set with the mouse wheel) |
-| Die | On goo or a deadly pit: the bot jumps into the nearest one it can reach (for when it has to respawn) |
+**Swap (`H`) & No-Swap Badge**
+Press `H` whenever you can't see where to aim or just want to handle the other side yourself. Official course maps show a No-Swap Badge in the upper-left corner; your first swap fizzles it into a dashed outline. Finishing a chamber with the badge intact records it permanently on the Hub's level select panels.
+
+**Workshop co-op maps**
+You can bring the bot into community co-op chambers from **Community Test Chambers > Play Co-op Chambers Solo**. Because the bot was tuned around the official courses, it can get stuck on unusual community layouts; if it does, send a bug report with `F8`. Community maps don't award No-Swap Badges, so feel free to swap freely.
+
+You can also open the pause menu during Play Solo and click **Guide** for an in-game walkthrough of these mechanics.
+
+## Controls
+
+The mod binds these keys once when you enter your first solo map. You can rebind them under **Options > Keyboard/Mouse > Edit keys > Play Solo**. Outside Play Solo, they do nothing (`Tab` keeps its normal game binding). Run `exec solo_unbind` in the console to remove all mod bindings.
 
 ### Keys
-The mod binds these keys once, on the first solo map; after that they are yours to change in Options > Keyboard/Mouse > Edit keys (Play Solo). To undo the binds, enter `exec solo_unbind` in the console. Outside Play Solo the keys do nothing (TAB keeps the game's own use).
 
 | Key | Action |
 |---|---|
-| H | Swap (Atlas <-> P-body) |
-| N | Action stack: press once to queue the following pings, press again to run them in order |
-| SHIFT | Hold while pinging during stacking to have the bot do that ping right away instead of queueing it |
-| B | Stop the bot (a running stack stops and stays). While stacking: tap to take the last action off, hold to empty the stack |
-| TAB | Hold to see the bot's view (split screen) |
-| F8 | Bug report: opens a window over the pause menu. Pick the map where the problem happened (from the last 8 maps you played), then describe what went wrong. Send uploads your note and the mod's own log lines from that map (nothing else from your console, and Windows user names in paths are masked) to the developer's report server, and shows a report number. If sending fails, the same text is saved on your desktop instead (`Portal 2 Alone bug report <date time>.txt`) |
+| `Z` *(game default)* | Hold to open the ping menu |
+| `H` | Swap identities (Atlas / P-body) |
+| `N` | Start stacking pings; press again to run the stack |
+| `Shift` | Hold while pinging during stacking to run immediately instead of queueing |
+| `G` | Hold to open the ping menu and execute immediately, even while stacking |
+| `V` | Discard all stacked actions and exit stacking (also stops a running stack) |
+| `B` | Stop the bot (pauses a running stack). While stacking: tap to undo the last action, hold to clear |
+| `Tab` | Hold to view your partner's screen (PIP) |
+| `F8` | Open the bug report window |
 
-## No-swap badge
-The badge sits in the upper left corner of the HUD on every course map. The first swap fizzles it and leaves a dashed outline.
-Finishing a map with the badge intact earns that level's badge for good; the level select screen shows the selected level's badge, or its dashed outline if you haven't earned it yet.
+### Ping menu
 
-## Development
-| Path | Contents |
+| Order | What the bot does |
 |---|---|
-| `mod/scripts/vscripts/solo/` | The mod itself (VScript/Squirrel): bot, pathfinding, swap, pings, no-swap badge, progress |
-| `mod/scripts/vscripts/solo/mapfix/` | Per-map fixes |
-| `mod/scripts/vscripts/solo/maps/` | Brush entity floor data (generated by `tools/brushfloors.py`; do not edit by hand) |
-| `plugin/solo_radial.cpp` | Server plugin: ping menu hookup, bot usercmd input, engine traces, progress, HUD |
-| `mod/vpk/` | Menu and HUD resources packed into `pak02_dir.vpk` (`tools/makevpk.py`; `deploy.ps1` packs it automatically) |
-| `tools/` | Deploy, launch, build and resource generation scripts |
-| `tests/` | Automated tests that run in game (`tests/README.md`) |
+| **Move** | Finds a path and walks there; waits at closed doors until they open, enters exit lifts, and stands on floor buttons |
+| **Look** | Faces the target and aims a held or nearby redirection cube's laser toward it |
+| **Portal 1 / Portal 2** | Fires the bot's primary or secondary portal onto that surface |
+| **Enter / Fly into portal** | Walks or jumps into the portal (`Enter`), or drops in from above to keep momentum for flings (`Exit / Fly`) |
+| **Press button** | Presses a pedestal button, or puts a cube on / stands on a floor button |
+| **Pull lever** | Pulls a circuit breaker lever |
+| **Pick up / Put down cube** | Picks up a cube, or sets the held cube down (centered on a cube button) |
+| **Ride faith plate** | Launches off an Aerial Faith Plate |
+| **Ride funnel** | Enters and rides an Excursion Funnel |
+| **Follow / Countdown** | Outside stacking: follows you until given another order or stopped. While stacking: adds a 1-9s wait (scroll wheel to adjust) |
+| **Die** | On goo or a deadly pit: jumps into the nearest reachable hazard when the bot needs to respawn |
+
+## Options, Saves & Achievements
+
+Open **Options > Play Solo** to configure:
+
+- **Edit keys**: Rebind Play Solo keys under the *Play Solo* section.
+- **After running the stack**: Clear the stack automatically when a run finishes, or keep it for replay.
+- **Achievement unlocks**: Off by default. Turn on to unlock Steam co-op achievements solo, including solo-adapted conditions for *Professor Portal* and *Friends List With Benefits*.
+- **Reset Play Solo**: Wipes solo course progress, no-swap badges, achievement tracking, and hub scoreboard to start over from Calibration (settings, keybinds, and already-unlocked Steam achievements are kept).
+
+Solo progress lives in `portal2/SAVE/solo_coop_progress.txt`, separate from your regular co-op save. Plugin hooks, UI overrides, and mod bindings only activate during Play Solo.
+
+The mod keeps `sv_cheats` at `0` and runs the few internal commands it needs through its server plugin. Achievements unlock only while **Achievement unlocks** is on and `sv_cheats` has stayed `0` since map load; turning `sv_cheats 1` on yourself disables achievements until the next map load.
+
+## Bug Reports
+
+If the bot gets stuck or behaves weirdly, press `F8` to open the report window over the pause menu:
+
+1. Pick the map where it happened (from your last 8 maps).
+2. Write a short description and click **Send**.
+
+This uploads only your note and the mod's own log lines for that map (Windows usernames in file paths are masked) and returns a report number. If uploading fails (for example, offline), the same text is saved to your Desktop as `Portal 2 Alone bug report <date time>.txt`.
+
+## Building from Source
+
+You'll need Windows, Portal 2 on Steam, PowerShell, Python 3, and Visual Studio 2022 (*Desktop development with C++*) for the native plugin.
 
 ```powershell
-.\tools\test.ps1 -Name maze_stairs -Map mp_coop_tbeam_maze -TimeoutSec 200   # results: tests/out/<name>/
+.\tools\build_plugin.ps1     # compile plugin/solo_radial.cpp -> mod/addons/solo_radial.dll
+.\tools\deploy.ps1           # pack pak02_dir.vpk and copy mod files into <Portal 2>\update
 ```
-- The mod installs into `update/` rather than a `portal2_dlcN` folder: even an empty `portal2_dlcN` folder breaks most game sounds.
-- If you only changed scripts while the game is running, `script_execute solo/reload` in the console reloads the mod's scripts.
+
+Other scripts in `tools/`:
+
+```powershell
+.\tools\deploy.ps1 -Uninstall                                              # remove only the mod's files
+.\tools\release.ps1                                                        # build release zip in dist/
+.\tools\launch.ps1 -Map mp_coop_doors                                      # launch straight into a co-op map
+.\tools\test.ps1 -Name maze_stairs -Map mp_coop_tbeam_maze -TimeoutSec 200 # run an automated test (output in tests/out/<name>/)
+.\tools\nutcheck.ps1                                                       # compile-check VScripts with Squirrel 2.2.3
+python -I tools/sigcheck.py                                                # check plugin byte signatures against game binaries
+```
+
+A few notes when working on the mod:
+- The scripts locate Portal 2 from your Steam library automatically (`tools/common.ps1`); set `PORTAL2_DIR` to override it.
+- You can load a solo map manually from the console with `exec solo; ss_map mp_coop_lobby_3`.
+- If you only edited `.nut` scripts while the game is running, run `sv_cheats 1` then `script_execute solo/reload` in the console to hot-reload without restarting the map.
+- Always install into `update/`, never a `portal2_dlcN` folder (even an empty `portal2_dlcN` folder breaks most Portal 2 sounds).
+
+Main directories:
+- `mod/scripts/vscripts/solo/`: core Squirrel VScripts (bot AI, pathfinding, swap, pings, stacking, badge, progress), plus per-map fixes in `mapfix/` and generated brush floor data in `maps/` (built by `tools/brushfloors.py`, don't edit by hand).
+- `plugin/`: C++ server plugin (`solo_radial.cpp`, `solo_path.h`, `solo_floors.h`, `solo_sigs.h`, `solo_report_upload.h`).
+- `mod/vpk/`: menu and HUD resources packed into `pak02_dir.vpk` by `tools/makevpk.py`.
+- `tools/` and `tests/`: build/deploy/asset scripts and the in-game test suite (`tests/README.md`).
 
 ## License
-The mod's code and its own resources are under the [MIT License](LICENSE).
-Portal 2 and its assets are owned by Valve Corporation and are not covered by this license. A legitimate copy of Portal 2 is required.
+
+The mod's code and original resources are licensed under the [MIT License](LICENSE).
+
+Portal 2 and its assets belong to Valve Corporation and are not covered by this license. A legitimate copy of Portal 2 is required.
