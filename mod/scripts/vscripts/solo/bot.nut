@@ -1213,6 +1213,9 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 		if (entry == null) entry = SoloWallPortalSideEntry(o, n, 174.0)   // past a walkway's end: from the side
 		if (entry == null) entry = SoloBotAtWallPortal(o, n, 174.0)   // already at its mouth (path.nut)
 	}
+	else if (n.z > 0.5 && SoloFloorPortalCovered(o)) {
+		SoloLog("portal enter: something solid over the floor portal's mouth (a grate?)")
+	}
 	else if (n.z > 0.5) {
 		// next to a floor portal, on the side the bot comes from: walking to a spot on the far side would cross the
 		// portal and drop the bot in before it "entered" (it then wandered around on the other side)

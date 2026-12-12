@@ -705,6 +705,15 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	return null
 }
 
+// A floor portal with something walkable laid over its mouth - a grate a few units above it (report 57: a Workshop map's
+// floor portal under a mesh grate; portals go through the grate, bodies do not, and the bot stood on the grate rubbing
+// against it). Its middle is checked: the bot steps onto the middle and falls in.
+::SoloFloorPortalCovered <- function(o) {
+	local hi = o.z + SOLO_HEAD, lo = o.z + 1
+	if (SoloTrace(Vector(o.x, o.y, hi), Vector(o.x, o.y, lo), SoloIgnore()).hit) return true
+	return SoloEntFloorZ(o.x, o.y, hi, lo, null) != null
+}
+
 // Open portal pairs usable as shortcuts: [ { from, entry, exit } ]
 ::SoloPortalEdges <- function() {
 	local out = [], pairs = {}
@@ -739,7 +748,13 @@ Solo.tickFns.append(SoloPropDoorPoll)
 				entry = SoloBotAtWallPortal(po, np, SOLO_PORTAL_ENTRY_RISE)
 				if (entry != null) SoloLog("portal " + p + ": no floor in front, but the bot stands at its mouth - walk in from " + SoloVecStr(entry))
 			}
-		} else if (np.z > 0.5) entry = po   // floor portal: step onto it and fall in
+		} else if (np.z > 0.5) {   // floor portal: step onto it and fall in
+			if (SoloFloorPortalCovered(po)) {
+				SoloLog("portal pair " + p + " -> " + q + " left out: something solid over the floor portal's mouth (a grate?)")
+				continue
+			}
+			entry = po
+		}
 		// exits: a wall portal anywhere up a wall drops us onto whatever is below in front of it (no fall damage -
 		// mp_coop_wall_block: a portal high on the far wall was searched only 160u down, found nothing and the pair
 		// was left out); a slanted one facing up (a 45 degree panel) pushes us out forwards and up, landing ahead of it
