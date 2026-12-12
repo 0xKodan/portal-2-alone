@@ -149,20 +149,23 @@ TOKENS = {
         "Finish a map without swapping once and you're issued a no-swap badge, an official token of teamwork. You can "
         "check them on the level select panels in the hub; the ones you're missing appear as empty outlines. They aren't "
         "particularly hard to earn, so do try not to embarrass yourself by leaving any blank."),
-    "Solo_GuidePeek": ("파트너 시점 보기", "Partner's view"),
-    "Solo_GuideDescPeek": (
-        "네 파트너가 네 지시를 잘 따르고 있는지 확인하고 싶다면, Tab을 누르고 있으면 돼. 누르고 있는 동안 오른쪽 아래에 네 파트너가 "
-        "보는 장면이 똑같이 보이지. 눈을 떼면 또 무슨 사고를 칠지 모르니 항상 감시하라고.",
-        "If you want to verify that your partner is actually following your orders, hold Tab. While you hold it, the "
-        "lower right shows its live feed. Leave it unsupervised and there's no telling what trouble it'll cause, so keep "
-        "a close eye on it."),
+    "Solo_GuideWorkshop": ("커뮤니티 실험실", "Community test chambers"),
+    "Solo_GuideDescWorkshop": (
+        "커뮤니티 실험실에도 네 파트너를 데려갈 수 있다. 커뮤니티 실험실 메뉴의 '협동 실험실 홀로 플레이'로 들어가면 돼. 다만 거기서는 "
+        "노스왑 배지를 지급하지 않아. 스왑이 없어도 진행되도록 나만큼 치밀하게 실험을 설계하는 사람은 드물지. 그러니 거기서는 눈치 보지 "
+        "말고 마음껏 스왑하면서 플레이하도록 해라.",
+        "You can bring your partner into community test chambers too. Just choose Play Co-op Chambers Solo in the "
+        "Community Test Chambers menu. No-swap badges aren't issued there, though. Few people design tests as "
+        "meticulously as I do, so that they can be solved without swapping. So don't hold back, and swap as much as you "
+        "like."),
     "Solo_GuideSettings": ("설정", "Settings"),
     "Solo_GuideDescSettings": (
         "옵션의 '홀로 플레이' 메뉴도 한 번 들여다보는 게 좋을 거야. 조작 키부터 도전과제 해금 여부, 몇 가지 자잘한 동작 방식까지 거기서 "
-        "바꿀 수 있다. 나중에 손에 안 맞는다고 불평하지 말고, 지금 맞춰 두도록.",
+        "바꿀 수 있다. 내가 굳이 알려주지 않은 쓸만한 단축키도 몇 개 숨어 있으니, 찾아내는 건 네 몫이다. 나중에 손에 안 맞는다고 "
+        "불평하지 말고, 지금 맞춰 두도록.",
         "You should take a look at the Play Solo menu in Options too. You can change your key bindings, achievement "
-        "unlocks, and a few other behaviors there. Set them up now, so I don't have to hear you complain about the "
-        "controls later."),
+        "unlocks, and a few other behaviors there. There are also a few handy shortcuts I didn't bother to mention. "
+        "Finding them is your job. Set them up now, so I don't have to hear you complain about the controls later."),
     "Solo_GuideReport": ("버그 리포트", "Bug reports"),
     "Solo_GuideDescReport": (
         "네 파트너가 이상하면... 음, 그러니까, 평소보다 더 이상하면 F8을 눌러서 버그 리포트를 전송해라. 내가 직접 확인하고, 네 파트너를 "
