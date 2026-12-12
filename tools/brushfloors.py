@@ -233,7 +233,7 @@ def extract(src):
                 return True
         return False
 
-    clips, clip_floors = [], []
+    cands = []
     for bi in model_brushes(0):
         firstside, numsides, contents = brushes[bi]
         if not (contents & CONTENTS_PLAYERCLIP) or contents & (CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_GRATE):
@@ -251,9 +251,28 @@ def extract(src):
                 elif c < -0.999: lo[k] = -d
         if top is None or bot is None or sloped:
             continue
-        # (a thin one too: a Puzzle Maker grating or glass laid over goo is a 4u clip slab flush with the floor around
-        # it, under a picture with no collision of its own - report 65)
-        if None not in lo and None not in hi and flush_with_floor(lo, hi, top):
+        boxed = None not in lo and None not in hi
+        cands.append([bplanes, top, bot, lo, hi, boxed, boxed and flush_with_floor(lo, hi, top)])
+    # (a thin one too: a Puzzle Maker grating or glass laid over goo is a 4u clip slab flush with the floor around
+    # it, under a picture with no collision of its own - report 65). A grating of several tiles is several slabs, and
+    # only those at its rim are flush with the floor: a thin slab level with a clip floor it shares a side with is
+    # one too (report 67: a ping aimed down the middle of the grating went through it into the goo).
+    def side_by_side(a, b):
+        ox = min(a[4][0], b[4][0]) - max(a[3][0], b[3][0])
+        oy = min(a[4][1], b[4][1]) - max(a[3][1], b[3][1])
+        return ox >= -0.5 and oy >= -0.5 and (ox > 1.0 or oy > 1.0)
+    grown = True
+    while grown:
+        grown = False
+        for c in cands:
+            if c[6] or not c[5] or c[1] - c[2] >= WALL_CLIP_H:
+                continue
+            if any(o[6] and abs(o[1] - c[1]) < 0.5 and side_by_side(o, c) for o in cands):
+                c[6] = True
+                grown = True
+    clips, clip_floors = [], []
+    for bplanes, top, bot, lo, hi, boxed, floor in cands:
+        if floor:
             # its top face (the top plane cut by the other sides) is a floor instead
             w = base_winding((0.0, 0.0, 1.0), top)
             for (ox, oy, oz, od) in bplanes:

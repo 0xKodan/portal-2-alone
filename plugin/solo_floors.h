@@ -669,8 +669,8 @@ struct Builder {
             }
         }
 
-        std::vector<std::vector<Plane>> clips;
-        std::vector<Winding> clipFloors;
+        struct ClipCand { std::vector<Plane> planes; double top, bot, lo[2], hi[2]; bool boxed, floor; };
+        std::vector<ClipCand> cands;
         for (int bi : ModelBrushes(0)) {
             const Brush& b = BrushAt(bi);
             if (!(b.contents & CONTENTS_PLAYERCLIP) || (b.contents & (CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_GRATE))) continue;
@@ -691,9 +691,35 @@ struct Builder {
                 }
             }
             if (!haveTop || !haveBot || sloped) continue;
-            // (a thin one too: a Puzzle Maker grating or glass laid over goo is a 4u clip slab flush with the floor
-            // around it, under a picture with no collision of its own - report 65)
-            if (haveLo[0] && haveLo[1] && haveHi[0] && haveHi[1] && FlushWithFloor(lo, hi, top)) {
+            ClipCand c;
+            c.planes = bplanes; c.top = top; c.bot = bot;
+            c.lo[0] = lo[0]; c.lo[1] = lo[1]; c.hi[0] = hi[0]; c.hi[1] = hi[1];
+            c.boxed = haveLo[0] && haveLo[1] && haveHi[0] && haveHi[1];
+            c.floor = c.boxed && FlushWithFloor(lo, hi, top);
+            cands.push_back(c);
+        }
+        // (a thin one too: a Puzzle Maker grating or glass laid over goo is a 4u clip slab flush with the floor around
+        // it, under a picture with no collision of its own - report 65). A grating of several tiles is several slabs,
+        // and only those at its rim are flush with the floor: a thin slab level with a clip floor it shares a side with
+        // is one too (report 67: a ping aimed down the middle of the grating went through it into the goo).
+        for (bool grown = true; grown;) {
+            grown = false;
+            for (auto& c : cands) {
+                if (c.floor || !c.boxed || c.top - c.bot >= WALL_CLIP_H) continue;
+                for (auto& o : cands) {
+                    if (!o.floor || fabs(o.top - c.top) >= 0.5) continue;
+                    const double ox = (std::min)(o.hi[0], c.hi[0]) - (std::max)(o.lo[0], c.lo[0]);
+                    const double oy = (std::min)(o.hi[1], c.hi[1]) - (std::max)(o.lo[1], c.lo[1]);
+                    if (ox >= -0.5 && oy >= -0.5 && (ox > 1.0 || oy > 1.0)) { c.floor = true; grown = true; break; }
+                }
+            }
+        }
+        std::vector<std::vector<Plane>> clips;
+        std::vector<Winding> clipFloors;
+        for (auto& c : cands) {
+            const std::vector<Plane>& bplanes = c.planes;
+            const double top = c.top, bot = c.bot;
+            if (c.floor) {
                 const double up[3] = { 0.0, 0.0, 1.0 };
                 Winding w = BaseWinding(up, top);
                 for (auto& o : bplanes) {
