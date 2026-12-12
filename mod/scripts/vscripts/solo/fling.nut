@@ -488,13 +488,23 @@
 		SoloPropFlingSteer(f)
 		return
 	}
-	// airborne: keep looking at the portal (air control) until the portal takes the bot or it lands short
-	// SoloOnGround also says yes at the top of the arc (vertical speed ~0): the floor itself has to be under the feet
+	// airborne: keep looking at the portal (air control) until the portal takes the bot or it lands short.
+	// SoloOnGround also says yes at the top of the arc (vertical speed ~0), while SoloFindFloor traces world brushes
+	// and does not see the hole cut by a floor or slanted portal, so as the feet pass through the portal plane (1-2
+	// ticks before the body centre teleports) SoloGelGroundContact fires even while diving in at high speed (report 72,
+	// mp_coop_paint_red_racer). Only fail immediately on an actual vertical stop outside the portal opening, or after
+	// sustained ground contact (e.g. sliding on a non-portal slope or stuck on a portal rim).
 	if (v.z <= 0 && SoloGelGroundContact(o)) {
-		SoloLog("propulsion fling: landed before the portal at " + SoloVecStr(o) + " v " + SoloVecStr(v))
-		done("봇: 포탈에 못 들어감")
-		return
-	}
+		if (!("landT" in f)) f.landT <- t
+		local P = f.portal.GetOrigin(), n = f.portal.GetForwardVector(), rel = o - P
+		local dNorm = SoloDot(rel, n)
+		local inPortal = fabs(dNorm) < 24.0 && (rel - n * dNorm).Length() < 56.0
+		if ((fabs(v.z) < 20.0 && !inPortal) || t - f.landT > 0.18) {
+			SoloLog("propulsion fling: landed before the portal at " + SoloVecStr(o) + " v " + SoloVecStr(v))
+			done("봇: 포탈에 못 들어감")
+			return
+		}
+	} else if ("landT" in f) delete f.landT
 	SoloPropFlingSteer(f)
 }
 

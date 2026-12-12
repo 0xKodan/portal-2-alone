@@ -2567,7 +2567,8 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 }
 ::SoloThrowRescueTick <- function(t) {
 	local s = SoloThrowRescue, bot = Solo.bot
-	if (::SoloBotFlung == 0.0 || bot.GetMoveParent() != null || SoloFunnelInside(bot) != null || SoloBotThrow.steerTo != null) {
+	if (::SoloBotFlung == 0.0 || bot.GetMoveParent() != null || SoloFunnelInside(bot) != null || SoloBotThrow.steerTo != null
+		|| (SoloFling.s != null && (SoloFling.s.phase == "nrun" || SoloFling.s.phase == "air"))) {
 		s.target = null; s.lastOrg = null; s.done = false; s.checkT = 0.0
 		return
 	}
