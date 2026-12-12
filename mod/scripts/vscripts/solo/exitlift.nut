@@ -48,7 +48,8 @@
 
 ::SoloPaintExitLifts <- function() {
 	local out = []
-	if (GetMapName().find("mp_coop_paint_") != 0) return out
+	// (found by their entities, not the map's name: on the official maps only course 5's gel maps have them, and a
+	// Workshop map may reuse the instance)
 	// The old-style gel elevators have separate triggers to open the door and to register boarding.
 	// The door-opening trigger is one-shot, so recover its position from the door if it has been removed.
 	foreach (color in ["blue", "orange"]) {
@@ -70,7 +71,6 @@
 // both players are in (as trigger_exit_lift elsewhere), then the trapdoors drop the bodies down separate shafts.
 // Count them like the exit tubes (no paint map, or none left: 0).
 ::SoloPaintCloseTriggers <- function() {
-	if (GetMapName().find("mp_coop_paint_") != 0) return 0
 	local n = 0
 	foreach (color in ["blue", "orange"]) if (Entities.FindByName(null, color + "_trigger_close") != null) n++
 	return n

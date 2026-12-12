@@ -4060,6 +4060,12 @@ static std::string ReportMapLabel(const std::string& map) {
             }
     if (map == "mp_coop_lobby_3") return std::string(g_langEn ? "Hub" : "\xED\x97\x88\xEB\xB8\x8C") + "   " + map;
     if (map == "mp_coop_start") return std::string(g_langEn ? "Calibration" : "\xEB\xB3\xB4\xEC\xA0\x95 \xEC\xBD\x94\xEC\x8A\xA4") + "   " + map;
+    // a Workshop map: "workshop\<file>\<name>" -> "Workshop   <name>   <file>" (the file number finds it on the Workshop)
+    if (_strnicmp(map.c_str(), "workshop\\", 9) == 0) {
+        const size_t a = 9, b = map.find('\\', a);
+        if (b != std::string::npos)
+            return std::string(g_langEn ? "Workshop" : "\xEC\x9B\x8C\xED\x81\xAC\xEC\x83\xB5") + "   " + map.substr(b + 1) + "   " + map.substr(a, b - a);
+    }
     return map;
 }
 

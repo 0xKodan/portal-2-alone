@@ -955,9 +955,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	::SoloPathNativeId += 1
 	local id = ::SoloPathNativeId
 	local q = []
-	// 8: prefer walking over speed paint (official gel maps only for now; community maps later)
-	local flags = (("gel" in s) ? 1 : 0) | 2 | (("keepStartOnPartial" in s) ? 4 : 0) |
-		(("gel" in s) && SoloBranchLevel(GetMapName()) != null ? 8 : 0)
+	// 8: prefer walking over speed paint (every map with gel: official and Workshop alike)
+	local flags = (("gel" in s) ? 9 : 0) | 2 | (("keepStartOnPartial" in s) ? 4 : 0)
 	q.append(format("cmd1 solo_path_begin %d %.1f %.1f %.1f %.1f %.1f %.1f %d %d",
 		id, from.x, from.y, from.z, s.goal.x, s.goal.y, s.goal.z, s.maxNodes, flags))
 	// 2D region covering start, goal, guide, portals, and funnels (+800u margin) to avoid sending unrelated rooms

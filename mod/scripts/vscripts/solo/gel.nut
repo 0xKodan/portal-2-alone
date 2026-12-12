@@ -14,7 +14,8 @@
 
 ::SoloGelAvailable <- function() {
 	return GetMapName().find("mp_coop_paint_") == 0 ||
-		Entities.FindByClassname(null, "info_paint_sprayer") != null
+		Entities.FindByClassname(null, "info_paint_sprayer") != null ||
+		Entities.FindByClassname(null, "prop_paint_bomb") != null
 }
 
 ::SoloGelSearchInit <- function(s) {
