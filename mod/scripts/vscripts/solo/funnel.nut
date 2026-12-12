@@ -379,11 +379,24 @@
 	local bot = Solo.bot, o = bot.GetOrigin(), c = o + Vector(0, 0, 36), d = target - c
 	local inf = SoloFunnelHolding(bot), f = inf != null ? inf.seg.f : Vector(0, 0, 1)
 	local lat = d - f * SoloDot(d, f), lh = SoloFlat(lat)
-	if (lh.Length() < 6.0 && d.z < -20.0 && fabs(f.z) < 0.5) {
-		// straight below a level beam: out over a side (the one the target leans to; else either)
-		local side = SoloNorm(Vector(-f.y, f.x, 0))
-		if (SoloDot(side, SoloFlat(d)) < 0) side = side * -1
-		lh = side * (SOLO_FUNNEL_R + 24.0)
+	if (inf != null && d.z < -20.0 && fabs(f.z) < 0.5) {
+		// below a level beam, under the beam itself: out over a side - the one the target lies to of the axis - to a
+		// place clear of the beam, then down. (Was: toward the target itself, and only once right over it a side by
+		// where the target lay from the body - report 64, a Workshop map: the floor 34u off the axis, inside the beam's
+		// radius; over it that side flipped with every few units and the bot shook left and right in the beam until
+		// the way out timed out.)
+		local axis = inf.seg.s + f * SoloDot(c - inf.seg.s, f)
+		local ta = SoloFlat(target - axis); ta -= f * SoloDot(ta, f)
+		if (ta.Length() < SOLO_FUNNEL_R + 8.0) {
+			local side = null
+			if (ta.Length() > 4.0) side = SoloNorm(ta)
+			else {   // right under the axis: the side the body is on already, else either
+				local ca = SoloFlat(c - axis); ca -= f * SoloDot(ca, f)
+				side = ca.Length() > 4.0 ? SoloNorm(ca) : SoloNorm(Vector(-f.y, f.x, 0))
+			}
+			local goal = axis + side * (SOLO_FUNNEL_R + 24.0)
+			lh = SoloFlat(goal - c); lh -= f * SoloDot(lh, f)
+		}
 	}
 	local len = lh.Length()
 	if (len < 3.0) return   // no key: the beam carries the body on
