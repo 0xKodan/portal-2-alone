@@ -2632,20 +2632,24 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 // Goo and deadly pits for the plugin's ping menu (solo_radial_hazard): a ping that goes down into one of these boxes gets
 // radialmenu_solo.txt "World.SoloHazard", whose wedge kills the bot (bot_die). The same trigger_hurt boxes the paths keep out
 // of (path.nut SoloRefreshHazards), less the doors' own and the moving ones (crushers and the like: no goo, no pit)
+// (paced, six commands a frame: a Puzzle Maker map has dozens of each, and all at once overflowed the engine's command
+// buffer - "Cbuf_AddText: buffer overflow" - dropping these and whatever else was sent then, such as the HUD's solo_hud)
+::SOLO_CMD_PACE <- 0.05
 ::SoloSendHazardTargets <- function() {
 	local e = null, n = 0
 	while ((e = Entities.FindByClassname(e, "trigger_hurt")) != null) {
 		if (e.GetName().find("door") != null || e.GetMoveParent() != null) continue
 		local box = SoloEntWorldBox(e)
-		SoloServerCmd(format("cmd1 solo_radial_hazard %.2f %.2f %.2f %.2f %.2f %.2f", box.mins.x, box.mins.y, box.mins.z,
-			box.maxs.x, box.maxs.y, box.maxs.z))
+		SoloServerCmdDelayed(format("cmd1 solo_radial_hazard %.2f %.2f %.2f %.2f %.2f %.2f", box.mins.x, box.mins.y, box.mins.z,
+			box.maxs.x, box.maxs.y, box.maxs.z), SOLO_CMD_PACE * (n / 6))
 		n++
 	}
 	// and the world player clips a body stands on (a Puzzle Maker grating over goo: a clip slab under a picture with no
 	// collision - report 65): the ping ray goes through them, a body does not; the plugin's floor trace stops on them
 	local c = 0
 	foreach (f in SoloWorldClipFloorFaces()) {
-		SoloServerCmd(format("cmd1 solo_radial_clipfloor %.1f %.1f %.1f %.1f %.1f", f.minx, f.miny, f.maxx, f.maxy, f.zmax))
+		SoloServerCmdDelayed(format("cmd1 solo_radial_clipfloor %.1f %.1f %.1f %.1f %.1f", f.minx, f.miny, f.maxx, f.maxy, f.zmax),
+			SOLO_CMD_PACE * ((n + c) / 6))
 		c++
 	}
 	SoloLog("ping menu: " + n + " goo / pit boxes, " + c + " clip floors sent")

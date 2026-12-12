@@ -44,6 +44,7 @@
 ::SoloHudSentT <- 0.0
 ::SoloHudOK <- null   // null untested, true plugin HUD, false no plugin HUD
 ::SoloHudAskT <- 0.0
+::SoloHudTries <- 0
 ::SoloHudDone <- function(ok) {
 	if (::SoloHudOK != (ok != 0)) SoloLog("badge HUD: " + (ok != 0 ? "challenge HUD" : "plugin HUD failed"))
 	::SoloHudOK = ok != 0
@@ -52,7 +53,13 @@
 	if (!Solo.ready || t < ::SoloSwapCounterT) return
 	::SoloSwapCounterT = t + 0.5
 	local show = SoloBranchLevel(GetMapName()) != null
-	if (::SoloHudOK == null && ::SoloHudAskT > 0 && t > ::SoloHudAskT + 3.0) SoloHudDone(0)   // no plugin answer
+	// no plugin answer: ask again (a lost command - a full command buffer at the map start - must not hide the badge for
+	// the whole map); give up after three tries
+	if (::SoloHudOK == null && ::SoloHudAskT > 0 && t > ::SoloHudAskT + 3.0) {
+		::SoloHudTries++
+		if (::SoloHudTries >= 3) SoloHudDone(0)
+		else { SoloLog("badge HUD: no plugin answer, asking again"); ::SoloHudAskT = t; ::SoloHudSent = "" }
+	}
 	if (::SoloHudOK == false) return
 	if (::SoloHudAskT == 0) ::SoloHudAskT = t
 	local st = format("%d %d -1 -1 -1", show ? 1 : 0, ::SoloSwapCount)   // (the last three: unused)
