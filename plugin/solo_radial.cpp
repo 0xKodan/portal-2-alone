@@ -1822,7 +1822,10 @@ static bool TracePortalRay(int skipIdx, const float* a, const float* b, unsigned
     if (g_edictBase && portalShot && (skipIdx == 1 || skipIdx == 2)) {
         filter.partner = EdictEnt(g_edictBase + (3 - skipIdx) * g_edictSize);
     }
-    if (!portalShot && skipIdx == 1) filter.held = HeldSkipEnt();   // the human's move ping floor check
+    if (!portalShot && skipIdx == 1) {   // the human's move ping floor check: not on the cube held, nor on the bot
+        filter.held = HeldSkipEnt();
+        if (g_edictBase) filter.partner = EdictEnt(g_edictBase + 2 * g_edictSize);
+    }
     memset(tr, 0, 256);
     __try {
         typedef void(__thiscall * TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
@@ -3027,6 +3030,9 @@ static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
     const float dir[3] = { d[0] / len, d[1] / len, d[2] / len };
     SoloSkipFilter filter;
     if (g_edictBase) filter.skip = EdictEnt(g_edictBase + g_edictSize);   // the human (player 1)
+    // and the bot (player 2): its head is no floor to send it to (report 56: aimed past the bot rising in a funnel, the
+    // move ping went onto its head, inside the beam it rode)
+    if (g_edictBase) filter.partner = EdictEnt(g_edictBase + 2 * g_edictSize);
     filter.held = HeldSkipEnt();   // and the cube in the human's hands
     typedef void(__thiscall * TraceRayFn)(void*, const SoloRay&, unsigned int, void*, void*);
     // Something standing on the way that the ping ray went through (a glass pane in front of a grating: mp_coop_start's

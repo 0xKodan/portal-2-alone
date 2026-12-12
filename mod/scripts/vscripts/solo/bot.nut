@@ -924,6 +924,21 @@
 	// it (mp_coop_tbeam_end: hanging at the top of a beam with the floor right beside it, the path search found no way
 	// out and the bot stayed up there)
 	local inf = tail == null ? SoloFunnelInside(Solo.bot) : null
+	// riding a vertical beam and the goal is in that same beam, back the way it flows (a rising beam, the floor right
+	// under the bot): no way there while the beam is on - the walk down and the step off it both pushed against the
+	// flow, and the bot thrashed under the ceiling portal until the ride's time ran out (report 56, a Workshop map)
+	if (inf != null && fabs(inf.seg.f.z) > 0.7) {
+		local dl = SoloFunnelLocate(inf.chain, dest + Vector(0, 0, 36))
+		local back = dl == null ? 0.0 : (SoloFunnelIsRev(inf.chain[dl.i].ent) ? dl.along - inf.along : inf.along - dl.along)
+		if (dl != null && dl.d < SOLO_FUNNEL_R && fabs(inf.chain[dl.i].f.z) > 0.7 && back > 24) {
+			SoloLog(format("move to %s given up: in the beam the bot rides, %.0fu back against its flow", SoloVecStr(dest), back))
+			SoloHud("봇: 유도 터널을 거슬러 갈 수 없음", 1.5)
+			local said = ::SoloChatAnyT
+			if (onDone != null) onDone(false)
+			SoloBriefUnlessGoesOn("funnel_upstream", said)
+			return
+		}
+	}
 	if (inf != null) {
 		local o = Solo.bot.GetOrigin(), c = o + Vector(0, 0, 36)
 		if (SoloFlat(dest - o).Length() < 600 && dest.z <= o.z + 24 && !SoloTrace(c, dest + Vector(0, 0, 36), SoloIgnore()).hit) {
