@@ -92,7 +92,7 @@
 ::SoloRefreshPlateZones <- function() {
 	SoloPath.plates = []
 	local plates = [], e = null
-	while ((e = Entities.FindByModel(e, SOLO_FAITH_PLATE_MODEL)) != null) plates.append(e.GetOrigin())
+	foreach (pl in SoloFaithPlates()) plates.append(pl.GetOrigin())
 	if (plates.len() == 0) return
 	e = null
 	while ((e = Entities.FindByClassname(e, "trigger_catapult")) != null) {

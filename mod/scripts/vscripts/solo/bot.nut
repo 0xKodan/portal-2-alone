@@ -1244,10 +1244,20 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 }
 
 // Aerial faith plates: a trigger_catapult on a faith_plate model. Returns { pos = plate top centre } or null.
-::SOLO_FAITH_PLATE_MODEL <- "models/props/faith_plate.mdl"
+// The Puzzle Maker's floor plate (Workshop maps: instances/p2editor/faith_plate_floor) is its own model, its origin
+// flush with the floor as the official one's; its wall plate is the official model.
+::SOLO_FAITH_PLATE_MODELS <- ["models/props/faith_plate.mdl", "models/props_ingame/faith_plate_mapeditor.mdl"]
+::SoloFaithPlates <- function() {
+	local out = []
+	foreach (m in SOLO_FAITH_PLATE_MODELS) {
+		local e = null
+		while ((e = Entities.FindByModel(e, m)) != null) out.append(e)
+	}
+	return out
+}
 ::SoloFaithPlateNear <- function(p) {
-	local e = null, best = null, bestD = 110.0
-	while ((e = Entities.FindByModel(e, SOLO_FAITH_PLATE_MODEL)) != null) {
+	local best = null, bestD = 110.0
+	foreach (e in SoloFaithPlates()) {
 		local o = e.GetOrigin()
 		if (fabs(o.z - p.z) > 72) continue
 		local d = SoloFlat(o - p).Length()
@@ -2600,12 +2610,11 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	local e = null
 	while ((e = Entities.FindByClassname(e, "trigger_catapult")) != null)
 		EntFireByHandle(e, "AddOutput", "OnCatapulted !activator:RunScriptCode:SoloOnCatapulted(self):0:-1", 0, null, null)
-	e = null
-	while ((e = Entities.FindByModel(e, SOLO_FAITH_PLATE_MODEL)) != null) {
-		local o = e.GetOrigin(), f = e.GetForwardVector(), l = e.GetLeftVector(), u = e.GetUpVector()
+	foreach (pl in SoloFaithPlates()) {
+		local o = pl.GetOrigin(), f = pl.GetForwardVector(), l = pl.GetLeftVector(), u = pl.GetUpVector()
 		// (+ its entity index: the ping menu outlines the plate like a button)
 		SoloServerCmd(format("cmd1 solo_radial_catapult %.3f %.3f %.3f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %d",
-			o.x, o.y, o.z, f.x, f.y, f.z, l.x, l.y, l.z, u.x, u.y, u.z, SoloEntIndex(e)))
+			o.x, o.y, o.z, f.x, f.y, f.z, l.x, l.y, l.z, u.x, u.y, u.z, SoloEntIndex(pl)))
 	}
 	SoloSendLeverTargets()   // (use.nut)
 	SoloSendHazardTargets()
