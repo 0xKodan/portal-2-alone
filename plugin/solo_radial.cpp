@@ -3082,21 +3082,28 @@ static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
         }
         for (int i = 0; i < 3; i++) start[i] = end[i] + dir[i] * 2.0f;
     }
-    // a clip floor nearer than that (the body mask left it out): the clips alone, from the eye
+    // a clip floor nearer than that (the body mask left it out): the clips alone, from the eye. Other clips on the way
+    // (report 68: the railing clip at the edge of the ledge the human looked down from) are looked past.
     if (!g_clipFloors.empty()) {
-        SoloRay ray = {};
-        for (int i = 0; i < 3; i++) { ray.start[i] = eye[i]; ray.delta[i] = pos[i] - eye[i]; }
-        ray.isRay = ray.isSwept = true;
-        alignas(16) char tr[256] = {};
-        reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5])(g_enginetrace, ray, SOLO_CONTENTS_PLAYERCLIP, &filter, tr);
-        const float* end = reinterpret_cast<const float*>(tr + 12);
-        const float* normal = reinterpret_cast<const float*>(tr + 24);
-        const float frac = *reinterpret_cast<const float*>(tr + 44);
-        const float e[3] = { pos[0] - end[0], pos[1] - end[1], pos[2] - end[2] };
-        const float at = (end[0] - eye[0]) * dir[0] + (end[1] - eye[1]) * dir[1] + (end[2] - eye[2]) * dir[2];
-        if (frac < 0.999f && normal[2] > 0.7f && at < reach - 1.0f && e[0] * e[0] + e[1] * e[1] + e[2] * e[2] > 24.0f * 24.0f && OnClipFloor(end)) {
-            for (int i = 0; i < 3; i++) out[i] = end[i];
-            return true;
+        float cs[3] = { eye[0], eye[1], eye[2] };
+        for (int pass = 0; pass < 6; pass++) {
+            SoloRay ray = {};
+            for (int i = 0; i < 3; i++) { ray.start[i] = cs[i]; ray.delta[i] = pos[i] - cs[i]; }
+            ray.isRay = ray.isSwept = true;
+            alignas(16) char tr[256] = {};
+            reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5])(g_enginetrace, ray, SOLO_CONTENTS_PLAYERCLIP, &filter, tr);
+            const float* end = reinterpret_cast<const float*>(tr + 12);
+            const float* normal = reinterpret_cast<const float*>(tr + 24);
+            const float frac = *reinterpret_cast<const float*>(tr + 44);
+            if (frac >= 0.999f) break;
+            const float e[3] = { pos[0] - end[0], pos[1] - end[1], pos[2] - end[2] };
+            const float at = (end[0] - eye[0]) * dir[0] + (end[1] - eye[1]) * dir[1] + (end[2] - eye[2]) * dir[2];
+            if (at >= reach - 1.0f || e[0] * e[0] + e[1] * e[1] + e[2] * e[2] <= 24.0f * 24.0f) break;
+            if (normal[2] > 0.7f && OnClipFloor(end)) {
+                for (int i = 0; i < 3; i++) out[i] = end[i];
+                return true;
+            }
+            for (int i = 0; i < 3; i++) cs[i] = end[i] + dir[i] * 2.0f;
         }
     }
     return found;
