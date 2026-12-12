@@ -731,6 +731,13 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		local np = p.GetForwardVector(), nq = q.GetForwardVector()
 		local entry = null, exit = null, entryOnBridge = false
 		local po = p.GetOrigin(), qo = q.GetOrigin()
+		// a grate over a floor portal blocks the way both in and out: going in through the other portal, the game does
+		// not put the body out under the grate and the bot pushed at that portal for good (report 58)
+		local covered = (np.z > 0.5 && SoloFloorPortalCovered(po)) ? p : ((nq.z > 0.5 && SoloFloorPortalCovered(qo)) ? q : null)
+		if (covered != null) {
+			SoloLog("portal pair " + p + " -> " + q + " left out: something solid over the mouth of floor portal " + covered + " (a grate?)")
+			continue
+		}
 		if (fabs(np.z) < 0.5) {   // wall portal: walk in from the floor in front of it
 			// A bridge can stop short of the wall. Also try the approach used by SoloBotEnterPortal.
 			foreach (dist in [24.0, 40.0]) {
@@ -748,13 +755,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 				entry = SoloBotAtWallPortal(po, np, SOLO_PORTAL_ENTRY_RISE)
 				if (entry != null) SoloLog("portal " + p + ": no floor in front, but the bot stands at its mouth - walk in from " + SoloVecStr(entry))
 			}
-		} else if (np.z > 0.5) {   // floor portal: step onto it and fall in
-			if (SoloFloorPortalCovered(po)) {
-				SoloLog("portal pair " + p + " -> " + q + " left out: something solid over the floor portal's mouth (a grate?)")
-				continue
-			}
-			entry = po
-		}
+		} else if (np.z > 0.5) entry = po   // floor portal: step onto it and fall in
 		// exits: a wall portal anywhere up a wall drops us onto whatever is below in front of it (no fall damage -
 		// mp_coop_wall_block: a portal high on the far wall was searched only 160u down, found nothing and the pair
 		// was left out); a slanted one facing up (a 45 degree panel) pushes us out forwards and up, landing ahead of it

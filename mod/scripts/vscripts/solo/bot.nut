@@ -1229,6 +1229,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			entry = null
 		}
 	}
+	// coming out under a grate: the game does not let the body out there (report 58)
+	if (entry != null && portal in SoloPortal.info) {
+		local k = SoloPortal.info[portal], q = SoloPortalOfGroup(k.group, 1 - k.idx)
+		if (q != null && q.IsValid() && q.GetForwardVector().z > 0.5 && SoloFloorPortalCovered(q.GetOrigin())) {
+			SoloLog("portal enter: something solid over the mouth of the floor portal it comes out of, " + q + " (a grate?)")
+			entry = null
+		}
+	}
 	if (entry == null) {
 		SoloHud(SoloBriefMsg("portal_no_entry", "봇이 들어갈 수 없는 포탈 (천장 등)"), 1.5)
 		if (onPassed != null) onPassed(false)
