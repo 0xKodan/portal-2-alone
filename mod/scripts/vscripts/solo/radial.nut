@@ -331,34 +331,11 @@ Solo.tickFns.append(SoloPanelWaitTick)
 }
 
 ::SoloLookPings <- 0   // look pings the human made (stacked ones included)
-// For writing hint data from a report (docs/hints.md): every ping, numbered on this map, with what it hit (the entity, or
-// the nearest puzzle entity within 64u), where the two players stand, and the pinged surface's normal.
-::SoloHintRecN <- 0
-::SOLO_HINTREC_CLASSES <- ["prop_floor_button", "prop_floor_cube_button", "prop_floor_ball_button", "prop_under_floor_button",
-	"prop_button", "prop_under_button", "prop_weighted_cube", "prop_monster_box", "prop_testchamber_door", "env_portal_laser",
-	"prop_laser_catcher", "prop_laser_relay", "trigger_catapult", "prop_wall_projector", "prop_tractor_beam", "prop_portal"]
-::SoloHintRec <- function(sig) {
-	::SoloHintRecN++
-	local e = SoloEntAnyByIndex(sig.ent), what = "none"
-	if (e == null || e.GetClassname() == "worldspawn") {
-		e = null
-		local bestD = 64.0
-		foreach (c in SOLO_HINTREC_CLASSES) {
-			local x = Entities.FindByClassnameNearest(c, sig.pos, bestD)
-			if (x != null && (x.GetOrigin() - sig.pos).Length() <= bestD) { e = x; bestD = (x.GetOrigin() - sig.pos).Length() }
-		}
-		if (e != null) what = "near "
-	} else what = ""
-	if (e != null) what += e.GetClassname() + " '" + e.GetName() + "' @" + SoloVecStr(e.GetOrigin())
-	SoloLog(format("hintrec: ping #%d %s at %s n %s ent=%s human at %s bot at %s", ::SoloHintRecN, sig.cmd, SoloVecStr(sig.pos),
-		SoloVecStr(sig.normal), what, SoloVecStr(Solo.human.GetOrigin()), SoloVecStr(Solo.bot.GetOrigin())))
-}
 ::SoloRadialDispatch <- function(sig) {
 	// the game's own death marker (death_orange / death_blue, sent for a player who just died): not an order - it went
 	// onto the action stack (shown as a look) each time the bot died
 	if (sig.cmd.find("death_") == 0) { SoloLog("radial: " + sig.cmd + " (death marker) ignored"); return }
 	if (sig.cmd == "look") ::SoloLookPings++   // hints count them (laserhint.nut)
-	SoloHintRec(sig)
 	if (::SoloRadialOverride != null && ::SoloRadialOverride(sig)) return
 	if (SoloStackIntercept(sig)) return   // the countdown ping's action stack (stack.nut)
 	// a countdown ping is only a wait on the action stack: outside stack mode the plugin sends that wedge as "follow"

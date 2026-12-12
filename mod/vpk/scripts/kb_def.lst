@@ -42,4 +42,3 @@
 "h"				"solo_swap"
 "TAB"			"+solo_peek"
 "F8"			"solo_report"
-"j"				"solo_hint"
