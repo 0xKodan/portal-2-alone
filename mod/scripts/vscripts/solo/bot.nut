@@ -1947,9 +1947,11 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 				SoloPortal.info[q].open = false
 				SoloLog("portal " + q + ": the bot stands on its face and is not taken through - taken for closed")
 			}
+			if (q.IsValid() && (q in SoloLinkedDoors)) SoloLinkedDoorFailed(q)
 			SoloBotMoveFail("portal_enter_fail", "봇이 포탈에 못 들어감"); return
 		}
-		if (!wp.portal.IsValid() || ((wp.portal in SoloPortal.info) && !SoloPortalOpen(wp.portal))) {
+		if (!wp.portal.IsValid() || ((wp.portal in SoloPortal.info) && !SoloPortalOpen(wp.portal)) ||
+			((wp.portal in SoloLinkedDoors) && !SoloLinkedDoors[wp.portal].open)) {
 			SoloBotMoveFail("portal_closed", "봇: 포탈이 닫힘"); return
 		}
 		SoloBotPortalStep(t, m, wp.portal, o, v, true)

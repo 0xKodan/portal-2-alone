@@ -557,3 +557,72 @@ Solo.tickFns.append(SoloPortalsTick)
 	}
 }
 Solo.tickFns.append(SoloCleanserTick)
+
+// ---------------------------------------------------------------- map-placed world portals (linked_portal_door)
+// A Workshop map's exit can be a world portal pair instead of a corridor (report 66: the airlock door at the chamber
+// opens linked_portal_door @exit_portal_chamber_side, which leads 4800u away to the exit lift's side). The bot's search
+// knew only gun portals, found no way to the lift and said so. Pairs come from the door's own partner link; whether
+// one is open is followed through its OnOpen/OnClose outputs (no getter) - open until told otherwise, since a door
+// opened before the first scan sent its output to nobody. A bot that stands at one and is not taken through marks
+// the pair shut for a while (SoloLinkedDoorFailed).
+::SoloLinkedDoors <- {}   // linked_portal_door -> { partner, open, failT }
+::SOLO_LINKED_FAIL_HOLD <- 15.0   // seconds a pair stays out of the search after the bot was not taken through it
+::SoloLinkedDoorPartner <- function(e, all) {
+	local q = null
+	try { q = e.GetPartnerInstance() } catch (err) { q = null }
+	if (q != null && q.IsValid() && q != e) return q
+	local n = null
+	try { n = e.GetPartnername() } catch (err) { n = null }
+	if (n != null && n != "") {
+		q = Entities.FindByName(null, n)
+		if (q != null && q.IsValid() && q != e) return q
+	}
+	if (all.len() == 2) return all[0] == e ? all[1] : all[0]   // the usual single exit pair
+	return null
+}
+::SoloLinkedDoorsScan <- function() {
+	local all = [], e = null
+	while ((e = Entities.FindByClassname(e, "linked_portal_door")) != null) all.append(e)
+	foreach (d in all) {
+		if (d in SoloLinkedDoors && SoloLinkedDoors[d].partner != null && SoloLinkedDoors[d].partner.IsValid()) continue
+		local q = SoloLinkedDoorPartner(d, all)
+		if (d in SoloLinkedDoors) { SoloLinkedDoors[d].partner = q; continue }
+		SoloLinkedDoors[d] <- { partner = q, open = true, failT = -999.0 }
+		SoloLog("world portal " + d + " at " + SoloVecStr(d.GetOrigin()) + " facing " + SoloVecStr(d.GetForwardVector()) +
+			" -> " + (q != null ? q.tostring() : "no partner"))
+		EntFireByHandle(d, "AddOutput", "OnOpen !self:RunScriptCode:SoloLinkedDoorState(self,true):0:-1", 0, null, null)
+		EntFireByHandle(d, "AddOutput", "OnClose !self:RunScriptCode:SoloLinkedDoorState(self,false):0:-1", 0, null, null)
+	}
+}
+// either side opening or closing opens or closes the pair
+::SoloLinkedDoorState <- function(d, open) {
+	if (!(d in SoloLinkedDoors)) return
+	local k = SoloLinkedDoors[d]
+	if (k.open != open) SoloLog("world portal " + d + (open ? " opened" : " closed"))
+	k.open = open
+	if (open) k.failT = -999.0
+	if (k.partner != null && k.partner in SoloLinkedDoors) {
+		SoloLinkedDoors[k.partner].open = open
+		if (open) SoloLinkedDoors[k.partner].failT = -999.0
+	}
+}
+::SoloLinkedDoorUsable <- function(d) {
+	if (!(d in SoloLinkedDoors) || !d.IsValid()) return false
+	local k = SoloLinkedDoors[d]
+	return k.open && k.partner != null && k.partner.IsValid() && Time() - k.failT > SOLO_LINKED_FAIL_HOLD
+}
+::SoloLinkedDoorFailed <- function(d) {
+	if (!(d in SoloLinkedDoors)) return
+	SoloLinkedDoors[d].failT = Time()
+	local q = SoloLinkedDoors[d].partner
+	if (q != null && q in SoloLinkedDoors) SoloLinkedDoors[q].failT = Time()
+	SoloLog("world portal " + d + ": the bot was not taken through - left out of the search for " + SOLO_LINKED_FAIL_HOLD + "s")
+}
+// open world portal pairs, both ways: { entrance -> exit }
+::SoloLinkedPortalPairs <- function() {
+	SoloLinkedDoorsScan()
+	local out = {}
+	foreach (d, k in SoloLinkedDoors)
+		if (SoloLinkedDoorUsable(d) && SoloLinkedDoorUsable(k.partner)) out[d] <- k.partner
+	return out
+}

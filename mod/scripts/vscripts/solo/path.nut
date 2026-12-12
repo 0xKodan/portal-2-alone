@@ -723,6 +723,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if (q != null && q.IsValid() && SoloPortal.info[q].open) pairs[p] <- q
 	}
 	local blocked = SoloBridgeBlockedPortals(pairs)
+	foreach (p, q in SoloLinkedPortalPairs()) pairs[p] <- q   // the map's own world portals (portals.nut)
 	foreach (p, q in pairs) {
 		if (p in blocked) {
 			SoloLog("portal pair " + p + " -> " + q + " left out: light bridge uses an overlapping pair")
