@@ -3006,6 +3006,19 @@ static constexpr unsigned SOLO_PING_BODY_MASK = 0x1 | 0x2 | 0x8 | 0x4000;   // s
 // eye along the view (C_BasePlayer::EyeVectors, client SIG_EyeVectors, thiscall (Vector* fwd, Vector* right, Vector* up)).
 // Our trace does not see portals: it meets the surface the portal is on, which is no floor before the portal. Only what
 // a portal cannot be on counts there - an entity (a light bridge), a grating, a model (a catwalk: "**studio**").
+// World player clips that fill a hole level with the floor around it (the floor data's SoloWorldClipFloors, sent by the
+// script: solo_radial_clipfloor, solo/bot.nut SoloSendHazardTargets). A body stands on them though the body mask leaves
+// clips out (a clip over a pit is no floor: mp_coop_teambts). Report 65: a Puzzle Maker grating laid over goo is such a
+// 4u clip slab under a picture with no collision - the ping went through it into the goo and got the goo's menu.
+struct ClipFloorBox { float lo[2], hi[2], z; };
+static std::vector<ClipFloorBox> g_clipFloors;
+static constexpr unsigned SOLO_CONTENTS_PLAYERCLIP = 0x10000;
+static bool OnClipFloor(const float* p) {
+    for (const ClipFloorBox& b : g_clipFloors)
+        if (p[0] >= b.lo[0] - 1.0f && p[0] <= b.hi[0] + 1.0f && p[1] >= b.lo[1] - 1.0f && p[1] <= b.hi[1] + 1.0f && fabsf(p[2] - b.z) < 2.0f)
+            return true;
+    return false;
+}
 static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
     if (!g_enginetrace || !g_funnelClient || !g_getLocalPlayerFn || !g_eyeVectorsFn) return false;
     typedef void*(__cdecl * LocalFn)(int);
@@ -3038,6 +3051,8 @@ static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
     // Something standing on the way that the ping ray went through (a glass pane in front of a grating: mp_coop_start's
     // goo room behind its window) is no floor, and the ping went on past it: look on from just behind it.
     float start[3] = { eye[0], eye[1], eye[2] };
+    bool found = false;
+    float reach = len;   // how far along the ray a clip floor may be: up to the body floor found, or the portal
     for (int pass = 0; pass < 4; pass++) {
         SoloRay ray = {};
         for (int i = 0; i < 3; i++) { ray.start[i] = start[i]; ray.delta[i] = pos[i] - start[i]; }
@@ -3048,7 +3063,8 @@ static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
         const float* normal = reinterpret_cast<const float*>(tr + 24);
         const float frac = *reinterpret_cast<const float*>(tr + 44);
         const float e[3] = { pos[0] - end[0], pos[1] - end[1], pos[2] - end[2] };
-        if (frac >= 0.999f || e[0] * e[0] + e[1] * e[1] + e[2] * e[2] <= 24.0f * 24.0f) return false;
+        if (frac >= 0.999f || e[0] * e[0] + e[1] * e[1] + e[2] * e[2] <= 24.0f * 24.0f) break;
+        const float at = (end[0] - eye[0]) * dir[0] + (end[1] - eye[1]) * dir[1] + (end[2] - eye[2]) * dir[2];
         if (viaPortal) {
             void* hitEnt = *reinterpret_cast<void* const*>(tr + 76);
             const int contents = *reinterpret_cast<const int*>(tr + 48);
@@ -3056,15 +3072,34 @@ static bool PingBodyFloor(const float* aim, float* out, bool viaPortal) {
             void* world = g_edictBase ? EdictEnt(g_edictBase) : nullptr;
             const bool notPortalable = (hitEnt && hitEnt != world) || (contents & 0x8) || (surface && strcmp(surface, "**studio**") == 0);
             // the portal's own surface (or anything a portal could be on): the ping ray reached the portal first
-            if (!notPortalable) return false;
+            if (!notPortalable) { reach = at; break; }
         }
         if (normal[2] > 0.7f) {
             for (int i = 0; i < 3; i++) out[i] = end[i];
-            return true;
+            found = true;
+            reach = at;
+            break;
         }
         for (int i = 0; i < 3; i++) start[i] = end[i] + dir[i] * 2.0f;
     }
-    return false;
+    // a clip floor nearer than that (the body mask left it out): the clips alone, from the eye
+    if (!g_clipFloors.empty()) {
+        SoloRay ray = {};
+        for (int i = 0; i < 3; i++) { ray.start[i] = eye[i]; ray.delta[i] = pos[i] - eye[i]; }
+        ray.isRay = ray.isSwept = true;
+        alignas(16) char tr[256] = {};
+        reinterpret_cast<TraceRayFn>((*reinterpret_cast<void***>(g_enginetrace))[5])(g_enginetrace, ray, SOLO_CONTENTS_PLAYERCLIP, &filter, tr);
+        const float* end = reinterpret_cast<const float*>(tr + 12);
+        const float* normal = reinterpret_cast<const float*>(tr + 24);
+        const float frac = *reinterpret_cast<const float*>(tr + 44);
+        const float e[3] = { pos[0] - end[0], pos[1] - end[1], pos[2] - end[2] };
+        const float at = (end[0] - eye[0]) * dir[0] + (end[1] - eye[1]) * dir[1] + (end[2] - eye[2]) * dir[2];
+        if (frac < 0.999f && normal[2] > 0.7f && at < reach - 1.0f && e[0] * e[0] + e[1] * e[1] + e[2] * e[2] > 24.0f * 24.0f && OnClipFloor(end)) {
+            for (int i = 0; i < 3; i++) out[i] = end[i];
+            return true;
+        }
+    }
+    return found;
 }
 // The human inside a tractor beam, looking along it: the ray from the eye stays in the beam for SOLO_RIDE_LOOK units.
 // The beams as the menu's trace loops over them (client SIG_FunnelLoopSite): count g_clientFunnelCount, list
@@ -5982,7 +6017,7 @@ static void SoloDeactivate(bool unloading = false) {
     UnpatchAchCheck(); UnpatchPauseMenuRes(); UnpatchViewReset(); UnpatchFunnelMenu(); UnpatchCatapultMenu(); UnpatchWaitWheel();
     UnpatchProgressSignDay(); NameMsgUnpatch(); HudUnpatch(); RadialFileSolo(false, !unloading);
     if (!unloading) LangSolo(false);
-    g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear();
+    g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); g_clipFloors.clear();
     // the stack box's state goes with the map: a map left with the box up (a run over with its actions kept) would
     // otherwise keep the next map's wait wedge a countdown while the scripts there have no stack (report 42)
     g_stackStacking = false; g_stackTall = false; g_wheelHint = false; g_stackWaitPicked = 3; g_following = false;
@@ -6179,6 +6214,17 @@ public:
                 }
                 box.hazard = true;
                 g_catapultTargets.push_back(box);
+            }
+            return PLUGIN_STOP;
+        }
+        // a world player clip a body stands on: its top's x/y box and height (solo/bot.nut SoloSendHazardTargets)
+        if (_stricmp(args.argv[0], "solo_radial_clipfloor") == 0 && args.argc == 6) {
+            if (g_soloActive) {
+                ClipFloorBox b = {};
+                b.lo[0] = static_cast<float>(atof(args.argv[1])); b.lo[1] = static_cast<float>(atof(args.argv[2]));
+                b.hi[0] = static_cast<float>(atof(args.argv[3])); b.hi[1] = static_cast<float>(atof(args.argv[4]));
+                b.z = static_cast<float>(atof(args.argv[5]));
+                g_clipFloors.push_back(b);
             }
             return PLUGIN_STOP;
         }

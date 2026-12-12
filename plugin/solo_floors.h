@@ -690,7 +690,9 @@ struct Builder {
                     else if (c < -0.999) { lo[k] = -d; haveLo[k] = true; }
                 }
             }
-            if (!haveTop || !haveBot || sloped || top - bot < WALL_CLIP_H) continue;
+            if (!haveTop || !haveBot || sloped) continue;
+            // (a thin one too: a Puzzle Maker grating or glass laid over goo is a 4u clip slab flush with the floor
+            // around it, under a picture with no collision of its own - report 65)
             if (haveLo[0] && haveLo[1] && haveHi[0] && haveHi[1] && FlushWithFloor(lo, hi, top)) {
                 const double up[3] = { 0.0, 0.0, 1.0 };
                 Winding w = BaseWinding(up, top);
@@ -702,6 +704,7 @@ struct Builder {
                 if (w.size() >= 3 && Area(w) >= 64.0) clipFloors.push_back(w);
                 continue;
             }
+            if (top - bot < WALL_CLIP_H) continue;
             clips.push_back(bplanes);
         }
         std::vector<std::vector<Plane>> statics;

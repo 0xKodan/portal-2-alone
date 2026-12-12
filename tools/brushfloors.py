@@ -249,8 +249,10 @@ def extract(src):
             for k, c in ((0, nx), (1, ny)):
                 if c > 0.999: hi[k] = d
                 elif c < -0.999: lo[k] = -d
-        if top is None or bot is None or sloped or top - bot < WALL_CLIP_H:
+        if top is None or bot is None or sloped:
             continue
+        # (a thin one too: a Puzzle Maker grating or glass laid over goo is a 4u clip slab flush with the floor around
+        # it, under a picture with no collision of its own - report 65)
         if None not in lo and None not in hi and flush_with_floor(lo, hi, top):
             # its top face (the top plane cut by the other sides) is a floor instead
             w = base_winding((0.0, 0.0, 1.0), top)
@@ -262,6 +264,8 @@ def extract(src):
                     break
             if len(w) >= 3 and area(w) >= 64.0:
                 clip_floors.append(w)
+            continue
+        if top - bot < WALL_CLIP_H:
             continue
         clips.append(bplanes)
     result["__clips"] = clips

@@ -2639,7 +2639,14 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			box.maxs.x, box.maxs.y, box.maxs.z))
 		n++
 	}
-	SoloLog("ping menu: " + n + " goo / pit boxes sent")
+	// and the world player clips a body stands on (a Puzzle Maker grating over goo: a clip slab under a picture with no
+	// collision - report 65): the ping ray goes through them, a body does not; the plugin's floor trace stops on them
+	local c = 0
+	foreach (f in SoloWorldClipFloorFaces()) {
+		SoloServerCmd(format("cmd1 solo_radial_clipfloor %.1f %.1f %.1f %.1f %.1f", f.minx, f.miny, f.maxx, f.maxy, f.zmax))
+		c++
+	}
+	SoloLog("ping menu: " + n + " goo / pit boxes, " + c + " clip floors sent")
 }
 // The bot goes and dies (bot_die): not where the ping is, but at the nearest goo / deadly pit it can walk to - it walks
 // to the brink and leaps in, and respawns as a co-op player does (its portals go with it). Never a plain "kill" on
