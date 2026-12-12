@@ -965,3 +965,42 @@
 
 // (No getting off by itself while riding with nothing to do: hanging at the end of a beam - against a button, or
 // while the player thinks - can be exactly what is wanted. Only a move order gets it out: SoloBotFunnelTick.)
+
+// Hanging still, with nothing to do, against the portal a beam runs on through: the beam goes on, the body does not.
+// (Report 59, a Workshop map: the bot stood on a light bridge in a beam's column, its new ceiling portal made the beam
+// rise through it into a floor portal under a grate - the game puts no body out under a grate, the bot hung pressed
+// under the ceiling portal, and the player waited for it to come through.) It stays (see above) and says why once.
+::SOLO_FUNNEL_HANG_SAY <- 1.5   // hanging this long first (a body passing through stops for a moment, too)
+::SoloFunnelHang <- { t = 0.0, p = null, said = false }
+::SoloFunnelHangTick <- function(t) {
+	local h = ::SoloFunnelHang
+	local bot = Solo.bot
+	local p = null, q = null
+	if (Solo.ready && bot != null && bot.IsValid() && !SoloBotOrderGoesOn() && bot.GetVelocity().Length() < 20) {
+		local inf = SoloFunnelInside(bot)
+		if (inf != null) {
+			local sg = inf.seg, c = bot.GetOrigin() + Vector(0, 0, 36)
+			// the body's front reaches the segment's far end (a rising beam: its head at the ceiling portal)
+			local left = sg.len - SoloDot(c - sg.s, sg.f), front = fabs(sg.f.z) > 0.7 ? 36.0 : 16.0
+			if (left < front + 24) {
+				local e = sg.s + sg.f * sg.len
+				foreach (pp, k in SoloPortal.info) {
+					if (!k.open || !pp.IsValid() || (pp.GetOrigin() - e).Length() > 48) continue
+					local qq = SoloPortalOfGroup(k.group, 1 - k.idx)
+					if (qq == null || !qq.IsValid() || !SoloPortal.info[qq].open) continue
+					p = pp; q = qq; break
+				}
+			}
+		}
+	}
+	if (p == null) { h.t = 0.0; h.p = null; h.said = false; return }
+	if (h.p != p) { h.p = p; h.t = t; h.said = false; return }
+	if (h.said || t - h.t < SOLO_FUNNEL_HANG_SAY) return
+	h.said = true
+	local qo = q.GetOrigin(), grate = q.GetForwardVector().z > 0.5 && SoloFloorPortalCovered(qo)
+	SoloLog(format("funnel: hanging at portal %s, the beam goes on out of %s at %s but the body does not%s - staying", p.tostring(),
+		q.tostring(), SoloVecStr(qo), grate ? " (something solid over that floor portal's mouth, a grate?)" : ""))
+	SoloHud("봇: 유도 터널이 포털을 못 지나감", 1.5)
+	SoloBrief(grate ? "funnel_exit_grate" : "funnel_exit_blocked")
+}
+Solo.tickFns.append(SoloFunnelHangTick)
