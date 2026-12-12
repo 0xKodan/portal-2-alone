@@ -2650,7 +2650,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			o.x, o.y, o.z, f.x, f.y, f.z, l.x, l.y, l.z, u.x, u.y, u.z, SoloEntIndex(pl)))
 	}
 	SoloSendLeverTargets()   // (use.nut)
-	// the goo / pit boxes and clip floors only once player 1's client sends to the server (the plugin answers this with
+	// the goo / pit boxes and clip floors only once player 1's client is fully in (the plugin answers this with
 	// SoloClientIn): sent while it was still loading, the server's catch-up ticks after a long first load fired the paced
 	// commands all in one frame, over the client's reliable stream (4000 bytes - "loopback:send reliable stream
 	// overflow"), and the client could send nothing more for the whole map (no player, no pings)

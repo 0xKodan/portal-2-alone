@@ -135,6 +135,23 @@ static int EngineClientConnected() {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
 }
 
+// The local client's sign-on state (the engine's CClientState +0x68, as EngineClientConnected's code reads it: 6 = fully
+// in the game), -1 when the code is not as expected
+static int EngineClientSignon() {
+    HMODULE en = GetModuleHandleA("engine.dll");
+    CreateInterfaceFn ci = en ? (CreateInterfaceFn)GetProcAddress(en, "CreateInterface") : nullptr;
+    void* ec = ci ? ci("VEngineClient015", nullptr) : nullptr;
+    if (!ec) return -1;
+    static const unsigned char kTail[10] = { 0x33, 0xC9, 0x83, 0x78, 0x68, 0x02, 0x0F, 0x9D, 0xC0, 0xC3 };
+    __try {
+        unsigned char* fn = static_cast<unsigned char*>((*reinterpret_cast<void***>(ec))[26]);
+        if (fn[0] != 0xE8 || memcmp(fn + 5, kTail, sizeof(kTail)) != 0) return -1;
+        typedef char*(__cdecl* GetBaseLocalClientFn)();
+        char* cl = reinterpret_cast<GetBaseLocalClientFn>(fn + 5 + *reinterpret_cast<int*>(fn + 1))();
+        return cl ? *reinterpret_cast<int*>(cl + 0x68) : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
+
 static void SettingsCommand(const char* cmd);
 static void ReportDialogCommand(const char* cmd, unsigned int from);
 static bool SettingOn(const char* key);
@@ -4842,6 +4859,30 @@ static void ReportUiTest(const CCommand& args) {
 // the pause menu may stop the script clock)
 struct AfterCmd { DWORD at; std::string cmd; };
 static std::vector<AfterCmd> g_afterCmds;
+// solo_client_in (solo/bot.nut SoloHookCatapults): the script holds its many ping menu commands (dozens of goo boxes and
+// clip floors on a Puzzle Maker map, sent through player 1's client) until the client is fully in the game and the
+// server's catch-up ticks after the load are over. Sent earlier, they all went through the client in one frame and
+// overflowed its 4000-byte reliable stream ("loopback:send reliable stream overflow"): the client could send nothing
+// more for the whole map. The command itself arrives during the client's sign-on, so this waits for sign-on state 6,
+// then one more second of real time, then calls SoloClientIn (or after 30 s with no sign-on state to read).
+static bool g_clientInPending = false;
+static DWORD g_clientInFullAt = 0, g_clientInAskedAt = 0;
+static void ClientInFrame() {
+    if (!g_clientInPending) return;
+    if (!g_soloActive) { g_clientInPending = false; return; }
+    const DWORD now = GetTickCount();
+    const int st = EngineClientSignon();
+    if (st < 0 && now - g_clientInAskedAt < 30000) return;
+    if (st >= 0 && st < 6) { g_clientInFullAt = 0; return; }
+    if (st == 6 && !g_clientInFullAt) { g_clientInFullAt = now ? now : 1; return; }
+    if (st == 6 && now - g_clientInFullAt < 1000) return;
+    g_clientInPending = false;
+    char m[96];
+    _snprintf_s(m, sizeof(m), _TRUNCATE, "client in: sign-on %d after %u ms - ping menu data may go", st, now - g_clientInAskedAt);
+    Log(m);
+    ServerCommand("script if (\"SoloClientIn\" in getroottable()) SoloClientIn()\n");
+}
+
 static void AfterFrame() {
     const DWORD now = GetTickCount();
     for (size_t i = 0; i < g_afterCmds.size();) {
@@ -6113,7 +6154,7 @@ public:
             Log("solo: a two-player map without an mp_coop_ name (a Workshop co-op map)");
         }
     }
-    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); StackKeysFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
+    virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); ClientInFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); StackKeysFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
     virtual void LevelShutdown() { g_radialMenu = nullptr; g_radialPanel = 0; g_stackPanel = 0; g_edgeRefreshN = 0; MpStatsShutdown(); if (g_resetPending) SoloResetFiles(); SoloDeactivate(); g_coopMap = false; g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8
     virtual void ClientActive(void*) {}                                            // 9
     virtual void ClientFullyConnect(void*) {}                                      // 10
@@ -6224,8 +6265,9 @@ public:
         }
         // player 1's client sends to the server now (solo/bot.nut SoloHookCatapults): the script may send its many
         // ping menu commands (SoloClientIn)
+        // (ClientInFrame answers once the client is fully in: the command itself arrives during the client's sign-on)
         if (_stricmp(args.argv[0], "solo_client_in") == 0) {
-            if (g_soloActive) ServerCommand("script if (\"SoloClientIn\" in getroottable()) SoloClientIn()\n");
+            if (g_soloActive) { g_clientInPending = true; g_clientInFullAt = 0; g_clientInAskedAt = GetTickCount(); }
             return PLUGIN_STOP;
         }
         // goo / a deadly pit: a trigger_hurt's world box, mins and maxs (solo/bot.nut SoloSendHazardTargets)
