@@ -29,7 +29,23 @@
 ::SoloWorldClipFloors <- []   // world player clips filling a hole in a floor: their top polygons (world space)
 ::SoloStaticSolids <- []   // thin upright pieces of solid static props (railings), grown sideways: convex brushes in world space
 ::SoloCatapultData <- {}   // trigger_catapult model -> { target, on } (launch targets: fling.nut SoloCatapultAtBody)
-try { IncludeScript("solo/maps/" + GetMapName()) } catch (e) { printl("[SOLO] no brush floor data for " + GetMapName()) }
+// The official maps ship theirs (solo/maps/<map>); any other map (a Workshop one) gets the same data built by the plugin
+// from its BSP when solo play starts (solo_floors.h): solo/floorcache/<map name, "\" and "/" as "_">
+::SoloFloorCacheName <- function(map) {
+	local out = ""
+	foreach (c in map) out += (c == '\\' || c == '/') ? "_" : c.tochar()
+	return out
+}
+::SoloFloorDataLoad <- function() {
+	local map = GetMapName()
+	if (map.find("\\") == null && map.find("/") == null) {
+		try { IncludeScript("solo/maps/" + map); return "shipped" } catch (e) {}
+	}
+	try { IncludeScript("solo/floorcache/" + SoloFloorCacheName(map)); return "built from the BSP" } catch (e) {}
+	return null
+}
+::SoloFloorDataFrom <- SoloFloorDataLoad()
+printl("[SOLO] " + (::SoloFloorDataFrom == null ? "no brush floor data for " + GetMapName() : "brush floor data " + ::SoloFloorDataFrom))
 // fizzlers: follow their switching from map start (portals.nut; needs SoloStartOffCleansers from the data above)
 if (SoloFizz.list == null) SoloFizzHook()
 printl("[SOLO] brush floor data: " + SoloBrushFloorData.len() + " models")

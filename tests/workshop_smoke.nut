@@ -1,5 +1,6 @@
 // A Workshop co-op map ("workshop\<file>\<name>", no mp_coop_ name): the mod loads at all (this file only runs when
-// main.nut did), the bot walks a short way, a swap exchanges the bodies, the exit tubes are found.
+// main.nut did), its brush floor data is built from the BSP, the bot walks a short way, a swap exchanges the bodies,
+// the exit tubes are found.
 // Map-agnostic: run with -Map <bsp name> (launch.ps1 finds the Workshop folder), e.g. -Map 1498751877.
 ::WS <- { stage = 0, until = 0.0, dest = null, oh = null, ob = null }
 ::WSW <- function(t, s) { WS.until = t + s; WS.stage++ }
@@ -27,6 +28,9 @@
 		local map = GetMapName()
 		SoloTest(map.find("workshop") == 0 && map.find("mp_coop_") == null, "workshop_mod_loaded", map)
 		SoloLog("WS brush floor data: " + SoloBrushFloorData.len() + " models, human " + SoloVecStr(Solo.human.GetOrigin()) + " bot " + SoloVecStr(Solo.bot.GetOrigin()))
+		// the plugin builds the floor data from the BSP (solo_floors.h) - none ships for a Workshop map
+		SoloTest(::SoloFloorDataFrom == "built from the BSP" && SoloBrushFloorData.len() > 0, "workshop_floor_data",
+			::SoloFloorDataFrom + ", " + SoloBrushFloorData.len() + " models, " + SoloWorldClips.len() + " clip walls, " + SoloStaticSolids.len() + " prop walls")
 		local lifts = SoloExitLifts(), colours = ""
 		foreach (l in lifts) colours += " " + l.color
 		SoloTest(lifts.len() == 2, "workshop_exit_lifts_found", lifts.len() + ":" + colours)

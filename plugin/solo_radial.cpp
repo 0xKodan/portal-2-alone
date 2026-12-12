@@ -83,6 +83,7 @@ static int g_cmdClient = -1;
 static void Log(const char* s) { if (g_Msg) g_Msg("[SOLO-PLUGIN] %s\n", s); }
 
 #include "solo_sigs.h"
+#include "solo_floors.h"
 
 // IVEngineServer::PrecacheModel(const char*, bool preload) - vtable slot 5 (references "CVEngineServer::PrecacheModel:
 // '%s' overflow", tools/pe_vtable.py); returns the model index
@@ -5853,6 +5854,40 @@ static void UnpatchAchCheck() {
 // this map is a co-op map: an official mp_coop_* one (by name, LevelInit), or any map the server runs for two players
 // (ServerActivate's clientMax, the engine's "maxplayers set to 2"): a Workshop map's name is "workshop\<file>\<name>"
 static bool g_coopMap = false;
+static std::string g_mapName;    // this map's name as the game has it (LevelInit): "mp_coop_doors", "workshop\<file>\<name>"
+
+// ---- brush entity floor data for a map that ships without it (a Workshop map): solo/maps/<map>.nut comes from
+// tools/brushfloors.py for the official maps; any other map gets the same data built from its BSP here (solo_floors.h)
+// as solo/floorcache/<map, "\\" and "/" as "_">.nut, which entfloor.nut includes instead. Made each time solo play starts
+// on such a map (well under 0.2 s), so a changed map or an update of the mod never leaves stale data behind.
+static void FloorDataMake() {
+    if (g_mapName.empty()) return;
+    char root[kPathU8] = {0};
+    HMODULE self = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCSTR>(&FloorDataMake), &self);
+    ModuleFileU8(self, root, sizeof(root));
+    for (int up = 0; up < 3; up++) { char* s = strrchr(root, '\\'); if (s) *s = 0; }   // ...\update\addons\x.dll -> ...\Portal 2
+    const std::string vs = std::string(root) + "\\update\\scripts\\vscripts\\solo\\";
+    std::string shipped = vs + "maps\\" + g_mapName + ".nut";
+    for (char& c : shipped) if (c == '/') c = '\\';
+    if (FileExistsU8(shipped.c_str())) return;
+    std::string flat = g_mapName;
+    for (char& c : flat) if (c == '\\' || c == '/') c = '_';
+    std::string text, why;
+    const DWORD t0 = GetTickCount();
+    if (!solo_floors::BuildMapNut(root, g_mapName, text, why)) { Log(("floors: no data for " + g_mapName + " (" + why + ")").c_str()); return; }
+    CreateDirectoryW(PathW((vs + "floorcache").c_str()).c_str(), nullptr);
+    const std::string path = vs + "floorcache\\" + flat + ".nut";
+    HANDLE h = CreateFileW(PathW(path.c_str()).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD wrote = 0;
+    const bool ok = h != INVALID_HANDLE_VALUE && WriteFile(h, text.data(), (DWORD)text.size(), &wrote, nullptr) && wrote == text.size();
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    char m[300];
+    _snprintf_s(m, sizeof(m), _TRUNCATE, "floors: %s data for %s built from its BSP (%u ms, %u bytes)%s%s", ok ? "brush floor" : "COULD NOT WRITE the",
+        g_mapName.c_str(), (unsigned)(GetTickCount() - t0), (unsigned)text.size(), why.empty() ? "" : " -", why.c_str());
+    Log(m);
+}
 static void SoloPushScriptState() {
     // the scripts' language: solo/chat.nut SoloL
     ServerCommand(g_langEn ? "script ::SoloLang <- \"en\"\n" : "script ::SoloLang <- \"ko\"\n");
@@ -5923,6 +5958,7 @@ static void SoloActivate() {
     Name2Keep();
     SigResolveAll(); ModCmdsLook(); PatchPauseMenuRes(); PatchAchCheck(); PatchViewReset(); PatchFunnelMenu(); PatchCatapultMenu();
     PatchWaitWheel(); PatchProgressSignDay(); NameMsgPatch(); RadialFileSolo(true); LangSolo(true);
+    FloorDataMake();   // (before the scripts load: entfloor.nut includes it)
     // the scripts load the mod now (mapspawn.nut), then get its state - in this order, the command buffer runs them so
     ServerCommand("script if (\"SoloGateGo\" in getroottable()) SoloGateGo()\n");
     SoloPushScriptState();
@@ -5982,6 +6018,7 @@ public:
         // end already took everything out, this is for a level that was loaded without one
         SoloDeactivate();
         g_coopMap = map && _strnicmp(map, "mp_coop_", 8) == 0;
+        g_mapName = map ? map : "";
         // a new game (the local client not connected - a changelevel keeps it) ends Play Solo's; the load Play Solo asked
         // for starts it again (a mark left by a button press that never loaded a map runs out)
         const int connected = EngineClientConnected();

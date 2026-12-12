@@ -10,6 +10,9 @@ their near-horizontal top sides (in model space), and writes one VScript data fi
 At runtime entfloor.nut moves those polygons with the entity (origin + angles).
 
 Usage: python tools/brushfloors.py [map ...]     (default: all co-op maps)
+
+plugin/solo_floors.h is a C++ copy that builds the same file for maps without one (Workshop maps) when solo play
+starts. Change both together; tools/floorcheck.ps1 checks the copy against this one's files, byte for byte.
 """
 import os
 import struct
