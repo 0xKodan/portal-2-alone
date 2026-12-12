@@ -5850,7 +5850,9 @@ static void UnpatchAchCheck() {
 // patch of the game's code that changes what a player sees or gets goes in here and comes out at the map's end
 // (LevelShutdown), so nothing is left behind for whatever is played next - a friend's game too, which never loads a map
 // of its own (no LevelInit there). The hooks that stay in for the whole run (sound, menu, bot input) look at g_soloActive.
-static bool g_coopMap = false;   // this map is an mp_coop_* map (LevelInit)
+// this map is a co-op map: an official mp_coop_* one (by name, LevelInit), or any map the server runs for two players
+// (ServerActivate's clientMax, the engine's "maxplayers set to 2"): a Workshop map's name is "workshop\<file>\<name>"
+static bool g_coopMap = false;
 static void SoloPushScriptState() {
     // the scripts' language: solo/chat.nut SoloL
     ServerCommand(g_langEn ? "script ::SoloLang <- \"en\"\n" : "script ::SoloLang <- \"ko\"\n");
@@ -6009,9 +6011,13 @@ public:
             }
         }
     }
-    virtual void ServerActivate(void*, int, int) {                                 // 6
+    virtual void ServerActivate(void*, int, int clientMax) {                       // 6
         // (the scripts' language, solo_do key and settings go to them once they say this is solo play: SoloActivate)
         g_serverActive = true;
+        if (!g_coopMap && clientMax >= 2) {
+            g_coopMap = true;
+            Log("solo: a two-player map without an mp_coop_ name (a Workshop co-op map)");
+        }
     }
     virtual void GameFrame(bool simulating) { if (g_svCheatsValue && *g_svCheatsValue) g_mapCheated = true; PerfFrame(); ReportFrame(); ReportDialogFrame(); ReportCloseFrame(); ReportNoticeFrame(); AfterFrame(); EdgeRefreshFrame(); BadgeFrame(); HoldFrame(); StackKeysFrame(); MpStatsFrame(); if (simulating) { ++g_serverTicks; solo_path::PathFrame(); } }   // 7
     virtual void LevelShutdown() { g_radialMenu = nullptr; g_radialPanel = 0; g_stackPanel = 0; g_edgeRefreshN = 0; MpStatsShutdown(); if (g_resetPending) SoloResetFiles(); SoloDeactivate(); g_coopMap = false; g_serverActive = false; g_nowHeld = false; g_holdOn = false; g_botInputEnt = 0; g_hudShow = 0; g_stackOn = false; g_catapultTargets.clear(); solo_path::g_path.Reset(); }      // 8

@@ -58,6 +58,13 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 	return null
 }
 
+// the co-op hub (the DLC one, mp_coop_lobby_3; the older mp_coop_lobby_2 too). By its exact name: a Workshop map may
+// have "lobby" in its own.
+::SoloIsHubMap <- function() {
+	local m = GetMapName()
+	return m == "mp_coop_lobby_3" || m == "mp_coop_lobby_2"
+}
+
 ::SoloLevelDone <- function(b, l) {
 	if (b < 0 || b >= SOLO_BRANCH_MAPS.len() || l < 0 || l >= SOLO_BRANCH_MAPS[b].len()) return false
 	return (SoloProgress.masks[b] & (1 << l)) != 0
@@ -188,8 +195,8 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 	if (first) SoloProgressRunWaiters()
 	// no progress file yet = calibration not done (the menu's "홀로 플레이" then starts mp_coop_start). Reaching the hub
 	// means calibration is over: create the file now, so the next menu start goes straight to the hub.
-	if (strip(s) == "" && GetMapName().find("lobby") != null) { SoloLog("first hub visit: calibration done - creating the progress file"); SoloProgressSave() }
-	if (SoloProgress.active && GetMapName().find("lobby") != null) SoloHubBoards()
+	if (strip(s) == "" && SoloIsHubMap()) { SoloLog("first hub visit: calibration done - creating the progress file"); SoloProgressSave() }
+	if (SoloProgress.active && SoloIsHubMap()) SoloHubBoards()
 	SoloGuideHintCheck()
 }
 
@@ -199,7 +206,7 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 ::SOLO_GUIDE_HINT_DELAY <- 6.0
 ::SOLO_GUIDE_HINT_SECS <- 12.0
 ::SoloGuideHintCheck <- function() {
-	if (!SoloProgressUsable() || GetMapName().find("lobby") == null) return
+	if (!SoloProgressUsable() || !SoloIsHubMap()) return
 	if ((SoloProgress.hubSeen & SOLO_HUB_SEEN_GUIDE) != 0) return
 	SoloSysLater(SOLO_GUIDE_HINT_DELAY, SoloGuideHintShow)
 }
@@ -273,7 +280,7 @@ foreach (n in ["IsLevelComplete", "IsPlayerLevelComplete", "IsBranchComplete", "
 		try { ss = IsLocalSplitScreen() } catch (e) {}
 		SoloProgress.active = ss
 		SoloLog("progress: splitscreen " + ss)
-		if (ss && GetMapName().find("lobby") != null) SoloProgressWrapHub()
+		if (ss && SoloIsHubMap()) SoloProgressWrapHub()
 		// the hub scoreboard (steps, portals, hugs): the plugin keeps the totals across maps (solo_coop_stats.txt)
 		if (ss) SoloServerCmd("cmd1 solo_mpstats_on")
 	}

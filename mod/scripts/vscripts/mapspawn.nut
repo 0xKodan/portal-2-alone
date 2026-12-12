@@ -5,7 +5,14 @@
 printl("==== calling mapspawn.nut")
 
 // mapspawn also runs in the client VM (no Entities there) - server VM only.
-if (("Entities" in getroottable()) && GetMapName().find("mp_coop_") != null)
+// A co-op map is told by the game mode, not by its name: Workshop maps are "workshop\<file>\<name>" (often a number).
+// IsMultiplayer() is a constant the game registers for its mode (server.dll: one registration returns false, the
+// other true); the name test is only the fallback should it be missing.
+::SoloCoopMap <- function() {
+	try { return IsMultiplayer() } catch (e) {}
+	return GetMapName().find("mp_coop_") != null
+}
+if (("Entities" in getroottable()) && SoloCoopMap())
 {
 	printl("[SOLO] mapspawn on " + GetMapName())
 	// Solo play is the game Play Solo started: a local splitscreen game on a co-op map with no match session (the menu's

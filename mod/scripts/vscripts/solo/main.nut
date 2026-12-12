@@ -1,5 +1,5 @@
 // Solo co-op mod - entry point (included from mapspawn.nut once the first player is in and IsLocalSplitScreen() says
-// this is solo play, on mp_coop_* maps, server VM only)
+// this is solo play, on co-op maps - the official ones and Workshop ones alike - server VM only)
 //
 // Model: the human always plays the slot-1 player entity (fullscreen, native input).
 // The slot-2 player entity is the bot. "Switching character" swaps identities between the two

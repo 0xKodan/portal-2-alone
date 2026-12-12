@@ -72,7 +72,7 @@
 // later, one already unlocked does nothing
 ::SoloAchCheck <- function() {
 	if (!SoloProgressUsable()) return
-	if ((SoloProgress.ach & SOLO_ACH_TEACHER_PENDING) != 0 && GetMapName().find("lobby") != null) SoloAchUnlock("ACH.TEACHER")
+	if ((SoloProgress.ach & SOLO_ACH_TEACHER_PENDING) != 0 && SoloIsHubMap()) SoloAchUnlock("ACH.TEACHER")
 	if (SoloAchHugRuns() >= SOLO_ACH_HUG_RUNS) SoloAchUnlock("ACH.SPREAD_THE_LOVE")
 }
 SoloProgress.waiters.append(function() { SoloSysLater(2.0, function() { SoloAchCheck() }) })
