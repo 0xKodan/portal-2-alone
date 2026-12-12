@@ -192,7 +192,7 @@
 			if (side.Length() > 0.5) dirs = [side, side * -1]
 		}
 		for (local a = 24.0; a <= sg.len - 8 && (cap == null || a <= cap); a += 40.0) {
-			local P = sg.s + sg.f * a
+			local P = sg.s + sg.f * a, sideFloor = false
 			foreach (d in dirs) {
 				local nearZ = null
 				// a vertical beam holds the body within a square (its trigger, 110u, plus the hull's half width -
@@ -208,6 +208,7 @@
 					else if (nearZ != null && F.z < nearZ + 16) continue   // the same floor further out: nothing new
 					if (SoloInHazard(F)) continue
 					local key = SoloKey(F)
+					sideFloor = true
 					if (key in seen) {
 						// a rising beam: the highest way out onto that floor too - a fall onto repulsion gel throws the body
 						// back up as high as it fell (the native search's FunnelGelLandings)
@@ -222,6 +223,21 @@
 		if (cap != null) break   // (nothing past the cap: not the rest of this segment, nor the ones after it)
 		base += sg.len
 	}
+			// A level beam with no floor to either side (report 68: a beam down a 128u shaft, walls up past it on both
+			// sides): straight down out of it, as a player looks down and holds W, onto the floor under it. The body centre
+			// goes out under the beam's hold (SoloFunnelHolding: SOLO_FUNNEL_R + 36 under the axis) and falls from there.
+			if (!vertical && !sideFloor) {
+				local C = P - Vector(0, 0, SOLO_FUNNEL_R + 44)
+				local F = SoloFindFloor(P.x, P.y, P.z - 38, C.z - 36 - SOLO_MAX_DROP)
+				if (F != null && !SoloInHazard(F) && !SoloTrace(P, F + Vector(0, 0, 36), SoloIgnore()).hit) {
+					local key = SoloKey(F)
+					if (!(key in seen)) {
+						seen[key] <- base + a
+						local Q = Vector(F.x, F.y, (C.z - 36 < F.z ? F.z : C.z - 36))
+						out.append({ along = base + a, Q = Q, F = F, down = true })
+					}
+				}
+			}
 	foreach (x in tops) out.append(x)
 	return out
 }
@@ -333,6 +349,7 @@
 		}
 		// a search for the way into a pinged funnel (s.funnelGoal): getting into this chain at or before that beam is the goal
 		// itself - the flow carries the body into it
+			if ("down" in x) w.down <- true
 		local gb = null, ge = 0.0
 		if ("funnelGoal" in s) {
 			local b = 0.0
@@ -385,6 +402,11 @@
 		// where the target lay from the body - report 64, a Workshop map: the floor 34u off the axis, inside the beam's
 		// radius; over it that side flipped with every few units and the bot shook left and right in the beam until
 		// the way out timed out.)
+	// a way out planned straight down (SoloFunnelExits: walls on both sides of the beam - report 68): look down, hold W
+	if (inf != null && d.z < -20.0 && fabs(f.z) < 0.5 && "fpW" in m && m.fpW != null && "down" in m.fpW) {
+		SoloFunnelLookPush(Vector(0, 0, -1))
+		return
+	}
 		local axis = inf.seg.s + f * SoloDot(c - inf.seg.s, f)
 		local ta = SoloFlat(target - axis); ta -= f * SoloDot(ta, f)
 		if (ta.Length() < SOLO_FUNNEL_R + 8.0) {
@@ -750,6 +772,8 @@
 	if (fl == null || SoloInHazard(fl)) {
 		// not yet: ride on while the floor may still come up beside the beam, as the change across waits for its place
 		// (mp_coop_tbeam_polarity3: a pit runs beside the beam up to the button's floor - the way out began 200u before
+	// straight down out of it (SoloFunnelExits): the floor under the beam was found when the way was planned
+	if ("fpW" in m && m.fpW != null && "down" in m.fpW) { m.fpGo <- true; m.fpGoK <- m.k; return true }
 		// the button, over the pit, and the move was given up; pinged again once past it, it got off fine). Given up
 		// only once the target is well behind or the ride stops (the beam's end against a wall).
 		if (!("fnT" in m) || m.fnK != m.k) {

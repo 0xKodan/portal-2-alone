@@ -1073,6 +1073,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		foreach (x in fe.exits) {
 			local ei = s.funnelEdgeMap.len()
 			s.funnelEdgeMap.append({ funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q })
+			if ("down" in x) s.funnelEdgeMap[ei].down <- true   // straight down out of a level beam (funnel.nut)
 			q.append(format("cmd1 solo_path_fexit %d %d %.0f %.1f %.1f %.1f %.0f",
 				ci, ei, x.along, x.F.x, x.F.y, x.F.z, x.Q.z))
 		}
