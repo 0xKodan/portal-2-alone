@@ -2826,7 +2826,9 @@ Solo.tickFns.append(SoloDieLeapTick)
 	else if (::SoloBotGroundT == 0.0) ::SoloBotGroundT = t
 	// set down on a faith plate in a catapult chain (fling.nut SoloCatapultChainLanding): the plate throws it on
 	local onPlate = false
-	if (portalFlight && down && t - ::SoloBotGroundT < 1.5) {
+	// (a faith plate ride on the way - path.nut SoloPathPlateEdges - can be such a chain too)
+	local plateRide = m != null && m.k + 1 < m.path.len() && ("plate" in m.path[m.k]) && ("plateLand" in m.path[m.k + 1])
+	if ((portalFlight || plateRide) && down && t - ::SoloBotGroundT < 1.5) {
 		local cat = SoloCatapultAtBody(o)
 		onPlate = cat != null && cat.on
 	}
@@ -2851,6 +2853,20 @@ Solo.tickFns.append(SoloDieLeapTick)
 			m.k++
 			m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t
 		}
+		return true
+	}
+	// a faith plate ride on the way: landed where the plan said, go on from there (as a portal flight)
+	if (plateRide) {
+		local L = m.path[m.k + 1].pos
+		if (fabs(o.z - L.z) > SOLO_JUMP_UP || SoloFlat(o - L).Length() > 240) {
+			SoloLog("faith plate ride: came down at " + SoloVecStr(o) + ", planned " + SoloVecStr(L))
+			if ("retry" in m) { m.retry(); return true }
+			SoloBotMoveFail("blocked", "봇: 발사대에서 목표 발판에 착지하지 못함")
+			return true
+		}
+		SoloLog("faith plate ride landed at " + SoloVecStr(o) + " - going on to " + SoloVecStr(m.goal))
+		m.k++
+		m.lastOrg = o; m.lastCheckPos = o; m.lastCheckT = t; m.wpT0 = t
 		return true
 	}
 	if (("plate" in wp) || SoloFlat(m.goal - o).Length() < 48) {

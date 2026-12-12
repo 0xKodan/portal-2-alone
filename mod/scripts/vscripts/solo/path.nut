@@ -111,6 +111,66 @@
 			return true
 	return false
 }
+// Riding a faith plate as one step of a way, as a partner who sees the plate would (report 69, a Workshop map: the
+// human on a ledge a plate beside the bot throws onto - the bot said it found no way). An edge from each spot beside a
+// plate (where the bot steps on from, as SoloBotOntoFaithPlate does) to where its throw, or chain of throws, sets the
+// body down (fling.nut SoloCatapultChainLanding: only catapults always on, a known floor, no hazard). The native search
+// takes them as fixed jump edges (solo_path_jump, passed back by index), the script search in SoloPathPlateExpand.
+// Per plate entity, kept for the map: the plates, their launch targets and the floors around them do not move.
+::SOLO_PLATE_EDGE_COST <- 160.0
+::SoloPlateEdgeCache <- {}
+::SoloPlateEdgesOf <- function(pl) {
+	if (pl in SoloPlateEdgeCache) return SoloPlateEdgeCache[pl]
+	local out = [], o = pl.GetOrigin()
+	local cat = SoloCatapultAtBody(o)
+	local land = cat != null && cat.on ? SoloCatapultChainLanding(cat) : null
+	// (a straight-up plate comes down on itself: the chain says null; one that drops the body right beside it is no way)
+	if (land != null && SoloFlat(land - o).Length() >= 96 && !SoloInPlateZone(land)) {
+		local plate = { ent = pl, pos = o, land = land }
+		foreach (d in SOLO_DIRS) {
+			foreach (dist in [72.0, 96.0, 120.0]) {
+				local c = o + d * dist
+				local f = SoloFindFloor(c.x, c.y, o.z + 24, o.z - 24)
+				if (f == null || SoloInPlateZone(f) || SoloInHazard(f)) continue
+				if (!SoloClearBetween(f, Vector(o.x, o.y, f.z), 0)) continue
+				out.append({ tid = 9, launch = f, land = land, reach = SOLO_CELL * 1.5, plate = plate,
+					cost = SOLO_PLATE_EDGE_COST + dist + SoloFlat(land - o).Length() * 0.5 })
+				break
+			}
+		}
+		SoloLog("faith plate " + pl + " " + SoloVecStr(o) + ": a way onto " + SoloVecStr(land) + " from " + out.len() + " side(s)")
+	}
+	SoloPlateEdgeCache[pl] <- out
+	return out
+}
+::SoloPathPlateEdges <- function(s) {
+	foreach (pl in SoloFaithPlates()) {
+		foreach (j in SoloPlateEdgesOf(pl)) {
+			if (!("jumps" in s)) s.jumps <- []
+			s.jumps.append(j)
+		}
+	}
+}
+// script search: the same edges from a node near a plate's side spot
+::SoloPathPlateExpand <- function(s, cur) {
+	if (!("jumps" in s)) return
+	foreach (j in s.jumps) {
+		if (!("plate" in j)) continue
+		if ((cur.pos - j.launch).Length() > j.reach || !SoloClearBetween(cur.pos, j.launch, 0)) continue
+		SoloPathPush(s, cur, j.land, j.cost, "plate", j.plate, j.plate)
+	}
+}
+// The waypoints of a plate ride: onto the plate's centre (the move's plate step: bot.nut), then the landing - the move
+// rides the throw and goes on from there (SoloBotRideFling)
+::SoloPlateWps <- function(plate) {
+	return [{ pos = plate.pos, type = "walk", portal = null, plate = true },
+		{ pos = plate.land, type = "walk", portal = null, plateLand = true }]
+}
+// a plain walk waypoint (smoothing and centring may move or drop it - not a plate ride's)
+::SoloPlainWalkWp <- function(w) {
+	return w.type == "walk" && !("plate" in w) && !("plateLand" in w)
+}
+
 // a walk / leap from a to b passing through a plate's trigger (sampled every 8u)
 ::SoloCrossesPlateZone <- function(a, b) {
 	if (SoloPath.plates.len() == 0) return false
@@ -1155,7 +1215,11 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			if (wp.gel == null) wp.type = "walk"
 		} else if (tid == 9) {
 			local ji = raw[4]
-			if ("jumps" in s && ji >= 0 && ji < s.jumps.len()) wp.gel <- s.jumps[ji].route
+			if ("jumps" in s && ji >= 0 && ji < s.jumps.len()) {
+				// a faith plate ride (SoloPathPlateEdges): onto the plate, then its landing
+				if ("plate" in s.jumps[ji]) { foreach (pw in SoloPlateWps(s.jumps[ji].plate)) path.append(pw); continue }
+				wp.gel <- s.jumps[ji].route
+			}
 		} else if (raw.len() >= 5 && raw[4] > 0) {
 			wp.arrive <- raw[4]
 		}
@@ -1196,6 +1260,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	SoloPath.search.fsegs <- SoloFunnelSegs()
 	SoloGelSearchInit(SoloPath.search)
 	start.f = SoloPathEstimate(SoloPath.search, from)
+	SoloPathPlateEdges(SoloPath.search)
 	// starting inside an excursion funnel: the way out is along it (funnel.nut)
 	local inf = Solo.ready ? SoloFunnelInside(Solo.bot) : null
 	if (inf != null && (Solo.bot.GetOrigin() - from).Length() < 96) SoloPath.search.inFunnel <- inf
@@ -1231,6 +1296,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	local path = []
 	foreach (n in raw) {
 		local wp = { pos = n.pos, type = n.type, portal = n.portal }
+		if (n.type == "plate") { foreach (pw in SoloPlateWps(n.gel)) path.append(pw); continue }   // (SoloPathPlateExpand)
 		if ("gel" in n) wp.gel <- n.gel
 		path.append(wp)
 	}
@@ -1249,7 +1315,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if (budget-- <= 0) return false
 		local i = m.i++
 		local prev = path[i - 1], cur = path[i], next = path[i + 1]
-		if (cur.type != "walk" || next.type != "walk" || prev.portal != null) continue
+		if (!SoloPlainWalkWp(cur) || !SoloPlainWalkWp(next) || prev.portal != null) continue
 		local d = SoloNorm(SoloFlat(next.pos - prev.pos))
 		if (d.Length() < 0.5) continue
 		local n = Vector(-d.y, d.x, 0), base = cur.pos + Vector(0, 0, SOLO_KNEE)
@@ -1269,7 +1335,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		cur.pos = f
 	}
 	local lim = 0
-	while (lim < path.len() - 1 && lim < 12 && path[lim + 1].type == "walk") lim++
+	while (lim < path.len() - 1 && lim < 12 && SoloPlainWalkWp(path[lim + 1])) lim++
 	s.sm <- { raw = path, out = [path[0]], i = 0, k = lim, reached = m.reached }
 	delete s.ce
 	return true
@@ -1285,7 +1351,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 				m.out.append(path[m.k])
 				m.i = m.k
 				local lim = m.i, maxK = m.i + 12 < path.len() - 1 ? m.i + 12 : path.len() - 1
-				while (lim < maxK && path[lim + 1].type == "walk") lim++
+				while (lim < maxK && SoloPlainWalkWp(path[lim + 1])) lim++
 				m.k = lim
 				continue
 			}
@@ -1295,7 +1361,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		m.out.append(path[m.i + 1])
 		m.i++
 		local lim = m.i, maxK = m.i + 12 < path.len() - 1 ? m.i + 12 : path.len() - 1
-		while (lim < maxK && path[lim + 1].type == "walk") lim++
+		while (lim < maxK && SoloPlainWalkWp(path[lim + 1])) lim++
 		m.k = lim
 	}
 	return true
@@ -1576,6 +1642,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	SoloPathFunnels(s, cur)   // excursion funnels (funnel.nut)
 	SoloGelDescentExpand(s, cur)
 	if ("gel" in s && "wallJump" in s.gel && s.gel.wallJump != null) SoloWallJumpExpand(s, cur, s.gel.wallJump)
+	SoloPathPlateExpand(s, cur)
 }
 
 // Merge consecutive plain-walk waypoints that are directly walkable.
@@ -1588,7 +1655,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		// extend as far as possible over walk-only waypoints
 		for (local k = i + 2; k < path.len() && k <= i + 12; k++) {
 			local ok = true
-			for (local m = i + 1; m <= k; m++) if (path[m].type != "walk") { ok = false; break }
+			for (local m = i + 1; m <= k; m++) if (!SoloPlainWalkWp(path[m])) { ok = false; break }
 			if (!ok || !SoloWalkableW(path[i].pos, path[k].pos, SOLO_SMOOTH_HALF)) break
 			j = k
 		}
