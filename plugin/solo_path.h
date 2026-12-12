@@ -1073,6 +1073,16 @@ struct SearchState {
         return hasBest;
     }
 
+    // the point on the chain's axis this far along it (funnel.nut SoloFunnelPoint)
+    static Vec ChainPoint(const FunnelChain& fc, float along) {
+        for (const auto& sg : fc.segs) {
+            if (along <= sg.len) return sg.s + sg.f * (along < 0.0f ? 0.0f : along);
+            along -= sg.len;
+        }
+        const auto& last = fc.segs.back();
+        return last.s + last.f * last.len;
+    }
+
     void ExpandFunnels(int curIdx) {
         if (funnels.empty()) return;
         const Vec curPos = nodes[curIdx].pos;
@@ -1091,16 +1101,20 @@ struct SearchState {
             }
             if (!hasA0) continue;
             float minAlong = a0 + (inside ? -320.0f : 16.0f);
+            // the way over to the axis and from it out to the floor count too: a beam passing beside a walkway (report 60:
+            // a vertical beam 130u off a light bridge) was a 45-cost hop across 260u of the bridge, and the bot took it
+            float inCost = inside ? 0.0f : FlatLen(curPos - ChainPoint(fc, a0));
             for (const auto& x : fc.exits) {
                 if (x.along < minAlong) continue;
                 float ride = x.along - a0;
-                float cost = (ride >= 0.0f ? ride * 0.8f : -ride * 2.0f) + 40.0f + (x.qz - x.F.z) * 0.05f;
+                float cost = (ride >= 0.0f ? ride * 0.8f : -ride * 2.0f) + 40.0f + (x.qz - x.F.z) * 0.05f +
+                    inCost + FlatLen(x.F - ChainPoint(fc, x.along));
                 PushNode(curIdx, x.F, cost, WP_FUNNEL, x.edgeIdx, false);
             }
             for (const auto& xf : fc.xfers) {
                 if (xf.fromAlong < a0 + 16.0f) continue;
                 if (xf.exitAlong < xf.toAlong + 16.0f) continue;
-                float cost = (xf.fromAlong - a0) * 0.8f + xf.d + (xf.exitAlong - xf.toAlong) * 0.8f + 80.0f;
+                float cost = (xf.fromAlong - a0) * 0.8f + xf.d + (xf.exitAlong - xf.toAlong) * 0.8f + 80.0f + inCost;
                 PushNode(curIdx, xf.F, cost, WP_FUNNEL, xf.edgeIdx, false);
             }
         }

@@ -271,11 +271,15 @@
 		// flow too; mp_coop_tbeam_end: hanging at the top of a beam, every exit ahead was walled in and it would not get
 		// off toward the floor beside it)
 		local inside = cur.prev == null && "inFunnel" in s && s.inFunnel.chain[0].ent == fe.chain[0].ent
+		// the way over to the axis and from it out to the floor count too (report 60: a beam beside a light bridge was a
+		// cheap hop across the bridge)
+		local inCost = inside ? 0.0 : SoloFlat(cur.pos - SoloFunnelPoint(fe.chain, a0)).Length()
 		foreach (x in fe.exits) {
 			if (x.along < a0 + (inside ? -320 : 16)) continue
 			local w = { funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q }
 			local ride = x.along - a0
-			SoloPathPush(s, cur, x.F, (ride >= 0 ? ride * 0.8 : -ride * 2.0) + 40.0 + (x.Q.z - x.F.z) * 0.05, "funnel", w, null)
+			SoloPathPush(s, cur, x.F, (ride >= 0 ? ride * 0.8 : -ride * 2.0) + 40.0 + (x.Q.z - x.F.z) * 0.05
+				+ inCost + SoloFlat(x.F - SoloFunnelPoint(fe.chain, x.along)).Length(), "funnel", w, null)
 		}
 		// a search for the way into a pinged funnel (s.funnelGoal): getting into this chain at or before that beam is the goal
 		// itself - the flow carries the body into it
@@ -305,7 +309,7 @@
 				if (x.along < xf.toAlong + 16) continue
 				local w = { funnel = true, chain = fe.chain, a1 = xf.from, Q = x.Q,
 					xfer = { funnel = true, chain = xf.chain, seg = xf.segObj, a1 = x.along, Q = x.Q, to = xf.to } }
-				SoloPathPush(s, cur, x.F, (xf.from - a0) * 0.8 + xf.d + (x.along - xf.toAlong) * 0.8 + 80.0, "funnel", w, null)
+				SoloPathPush(s, cur, x.F, (xf.from - a0) * 0.8 + xf.d + (x.along - xf.toAlong) * 0.8 + 80.0 + inCost, "funnel", w, null)
 			}
 		}
 	}
