@@ -15,6 +15,8 @@ printl("==== calling mapspawn.nut")
 if (("Entities" in getroottable()) && SoloCoopMap())
 {
 	printl("[SOLO] mapspawn on " + GetMapName())
+	// the mod's build number (solo/build.nut), also when the mod stays off on this map
+	try { IncludeScript("solo/build", getroottable()); printl("[SOLO] build " + ::SOLO_BUILD) } catch (e) {}
 	// Solo play is the game Play Solo started: a local splitscreen game on a co-op map with no match session (the menu's
 	// own co-op games, online and local splitscreen alike, run in one). An ordinary co-op game loads the same mp_coop_*
 	// maps, so the map's name alone cannot tell: the mod waits for the first player and asks IsLocalSplitScreen() (false

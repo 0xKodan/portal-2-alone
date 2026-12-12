@@ -17,14 +17,25 @@
 static const wchar_t* kReportUrlDefault = L"https://p2alone-report.0xkodan.workers.dev/v1/report";
 static std::wstring g_reportUploadUrl = kReportUrlDefault;
 
-// the mod's build date as its version ("2026-12-09"): the server shows it next to each report
-static std::string ReportBuildVersion() {
+// The mod's build number (scripts/vscripts/solo/build.nut SOLO_BUILD): main.nut sends "solo_build <n>" each time it
+// loads (a reload too). It is not compiled in here: a scripts-only patch raises it without a new DLL. 0: not told yet.
+static int g_soloBuild = 0;
+// the plugin's own compile date ("2026-12-09"): the report header shows it next to the build, so a DLL left out of a
+// deploy (the game was running) shows up
+static std::string ReportPluginDate() {
     static const char* kMonths = "JanFebMarAprMayJunJulAugSepOctNovDec";
     const char* d = __DATE__;   // "Dec  9 2026"
     char mon[4] = { d[0], d[1], d[2], 0 };
     const char* at = strstr(kMonths, mon);
     char out[16];
     _snprintf_s(out, sizeof(out), _TRUNCATE, "%s-%02d-%02d", d + 7, at ? (int)(at - kMonths) / 3 + 1 : 0, atoi(d + 4));
+    return out;
+}
+// the version the server shows next to each report: "build 42" (the plugin date until the scripts told the build)
+static std::string ReportBuildVersion() {
+    if (g_soloBuild <= 0) return ReportPluginDate();
+    char out[24];
+    _snprintf_s(out, sizeof(out), _TRUNCATE, "build %d", g_soloBuild);
     return out;
 }
 

@@ -4036,6 +4036,9 @@ static std::string ReportBuild(const std::string& note) {
     _snprintf_s(buf, sizeof(buf), _TRUNCATE, "Portal 2 Alone bug report - %04d-%02d-%02d %02d:%02d:%02d\nMap: %s%s\n",
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, m.map.c_str(), pick == 0 ? "" : " (not the map F8 was pressed on)");
     std::string out = buf;
+    // the build the scripts told (solo_build; a map's own build is its "[SOLO] build" line) and the plugin's compile date
+    _snprintf_s(buf, sizeof(buf), _TRUNCATE, "Build: %d (plugin built %s)\n", g_soloBuild, ReportPluginDate().c_str());
+    out += buf;
     out += "Only the mod's own log lines and script errors from that map are in this file.\n";
     if (pick == 0 && !g_reportFound) out += "(the state dump's end line was not in the log yet - it may be cut short)\n";
     out += "\n";
@@ -6139,6 +6142,15 @@ public:
         // mapspawn.nut: a local splitscreen game - solo play if no match session is up (SoloActivate), the mod loads then
         if (_stricmp(args.argv[0], "solo_session") == 0) {
             if (args.argc >= 2 && atoi(args.argv[1]) != 0) SoloActivate();
+            return PLUGIN_STOP;
+        }
+        // main.nut: the mod's build number (solo/build.nut) - the F8 report's version (solo_report_upload.h)
+        if (_stricmp(args.argv[0], "solo_build") == 0) {
+            if (args.argc >= 2) {
+                const int b = atoi(args.argv[1]);
+                if (b != g_soloBuild) { char m[64]; _snprintf_s(m, sizeof(m), _TRUNCATE, "build: %d", b); Log(m); }
+                g_soloBuild = b;
+            }
             return PLUGIN_STOP;
         }
         // the hub scoreboard totals (MpStatsFrame): on for this map; the client's own (older) numbers are dropped

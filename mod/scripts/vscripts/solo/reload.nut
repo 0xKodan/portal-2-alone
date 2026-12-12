@@ -43,6 +43,6 @@ if (!("Solo" in getroottable()) || !("tickFns" in Solo)) {
 		try { SoloRefreshHazards() } catch (e) {}
 	}
 	if (failed != null) printl("[SOLO] reload: main.nut threw: " + failed)
-	SoloLog(format("reload: %d functions replaced, %d running states kept, %d new globals, %d ticks", fns, kept, added, newTicks.len()))
+	SoloLog(format("reload: %d functions replaced, %d running states kept, %d new globals, %d ticks, build %d", fns, kept, added, newTicks.len(), SOLO_BUILD))
 	SoloHud("스크립트 다시 불러옴", 1.5)
 }

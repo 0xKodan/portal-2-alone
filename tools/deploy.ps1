@@ -31,6 +31,7 @@ $optionsFile = Join-Path $ModDir 'scripts\vscripts\solo\options.nut'
 $options = if (Test-Path $optionsFile) { Get-Content -Raw $optionsFile } else { $null }
 
 Remove-Owned
+$notDeployed = @()   # files the running game holds: left old (the summary at the end says so)
 if ($Uninstall) {
     # the keys the mod bound go back to the game (B H N SHIFT F8 unbound, TAB +remote_view), as the release's uninstaller does
     $cfg = Join-Path $GameDir 'portal2\cfg\config.cfg'
@@ -74,7 +75,7 @@ if (-not (Test-Path $vpk) -or ($vpkSrcNewest -and $vpkSrcNewest.LastWriteTime -g
     if ($LASTEXITCODE -ne 0) { throw 'tools/makevpk.py failed - pak02_dir.vpk not built' }
 }
 try { Copy-Item (Join-Path $src 'pak02_dir.vpk') (Join-Path $ModDir 'pak02_dir.vpk') -ErrorAction Stop }
-catch { Write-Warning "pak02_dir.vpk is in use (game running?) - not updated" }
+catch { Write-Warning "pak02_dir.vpk is in use (game running?) - not updated"; $notDeployed += 'pak02_dir.vpk' }
 New-Item -ItemType Directory -Force (Join-Path $ModDir 'resource\solo') | Out-Null
 Get-ChildItem (Join-Path $ModDir 'resource\solo') -File | Where-Object { -not (Test-Path (Join-Path $src ('resource\solo\' + $_.Name))) } |
     ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }   # gone from the mod (the old Pretendard fonts)
@@ -93,7 +94,7 @@ if (Test-Path $dll) {
     $same = (Test-Path $dllTo) -and ((Get-FileHash $dll).Hash -eq (Get-FileHash $dllTo).Hash)
     if (-not $same) {
         try { Copy-Item $dll $dllTo -Force -ErrorAction Stop }
-        catch { Write-Warning "plugin DLL is in use (game running?) - not updated: $dllTo" }
+        catch { Write-Warning "plugin DLL is in use (game running?) - not updated: $dllTo"; $notDeployed += $PluginRel }
     }
 } else {
     Write-Warning "mod\$PluginRel not found - build it with tools/build_plugin.ps1 (or take it from a release)"
@@ -110,4 +111,16 @@ if ($TestName) {
     Set-Content -Encoding ascii (Join-Path $ModDir 'scripts\vscripts\solo\test_config.nut') "SOLO_TEST <- `"$TestName`""
 }
 
-"Deployed to $ModDir" + $(if ($TestName) { " (test: $TestName)" } else { '' })
+# The scripts (and their build number, solo/build.nut) went in, but a DLL or VPK the game held did not: the game would
+# report the new build without that part of the patch. Said loudly, last, so it is not lost among the lines above.
+if ($notDeployed.Count -gt 0) {
+    $bar = '=' * 72
+    Write-Host $bar -ForegroundColor Red
+    Write-Host "  NOT DEPLOYED (the game is running): $($notDeployed -join ', ')" -ForegroundColor Red
+    Write-Host '  The scripts and their build number are new, these files are still old.' -ForegroundColor Red
+    Write-Host '  Quit Portal 2 and run tools/deploy.ps1 again.' -ForegroundColor Red
+    Write-Host $bar -ForegroundColor Red
+    "Deployed to $ModDir WITHOUT $($notDeployed -join ', ')" + $(if ($TestName) { " (test: $TestName)" } else { '' })
+} else {
+    "Deployed to $ModDir" + $(if ($TestName) { " (test: $TestName)" } else { '' })
+}

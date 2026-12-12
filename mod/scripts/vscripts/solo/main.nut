@@ -220,6 +220,9 @@ IncludeScript("solo/chat")
 foreach (m in ["mp_coop_start", "mp_coop_race_2", "mp_coop_fling_crushers", "mp_coop_tbeam_end", "mp_coop_lobby_3", "mp_coop_paint_speed_fling", "mp_coop_paint_redirect", "mp_coop_paint_walljumps", "mp_coop_paint_longjump_intro", "mp_coop_teambts", "mp_coop_2paints_1bridge", "mp_coop_paint_conversion", "mp_coop_bridge_catch"]) if (GetMapName() == m) { try { IncludeScript("solo/mapfix/" + m) } catch (e) { SoloLog("map fix " + m + " failed: " + e) } }
 
 SoloLog("main.nut loaded on " + GetMapName())
+// the build number (solo/build.nut, read again on a reload) for the plugin: the F8 report's version
+IncludeScript("solo/build")
+SoloServerCmd("cmd1 solo_build " + SOLO_BUILD)
 Solo.tickFns.append(SoloFullscreenTick)
 // one-off start-up: not again on an in-place script reload (solo/reload.nut) - a second timer would tick twice
 if (!("SoloReloading" in getroottable()) || !::SoloReloading) {
