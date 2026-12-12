@@ -1143,7 +1143,8 @@ Solo.tickFns.append(SoloPropDoorPoll)
 			local fidx = raw[4]
 			if ("funnelEdgeMap" in s && fidx >= 0 && fidx < s.funnelEdgeMap.len()) wp.portal = s.funnelEdgeMap[fidx]
 		} else if (tid == 8) {
-			wp.gel <- { takeoff = Vector(raw[4], raw[5], raw[6]), delay = raw[7], fromBridge = raw[8] != 0 }
+			wp.gel <- { takeoff = Vector(raw[4], raw[5], raw[6]), delay = raw[7], fromBridge = raw[8] != 0,
+				rebound = raw.len() > 9 && raw[9] != 0 }
 		} else if (tid == 10) {
 			wp.gel <- SoloPropulsionNativeRun(raw)
 			if (wp.gel == null) wp.type = "walk"

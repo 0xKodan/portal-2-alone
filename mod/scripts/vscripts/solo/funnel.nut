@@ -41,6 +41,44 @@
 	}
 }
 
+// How far along a segment a body gets before something stops it that the traces do not see (report 62: a 4u player
+// clip capping the hole a vertical beam rises through - TraceLine passes clips, so the exits above it were planned and
+// the bot hung under it, pushing toward one). Learned when a ride stalls (SoloBotFunnelTick), kept per segment by place:
+// the beam entity is made anew whenever a portal on its way moves.
+::SoloFunnelCaps <- {}
+::SoloFunnelCapKey <- function(sg) {
+	return format("%.0f %.0f %.0f %.2f %.2f %.2f", sg.s.x, sg.s.y, sg.s.z, sg.f.x, sg.f.y, sg.f.z)
+}
+::SoloFunnelSegCap <- function(sg) {
+	local k = SoloFunnelCapKey(sg)
+	return k in SoloFunnelCaps ? SoloFunnelCaps[k] : null
+}
+// the chain's along past which no body gets, or null
+::SoloFunnelReach <- function(chain) {
+	local base = 0.0
+	foreach (sg in chain) {
+		local c = SoloFunnelSegCap(sg)
+		if (c != null) return base + c
+		base += sg.len
+	}
+	return null
+}
+// the ride stalled at chain along `along`: no exit or change past it from now on. True when that is news.
+::SoloFunnelCapNote <- function(chain, along) {
+	local base = 0.0
+	foreach (sg in chain) {
+		if (along <= base + sg.len + 8) {
+			local k = SoloFunnelCapKey(sg), a = along - base
+			if (k in SoloFunnelCaps && SoloFunnelCaps[k] <= a + 8) return false
+			SoloFunnelCaps[k] <- a
+			SoloLog(format("funnel: %s holds a body back at %.0fu of its %.0f (%s) - no way out past it", sg.ent.tostring(), a, sg.len, SoloVecStr(sg.s + sg.f * a)))
+			return true
+		}
+		base += sg.len
+	}
+	return false
+}
+
 ::SoloFunnelSegs <- function() {
 	local out = [], e = null
 	while ((e = Entities.FindByClassname(e, "trigger_tractorbeam")) != null) {
@@ -143,8 +181,9 @@
 // said it found no way up).
 ::SOLO_FUNNEL_EXIT_REACH <- [0.0, 40.0, 80.0]
 ::SoloFunnelExits <- function(chain) {
-	local out = [], base = 0.0, seen = {}
+	local out = [], base = 0.0, seen = {}, tops = {}
 	foreach (sg in chain) {
+		local cap = SoloFunnelSegCap(sg)
 		local vertical = fabs(sg.f.z) > 0.7
 		local dirs = []
 		if (vertical) dirs = SOLO_DIRS
@@ -152,12 +191,16 @@
 			local side = SoloNorm(Vector(-sg.f.y, sg.f.x, 0))
 			if (side.Length() > 0.5) dirs = [side, side * -1]
 		}
-		for (local a = 24.0; a <= sg.len - 8; a += 40.0) {
+		for (local a = 24.0; a <= sg.len - 8 && (cap == null || a <= cap); a += 40.0) {
 			local P = sg.s + sg.f * a
 			foreach (d in dirs) {
 				local nearZ = null
+				// a vertical beam holds the body within a square (its trigger, 110u, plus the hull's half width -
+				// SoloFunnelHolding): a diagonal way out as far along each axis as a straight one (report 62: 79u out on the
+				// diagonal is 56u along each axis, still held - the bot hung there in the air for good)
+				local scale = vertical ? 1.0 / (fabs(d.x) > fabs(d.y) ? fabs(d.x) : fabs(d.y)) : 1.0
 				foreach (ri, extra in SOLO_FUNNEL_EXIT_REACH) {
-					local Q = P + d * (SOLO_FUNNEL_R + 24 + extra) - Vector(0, 0, 36)   // (the body centre is on the axis: feet 36 lower)
+					local Q = P + d * ((SOLO_FUNNEL_R + 24 + extra) * scale) - Vector(0, 0, 36)   // (the body centre is on the axis: feet 36 lower)
 					if (SoloTrace(P, Q + Vector(0, 0, 36), SoloIgnore()).hit) break   // a wall beside the beam
 					local F = SoloFindFloor(Q.x, Q.y, Q.z - 2, Q.z - SOLO_MAX_DROP)   // (feet clear of the floor: moved sideways over it)
 					if (F == null) continue
@@ -165,14 +208,21 @@
 					else if (nearZ != null && F.z < nearZ + 16) continue   // the same floor further out: nothing new
 					if (SoloInHazard(F)) continue
 					local key = SoloKey(F)
-					if (key in seen) continue
-					seen[key] <- true
+					if (key in seen) {
+						// a rising beam: the highest way out onto that floor too - a fall onto repulsion gel throws the body
+						// back up as high as it fell (the native search's FunnelGelLandings)
+						if (sg.f.z > 0.7 && base + a > seen[key] + 40) tops[key] <- { along = base + a, Q = Q, F = F }
+						continue
+					}
+					seen[key] <- base + a
 					out.append({ along = base + a, Q = Q, F = F })
 				}
 			}
 		}
+		if (cap != null) break   // (nothing past the cap: not the rest of this segment, nor the ones after it)
 		base += sg.len
 	}
+	foreach (x in tops) out.append(x)
 	return out
 }
 
@@ -182,9 +232,9 @@
 	// changing funnels on the way (mp_coop_tbeam_polarity2): where a beam passes another one within reach, push across
 	// into it and ride that one on - one change per edge. Per pair of segments, the closest pass per 120u of the way.
 	foreach (X in out) {
-		local baseX = 0.0
+		local baseX = 0.0, reach = SoloFunnelReach(X.chain)
 		foreach (sx in X.chain) {
-			for (local a = 24.0; a <= sx.len - 8; a += 40.0) {
+			for (local a = 24.0; a <= sx.len - 8 && (reach == null || baseX + a <= reach); a += 40.0) {
 				local P = sx.s + sx.f * a
 				foreach (Y in out) {
 					local baseY = 0.0
@@ -554,6 +604,12 @@
 		// (still carried along: the ride's own time goes on - a long ride to a change further on, SoloBotFunnelCross)
 		if (!("fpA" in m) || loc.along > m.fpA + 4) { m.fpA <- loc.along; m.fpAT <- t; m.fpT = t }
 		else if (t - m.fpAT > 0.8) {
+			// rising, with the way out planned past where the body gets (report 62): no exit past here from now on, plan
+			// again. (A level beam's rim is another matter: the body sinks under it and gets on - SoloFunnelOutReady.)
+			if (w.chain[loc.i].f.z > 0.7 && w.a1 > loc.along + 24 && SoloFunnelCapNote(w.chain, loc.along)) {
+				SoloBotFunnelReplan(m, w, "stuck at along " + loc.along + " short of the way out at " + w.a1)
+				return
+			}
 			m.fp = "out"; m.fpT <- t; m.fpQ <- wp.pos
 			SoloLog("funnel: stuck at along " + loc.along + " (head against something?) - out toward " + SoloVecStr(wp.pos))
 		}
@@ -609,6 +665,15 @@
 	// down: steer onto the exit floor, done once standing near it. (Standing = a floor right under the feet: SoloOnGround
 	// also says yes to a body hanging still in the air - held against a ceiling at a beam's edge, mp_coop_tbeam_end: it
 	// "walked" there and never came down. Hanging still off the ground: step down toward the floor.)
+	// down onto repulsion gel for the rebound the plan goes on with (report 62): thrown back up, the gel waypoint flies on
+	local nx = m.k + 1 < m.path.len() ? m.path[m.k + 1] : null
+	if (nx != null && nx.type == "gel" && "gel" in nx && nx.gel != null && "rebound" in nx.gel && nx.gel.rebound &&
+		v.z > 250 && SoloFlat(wp.pos - o).Length() < 64 && o.z - wp.pos.z < 120) {
+		m.k++; m.wpT0 = t; m.jumped = false
+		m.gelMove <- { k = m.k, launched = t, run = null, bounceT = t }
+		SoloLog(format("gel: rebound off %s at vz %.0f toward %s", SoloVecStr(wp.pos), v.z, SoloVecStr(nx.pos)))
+		return
+	}
 	local grounded = SoloFindFloor(o.x, o.y, o.z + 4, o.z - 8) != null
 	if (!grounded && !SoloFunnelOutReady(t, m, c, wp.pos)) return
 	if (!grounded && fabs(v.z) < 20) { SoloFunnelStep(m, wp.pos + Vector(0, 0, 36)); return }

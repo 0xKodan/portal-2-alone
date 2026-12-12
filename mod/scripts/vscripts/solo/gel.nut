@@ -514,6 +514,7 @@
 // same floor, else null (the standing pop).
 ::SOLO_GEL_RUNUP <- 40.0
 ::SoloGelRunUp <- function(wp) {
+	if ("rebound" in wp.gel && wp.gel.rebound) return null   // (coming down onto the gel from a fall: no take-off run)
 	if (wp.gel.delay > 0.0) {
 		SoloLog(format("gel: standing jump - the plan waits %.2fs at the shelf's face (%s)", wp.gel.delay,
 			"straightWhy" in wp.gel ? wp.gel.straightWhy : "planned before the running jump"))
@@ -545,6 +546,7 @@
 	for (local i = path.len() - 1; i >= 1; i--) {
 		local wp = path[i]
 		if (wp.type != "gel" || !("gel" in wp) || wp.gel == null || !("takeoff" in wp.gel)) continue
+		if ("rebound" in wp.gel && wp.gel.rebound) continue
 		if (!("runUp" in wp.gel)) wp.gel.runUp <- SoloGelRunUp(wp)
 		local run = wp.gel.runUp, takeoff = wp.gel.takeoff
 		if (run == null || SoloFlat(path[i - 1].pos - takeoff).Length() > 8.0) continue
@@ -628,6 +630,21 @@
 	if (!("gelMove" in m) || m.gelMove.k != m.k) m.gelMove <- { k = m.k, launched = null,
 		run = "runUp" in wp.gel ? (wp.gel.runUp != null ? clone wp.gel.runUp : null) : SoloGelRunUp(wp) }
 	local g = m.gelMove
+	// a rebound: the body falls onto the take-off gel (off a funnel, SoloBotFunnelTick hands over once it is thrown back
+	// up) - steer onto the gel until the bounce, then on to the landing
+	if (g.launched == null && "rebound" in wp.gel && wp.gel.rebound) {
+		if (v.z > 250) {
+			g.launched = t; g.bounceT <- t
+			SoloLog(format("gel: rebound off %s at vz %.0f toward %s", SoloVecStr(o), v.z, SoloVecStr(wp.pos)))
+		} else if (SoloOnGround(bot) && fabs(v.z) < 2.0) {
+			SoloLog("gel: came down at " + SoloVecStr(o) + " without a rebound (take-off " + SoloVecStr(takeoff) + ")")
+			SoloBotMoveFail("no_path", "봇: 파란 젤에서 튀어오르지 못함")
+			return
+		} else {
+			if (v.z < 0 && o.z > takeoff.z + 4) SoloBotAirSteer(takeoff, 0)
+			return
+		}
+	}
 	// native: a jump pressed on repulsion gel is itself the bounce - the engine throws the body up at once (~490 u/s),
 	// keeping the horizontal speed it had; it does not first jump normally and bounce on the way back down
 	if (g.launched == null && "hopT" in g) {
