@@ -1176,7 +1176,15 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	local nv = s.native
 	// On gel maps, if native (walk/portal/funnel/bounce gel) couldn't reach the goal, fall back to script search
 	// which also probes propulsion runways, impromptu longjumps, and propulsion portal flings.
-	if (!nv.reached && ("gel" in s)) {
+	// (not when the move's last step can be taken from where the partial way ends - bot.nut SoloBotGoToThen's partialOk:
+	// the script search costs seconds and here only ends at the same place - report 70/71)
+	local pokEnd = false
+	if (!nv.reached && ("gel" in s) && ("partialOk" in s) && nv.wps.len() > 0) {
+		local r = nv.wps[nv.wps.len() - 1]
+		pokEnd = s.partialOk(Vector(r[1], r[2], r[3])) != null
+		if (pokEnd) SoloLog(format("path native: PARTIAL on gel map (%d nodes, %.1fms), but the move's last step can be taken from its end - no script gel search", nv.expanded, nv.ms))
+	}
+	if (!nv.reached && ("gel" in s) && !pokEnd) {
 		SoloLog(format("path native: PARTIAL on gel map (%d nodes, %.1fms) - falling back to script gel search", nv.expanded, nv.ms))
 		delete s.native
 		return

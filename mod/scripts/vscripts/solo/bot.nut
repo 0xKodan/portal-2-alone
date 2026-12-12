@@ -886,8 +886,11 @@
 	if ((tail != null || onDone != null) && SoloBotMoveGate(dest, function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) })) return
 	local from = SoloBotFloor()
 	try { SoloMarker(dest) } catch (e) {}
-	local finish = function(path) : (tail, dest, onDone, from) {
-		if (tail != null) foreach (w in tail) path.append(w)
+	// (tailBox[0]: the tail finish appends - a partial path the tail's own test takes swaps it, see below)
+	local tailBox = [tail]
+	local finish = function(path) : (tailBox, tail, dest, onDone, from) {
+		local tl = tailBox[0]
+		if (tl != null) foreach (w in tl) path.append(w)
 		local g = ::SoloFireWalkGuard
 		if (g != null && ::SoloFireWalkPing == g.ping && (g.dest - dest).Length() < 1.0) {
 			local fz = SoloFizzOnPath(from, path)
@@ -959,7 +962,26 @@
 		finish(path); SoloHud("봇: 이동", 0.8); return
 	}
 	SoloHud("봇: 경로 계산 중...", 1.0)
-	SoloPathStart(from, dest, function(path, partial) : (finish, from, dest, tail, onDone) {
+	// The tail's last step may say a partial path will do: `partialOk(last)` gives the step to take from the partial's end
+	// instead, or null (funnel.nut SoloBotRideFunnelTry: the boarding spot under a beam was 27u past the last grid point,
+	// at a wall hole the beam runs through; the bot got into the beam right from that last point - report 70/71, a
+	// Workshop map: the search ended PARTIAL, then the script gel search and the doors-open search, ~7s each, ended the
+	// same, and the bot got in only 18s after the ping, by the last-resort search)
+	local tw = tail != null && tail.len() > 0 ? tail[tail.len() - 1] : null
+	local pok = tw != null && "portal" in tw && typeof tw.portal == "table" && "partialOk" in tw.portal ? tw.portal.partialOk : null
+	SoloPathStart(from, dest, function(path, partial) : (finish, from, dest, tail, onDone, pok, tailBox) {
+		if (path == null && pok != null && partial != null && partial.len() > 0) {
+			local last = partial[partial.len() - 1].pos
+			local w = pok(last)
+			if (w != null) {
+				SoloLog("partial path ends " + SoloFlat(last - dest).Length() + "u from the goal, where its last step can be taken - taken as found")
+				local nt = []
+				for (local i = 0; i < tail.len() - 1; i++) nt.append(tail[i])
+				nt.append(w)
+				tailBox[0] = nt
+				path = partial
+			}
+		}
 		// a "partial" path that ends right next to the goal is the path (mp_coop_fan: a launch spot at a ledge's edge,
 		// 10u past the last grid point - the move was dropped as unreachable), provided no wall/glass/obstacle separates
 		// `last` and `dest` (mp_coop_paint_crazy_box: a spot 12u behind a glass wall looked 29u away and was taken as found)
@@ -1007,6 +1029,7 @@
 	if (SoloPath.search != null) {
 		SoloPath.search.retry <- function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }
 		SoloPath.search.onDone <- onDone   // (use.nut SoloBotMoveIs)
+		if (pok != null) SoloPath.search.partialOk <- pok   // (path.nut SoloPathNativeEnd: no script gel search then)
 	}
 }
 

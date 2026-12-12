@@ -1042,7 +1042,14 @@
 	local best = picks[i].pos, ch = picks[i].chain
 	SoloLog("funnel ping: get in from " + SoloVecStr(best) + " (spot " + (i + 1) + " of " + picks.len() + (ch.len() < chain.len() ? ", pinged beam" : "") + ")")
 	::SoloReplanBudget = 1
-	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = ch, a1 = null, Q = best, fallback = true } }],
+	// a way that ends short of the spot will do where the beam can be got into right there (report 70/71: the spot at a
+	// wall hole the beam runs through, 27u past the search's last point; the bot got in from that point once it was
+	// tried, 18s later, by SoloBotRideFunnelSearch).
+	local pok = function(last) : (ch, best) {
+		if ((last - best).Length() > 96 || SoloFunnelEntry(ch, last) == null) return null
+		return { pos = last, type = "funnel", portal = { funnel = true, chain = ch, a1 = null, Q = last, fallback = true } }
+	}
+	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = ch, a1 = null, Q = best, fallback = true, partialOk = pok } }],
 		function(ok) : (chain, picks, i) { if (!ok && SoloFunnelInside(Solo.bot) == null) SoloBotRideFunnelTry(chain, picks, i + 1) })
 }
 
