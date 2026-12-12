@@ -6222,6 +6222,12 @@ public:
             }
             return PLUGIN_STOP;
         }
+        // player 1's client sends to the server now (solo/bot.nut SoloHookCatapults): the script may send its many
+        // ping menu commands (SoloClientIn)
+        if (_stricmp(args.argv[0], "solo_client_in") == 0) {
+            if (g_soloActive) ServerCommand("script if (\"SoloClientIn\" in getroottable()) SoloClientIn()\n");
+            return PLUGIN_STOP;
+        }
         // goo / a deadly pit: a trigger_hurt's world box, mins and maxs (solo/bot.nut SoloSendHazardTargets)
         if (_stricmp(args.argv[0], "solo_radial_hazard") == 0 && args.argc == 7) {
             if (g_soloActive && g_catapultMenuSite) {
