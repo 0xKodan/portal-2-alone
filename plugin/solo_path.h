@@ -35,6 +35,8 @@ static constexpr float WALK_SPEED = 175.0f;
 static constexpr float GRAVITY = 600.0f;
 static constexpr float FUNNEL_R = 55.0f;
 static constexpr float FUNNEL_JUMP = 36.0f + 44.0f + 55.0f - 16.0f;
+// from repulsion gel: a jump on it bounces the body up at bounce_paint_min_speed, 500 (funnel.nut SOLO_FUNNEL_GEL_JUMP)
+static constexpr float FUNNEL_GEL_JUMP = 36.0f + 500.0f * 500.0f / (2.0f * 600.0f) + 55.0f - 8.0f;
 // how far below the body's centre a beam can be dropped into off a ledge (funnel.nut SOLO_FUNNEL_DROP)
 static constexpr float FUNNEL_DROP = 600.0f;
 static constexpr float GEL_SPEED = 485.0f;
@@ -376,6 +378,7 @@ struct PathNode {
     // > 0: the body comes down here onto repulsion gel at this speed (a fall off a funnel) and is thrown back up - it
     // never stands here, so the node only goes on as the rebound (ExpandRebound)
     float fallVz = 0.0f;
+    bool funnelGel = false;    // WP_FUNNEL: got into the beam with a jump on repulsion gel (report 63)
 };
 
 struct HeapEntry {
@@ -395,6 +398,7 @@ struct OutWp {
     float gelDelay = 0.0f;
     bool gelFromBridge = false;
     bool gelRebound = false;
+    bool funnelGel = false;
 };
 
 struct SearchState {
@@ -906,7 +910,8 @@ struct SearchState {
     }
 
     void PushNode(int curIdx, const Vec& pos, float edgeCost, WpType type, int refIdx, bool onBridge,
-                  const Vec* gelTakeoff = nullptr, float gelDelay = 0.0f, bool gelFromBridge = false, bool gelRebound = false) {
+                  const Vec* gelTakeoff = nullptr, float gelDelay = 0.0f, bool gelFromBridge = false, bool gelRebound = false,
+                  bool funnelGel = false) {
         if (InHazard(pos)) return;
         const Vec& curPos = nodes[curIdx].pos;
         if (type != WP_PORTAL && type != WP_PORTAL_FLIGHT && type != WP_FUNNEL && type != WP_GEL && type != WP_PROPULSION &&
@@ -939,6 +944,7 @@ struct SearchState {
             n.gelFromBridge = gelFromBridge;
             n.gelRebound = gelRebound;
         }
+        n.funnelGel = funnelGel;
         nodes.push_back(n);
         nodeByKey[key] = idx;
         HeapPush(f, idx);
@@ -1031,7 +1037,8 @@ struct SearchState {
         }
     }
 
-    bool FunnelEntry(const FunnelChain& fc, const Vec& p, float& outAlong) {
+    // jump: how far over the body's centre the axis can be jumped into (FUNNEL_GEL_JUMP standing on repulsion gel)
+    bool FunnelEntry(const FunnelChain& fc, const Vec& p, float& outAlong, float jump = FUNNEL_JUMP) {
         Vec c = p + Vec{ 0.0f, 0.0f, 36.0f };
         float base = 0.0f;
         bool hasBest = false;
@@ -1043,7 +1050,7 @@ struct SearchState {
             Vec v = A - c;
             float h = FlatLen(v);
             bool beside = (raw >= 16.0f && raw <= sg.len - 16.0f);
-            bool ok = beside && (Len(v) < FUNNEL_R + 12.0f || (h < FUNNEL_R - 8.0f && v.z > 0.0f && v.z < FUNNEL_JUMP));
+            bool ok = beside && (Len(v) < FUNNEL_R + 12.0f || (h < FUNNEL_R - 8.0f && v.z > 0.0f && v.z < jump));
             if (ok) {
                 float cl = a < 8.0f ? 8.0f : (a > sg.len - 8.0f ? sg.len - 8.0f : a);
                 Vec in8 = sg.s + sg.f * cl;
@@ -1058,7 +1065,8 @@ struct SearchState {
                     ok = delta.z >= -24.0f && delta.z < FUNNEL_JUMP && !Trace(f + Vec{ 0.0f, 0.0f, 36.0f }, A).hit;
                 }
             }
-            if (!ok && v.z < 0.0f && v.z > -FUNNEL_DROP && h < FUNNEL_R + 40.0f) {
+            // (not from behind its start: the wall it comes out of - funnel.nut, report 63)
+            if (!ok && raw > -8.0f && v.z < 0.0f && v.z > -FUNNEL_DROP && h < FUNNEL_R + 40.0f) {
                 Vec dummy; bool dob = false;
                 if (!FindFloor(A.x, A.y, c.z - 30.0f, A.z + FUNNEL_R, dummy, dob)) ok = true;
             }
@@ -1098,31 +1106,37 @@ struct SearchState {
             if (fc.segs.empty()) continue;
             bool inside = isStart && hasInFunnel && (int)ci == inFunnelChain;
             float a0 = 0.0f;
-            bool hasA0 = false;
+            bool hasA0 = false, gelIn = false;
             if (inside) {
                 a0 = inFunnelAlong;
                 hasA0 = true;
             } else if (!fc.exits.empty() && FlatLen(curPos - fc.segs[0].s) < 4000.0f) {
                 hasA0 = FunnelEntry(fc, curPos, a0);
+                // too high for a jump: from repulsion gel, the bounce reaches higher (report 63: a level beam 284u over
+                // the centre of a body on gel - the player jumped in from there; the bot found no way into it)
+                if (!hasA0 && enableGel && (NodeGel(curIdx) & 1u) && FunnelEntry(fc, curPos, a0, FUNNEL_GEL_JUMP)) {
+                    hasA0 = true;
+                    gelIn = true;
+                }
             }
             if (!hasA0) continue;
             float minAlong = a0 + (inside ? -320.0f : 16.0f);
             // the way over to the axis and from it out to the floor count too: a beam passing beside a walkway (report 60:
             // a vertical beam 130u off a light bridge) was a 45-cost hop across 260u of the bridge, and the bot took it
-            float inCost = inside ? 0.0f : FlatLen(curPos - ChainPoint(fc, a0));
+            float inCost = inside ? 0.0f : FlatLen(curPos - ChainPoint(fc, a0)) + (gelIn ? 60.0f : 0.0f);
             for (const auto& x : fc.exits) {
                 if (x.along < minAlong) continue;
                 float ride = x.along - a0;
                 float cost = (ride >= 0.0f ? ride * 0.8f : -ride * 2.0f) + 40.0f + (x.qz - x.F.z) * 0.05f +
                     inCost + FlatLen(x.F - ChainPoint(fc, x.along));
-                PushNode(curIdx, x.F, cost, WP_FUNNEL, x.edgeIdx, false);
-                if (enableGel) FunnelGelLandings(curIdx, fc, x, cost);
+                PushNode(curIdx, x.F, cost, WP_FUNNEL, x.edgeIdx, false, nullptr, 0.0f, false, false, gelIn);
+                if (enableGel) FunnelGelLandings(curIdx, fc, x, cost, gelIn);
             }
             for (const auto& xf : fc.xfers) {
                 if (xf.fromAlong < a0 + 16.0f) continue;
                 if (xf.exitAlong < xf.toAlong + 16.0f) continue;
                 float cost = (xf.fromAlong - a0) * 0.8f + xf.d + (xf.exitAlong - xf.toAlong) * 0.8f + 80.0f + inCost;
-                PushNode(curIdx, xf.F, cost, WP_FUNNEL, xf.edgeIdx, false);
+                PushNode(curIdx, xf.F, cost, WP_FUNNEL, xf.edgeIdx, false, nullptr, 0.0f, false, false, gelIn);
             }
         }
     }
@@ -1135,7 +1149,7 @@ struct SearchState {
     static constexpr float REBOUND_FALL_HSPEED = 150.0f;
     static constexpr float REBOUND_KEEP = 0.95f;        // of the impact speed, planned (tick timing, the hull's edge)
     static constexpr float REBOUND_HSPEED = 230.0f;     // average sideways speed over the rebound flight
-    void FunnelGelLandings(int curIdx, const FunnelChain& fc, const FunnelExit& x, float exitCost) {
+    void FunnelGelLandings(int curIdx, const FunnelChain& fc, const FunnelExit& x, float exitCost, bool gelIn) {
         if (x.qz - x.F.z < REBOUND_FALL_MIN) return;
         const Vec axis = ChainPoint(fc, x.along);
         const Vec out = FlatNorm(x.F - axis);
@@ -1155,13 +1169,13 @@ struct SearchState {
                 if (InHazard(f) || (PaintAt(f, fob) & 1u) == 0) continue;
                 const Vec a = q + Vec{ 0.0f, 0.0f, 36.0f }, b = f + Vec{ 0.0f, 0.0f, 36.0f };
                 if (SegmentBlocked(a, b) || Trace(a, b).hit) continue;
-                PushRebound(curIdx, f, exitCost + FlatLen(f - x.F) + 30.0f, x.edgeIdx, fob, sqrtf(2.0f * GRAVITY * h));
+                PushRebound(curIdx, f, exitCost + FlatLen(f - x.F) + 30.0f, x.edgeIdx, fob, sqrtf(2.0f * GRAVITY * h), gelIn);
             }
         }
     }
 
     // a node of its own beside the cell's walking one (another key): coming down onto the gel is not standing on it
-    void PushRebound(int curIdx, const Vec& pos, float edgeCost, int refIdx, bool onBridge, float vz) {
+    void PushRebound(int curIdx, const Vec& pos, float edgeCost, int refIdx, bool onBridge, float vz, bool funnelGel) {
         int64_t key = CellKey(pos) ^ (1LL << 60);
         auto it = nodeByKey.find(key);
         if (it != nodeByKey.end() && nodes[it->second].closed) return;
@@ -1177,6 +1191,7 @@ struct SearchState {
         n.refIdx = refIdx;
         n.onBridge = onBridge;
         n.fallVz = vz;
+        n.funnelGel = funnelGel;
         int idx = (int)nodes.size();
         nodes.push_back(n);
         nodeByKey[key] = idx;
@@ -1627,6 +1642,7 @@ struct SearchState {
                 w.gelFromBridge = n.gelFromBridge;
                 w.gelRebound = n.gelRebound;
             }
+            w.funnelGel = n.funnelGel;
             path.push_back(w);
         }
         if (reached) {
@@ -1797,8 +1813,8 @@ struct SearchState {
                     j.blue.x, j.blue.y, j.blue.z, j.orange, j.h, j.flight, j.cells, j.gapLo, j.gapHi);
             } else if (w.type == WP_FUNNEL || w.type == WP_WALLJUMP) {
                 _snprintf_s(item, sizeof(item), _TRUNCATE,
-                    "[%d,%.1f,%.1f,%.1f,%d]",
-                    (int)w.type, w.pos.x, w.pos.y, w.pos.z, w.refIdx);
+                    "[%d,%.1f,%.1f,%.1f,%d,%d]",
+                    (int)w.type, w.pos.x, w.pos.y, w.pos.z, w.refIdx, w.funnelGel ? 1 : 0);
             } else {
                 if (w.arrive > 0.0f) {
                     _snprintf_s(item, sizeof(item), _TRUNCATE,

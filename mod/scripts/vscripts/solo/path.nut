@@ -1212,6 +1212,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		} else if (tid == 7) {
 			local fidx = raw[4]
 			if ("funnelEdgeMap" in s && fidx >= 0 && fidx < s.funnelEdgeMap.len()) wp.portal = s.funnelEdgeMap[fidx]
+			if (raw.len() > 5 && raw[5] != 0) wp.gelJump <- true   // in with a jump on repulsion gel (funnel.nut)
 		} else if (tid == 8) {
 			wp.gel <- { takeoff = Vector(raw[4], raw[5], raw[6]), delay = raw[7], fromBridge = raw[8] != 0,
 				rebound = raw.len() > 9 && raw[9] != 0 }
@@ -1234,7 +1235,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		path.append(wp)
 	}
 	foreach (i, w in path) SoloLog(format("  wp %d %s %s", i, w.type, SoloVecStr(w.pos)) +
-		((w.type == "portal" || w.type == "portal_flight") ? " via " + w.portal : ""))
+		((w.type == "portal" || w.type == "portal_flight") ? " via " + w.portal : "") + ("gelJump" in w ? " (in off the gel)" : ""))
 	SoloLog(format("path %s (native): %d nodes expanded, %d waypoints, %.2fs (%.1fms cpu)",
 		nv.reached ? "found" : "PARTIAL", nv.expanded, path.len(), Time() - s.t0, nv.ms))
 	SoloPath.search = null

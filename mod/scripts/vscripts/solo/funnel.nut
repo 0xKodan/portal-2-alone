@@ -17,6 +17,10 @@
 // (centre + 36) reaches the beam's underside (axis - radius) - jumping adds SOLO_JUMP_UP. (Was missing the 36: a beam
 // 93u over the centre, an easy jump, was "out of reach" - mp_coop_tbeam_end.)
 ::SOLO_FUNNEL_JUMP <- 36.0 + 44.0 + 55.0 - 16.0
+// The same from repulsion gel: a jump on it bounces the body up at bounce_paint_min_speed (500), ~208u (report 63, a
+// Workshop map: a level beam 284u over the centre of a body standing on gel - the player said one jump on the gel gets
+// in; the bot only knew the plain jump and found no way into the beam). (The native search's FUNNEL_GEL_JUMP.)
+::SOLO_FUNNEL_GEL_JUMP <- 36.0 + 500.0 * 500.0 / (2.0 * 600.0) + 55.0 - 8.0
 ::SOLO_FUNNEL_LEAP_SPEED <- 175.0   // a running jump keeps the walking 175
 // how far below the body's centre a beam's axis can be and still be dropped into off a ledge: there is no fall damage
 // and the beam catches a falling body at any speed (mp_coop_tbeam_catch_grind_1: left on a wall panel's lip 264u over
@@ -204,11 +208,11 @@
 					if (SoloTrace(P, Q + Vector(0, 0, 36), SoloIgnore()).hit) break   // a wall beside the beam
 					local F = SoloFindFloor(Q.x, Q.y, Q.z - 2, Q.z - SOLO_MAX_DROP)   // (feet clear of the floor: moved sideways over it)
 					if (F == null) continue
+					sideFloor = true
 					if (ri == 0) nearZ = F.z
 					else if (nearZ != null && F.z < nearZ + 16) continue   // the same floor further out: nothing new
 					if (SoloInHazard(F)) continue
 					local key = SoloKey(F)
-					sideFloor = true
 					if (key in seen) {
 						// a rising beam: the highest way out onto that floor too - a fall onto repulsion gel throws the body
 						// back up as high as it fell (the native search's FunnelGelLandings)
@@ -219,10 +223,6 @@
 					out.append({ along = base + a, Q = Q, F = F })
 				}
 			}
-		}
-		if (cap != null) break   // (nothing past the cap: not the rest of this segment, nor the ones after it)
-		base += sg.len
-	}
 			// A level beam with no floor to either side (report 68: a beam down a 128u shaft, walls up past it on both
 			// sides): straight down out of it, as a player looks down and holds W, onto the floor under it. The body centre
 			// goes out under the beam's hold (SoloFunnelHolding: SOLO_FUNNEL_R + 36 under the axis) and falls from there.
@@ -238,6 +238,10 @@
 					}
 				}
 			}
+		}
+		if (cap != null) break   // (nothing past the cap: not the rest of this segment, nor the ones after it)
+		base += sg.len
+	}
 	foreach (x in tops) out.append(x)
 	return out
 }
@@ -311,7 +315,9 @@
 					&& !SoloTrace(f + Vector(0, 0, 36), A, SoloIgnore()).hit
 			}
 		}
-		if (!ok && v.z < 0 && v.z > -SOLO_FUNNEL_DROP && h < SOLO_FUNNEL_R + 40 && SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) ok = true
+		// (not from behind its start: report 63's level beam out of a wall portal - a floor on top of that wall, 34u behind
+		// the portal, was "a drop into it" and the first spot tried)
+		if (!ok && raw > -8 && v.z < 0 && v.z > -SOLO_FUNNEL_DROP && h < SOLO_FUNNEL_R + 40 && SoloFindFloor(A.x, A.y, c.z - 30, A.z + SOLO_FUNNEL_R) == null) ok = true
 		// or leap off a ledge across open air into it (level or lower, up to ~160u past its edge - mp_coop_tbeam_polarity:
 		// the beam ran 200u out from the platform's edge and 64u under it; nothing else got the bot in)
 		if (!ok && beside && v.z < 16 && v.z > -SOLO_FUNNEL_DROP && h >= SOLO_FUNNEL_R + 40 && h < SOLO_FUNNEL_R + 160
@@ -343,13 +349,13 @@
 		foreach (x in fe.exits) {
 			if (x.along < a0 + (inside ? -320 : 16)) continue
 			local w = { funnel = true, chain = fe.chain, a1 = x.along, Q = x.Q }
+			if ("down" in x) w.down <- true
 			local ride = x.along - a0
 			SoloPathPush(s, cur, x.F, (ride >= 0 ? ride * 0.8 : -ride * 2.0) + 40.0 + (x.Q.z - x.F.z) * 0.05
 				+ inCost + SoloFlat(x.F - SoloFunnelPoint(fe.chain, x.along)).Length(), "funnel", w, null)
 		}
 		// a search for the way into a pinged funnel (s.funnelGoal): getting into this chain at or before that beam is the goal
 		// itself - the flow carries the body into it
-			if ("down" in x) w.down <- true
 		local gb = null, ge = 0.0
 		if ("funnelGoal" in s) {
 			local b = 0.0
@@ -396,17 +402,17 @@
 	local bot = Solo.bot, o = bot.GetOrigin(), c = o + Vector(0, 0, 36), d = target - c
 	local inf = SoloFunnelHolding(bot), f = inf != null ? inf.seg.f : Vector(0, 0, 1)
 	local lat = d - f * SoloDot(d, f), lh = SoloFlat(lat)
+	// a way out planned straight down (SoloFunnelExits: walls on both sides of the beam - report 68): look down, hold W
+	if (inf != null && d.z < -20.0 && fabs(f.z) < 0.5 && "fpW" in m && m.fpW != null && "down" in m.fpW) {
+		SoloFunnelLookPush(Vector(0, 0, -1))
+		return
+	}
 	if (inf != null && d.z < -20.0 && fabs(f.z) < 0.5) {
 		// below a level beam, under the beam itself: out over a side - the one the target lies to of the axis - to a
 		// place clear of the beam, then down. (Was: toward the target itself, and only once right over it a side by
 		// where the target lay from the body - report 64, a Workshop map: the floor 34u off the axis, inside the beam's
 		// radius; over it that side flipped with every few units and the bot shook left and right in the beam until
 		// the way out timed out.)
-	// a way out planned straight down (SoloFunnelExits: walls on both sides of the beam - report 68): look down, hold W
-	if (inf != null && d.z < -20.0 && fabs(f.z) < 0.5 && "fpW" in m && m.fpW != null && "down" in m.fpW) {
-		SoloFunnelLookPush(Vector(0, 0, -1))
-		return
-	}
 		local axis = inf.seg.s + f * SoloDot(c - inf.seg.s, f)
 		local ta = SoloFlat(target - axis); ta -= f * SoloDot(ta, f)
 		if (ta.Length() < SOLO_FUNNEL_R + 8.0) {
@@ -575,6 +581,8 @@
 		// the chain's second segment ran 150u over the bot, which jumped at it again and again instead of stepping off
 		// the ledge into the first one below); jump when the chosen point is overhead
 		local best = null, bd = 999999.0, any = null, ad = 999999.0
+		// (getting in with a jump on repulsion gel: the beam overhead is in reach that high - report 63)
+		local reach = ("gelJump" in wp && wp.gelJump) || ("gelJump" in w && w.gelJump) ? SOLO_FUNNEL_GEL_JUMP : SOLO_FUNNEL_JUMP
 		foreach (sg in w.chain) {
 			// (not the very start / end of a segment: standing behind a beam that comes out of the wall under a ledge, its
 			// start point is right at the ledge's edge - the bot walked up to it and stopped instead of stepping off into
@@ -584,7 +592,7 @@
 			if (a > hi) a = hi
 			local A = sg.s + sg.f * a, d = (A - c).Length()
 			if (d < ad) { ad = d; any = A }
-			if (A.z - c.z > SOLO_FUNNEL_JUMP) continue
+			if (A.z - c.z > reach) continue
 			if (d < bd) { bd = d; best = A }
 		}
 		if (best == null) best = any
@@ -764,6 +772,8 @@
 		if (off.Length() > 3.0) SoloFunnelLookPush(off + f * (off.Length() < 24.0 ? 24.0 : off.Length()))
 		return false
 	}
+	// straight down out of it (SoloFunnelExits): the floor under the beam was found when the way was planned
+	if ("fpW" in m && m.fpW != null && "down" in m.fpW) { m.fpGo <- true; m.fpGoK <- m.k; return true }
 	local side = lat > 1.0 ? latv * (1.0 / lat) : SoloNorm(Vector(-f.y, f.x, 0))
 	local P = c + side * (SOLO_FUNNEL_R + 24.0)
 	// (as deep as SoloFunnelExits plans a way out: no fall damage - mp_coop_tbeam_polarity2 planned the drop into the pit
@@ -772,8 +782,6 @@
 	if (fl == null || SoloInHazard(fl)) {
 		// not yet: ride on while the floor may still come up beside the beam, as the change across waits for its place
 		// (mp_coop_tbeam_polarity3: a pit runs beside the beam up to the button's floor - the way out began 200u before
-	// straight down out of it (SoloFunnelExits): the floor under the beam was found when the way was planned
-	if ("fpW" in m && m.fpW != null && "down" in m.fpW) { m.fpGo <- true; m.fpGoK <- m.k; return true }
 		// the button, over the pit, and the move was given up; pinged again once past it, it got off fine). Given up
 		// only once the target is well behind or the ride stops (the beam's end against a wall).
 		if (!("fnT" in m) || m.fnK != m.k) {
@@ -1022,6 +1030,18 @@
 			list.insert(at, { pos = from, hit = false, cost = 0.0 })
 		}
 	}
+	SoloHud("봇: 유도 터널 타러 감", 1.2)
+	// and spots under the beam that only a jump on repulsion gel gets in from (report 63): asked of the paint first
+	SoloFunnelGelSpots(chain, ping, from, function(gels) : (chain, ping, list) {
+		foreach (x in gels) list.append(x)
+		list.sort(function(x, y) {
+			if (x.hit != y.hit) return x.hit ? -1 : 1
+			return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0)
+		})
+		SoloBotRideFunnelPick(chain, ping, list)
+	})
+}
+::SoloBotRideFunnelPick <- function(chain, ping, list) {
 	// (up to 5 spots on the pinged beam, then up to 5 more on the chain)
 	local picks = [], hits = 0, rest = 0
 	foreach (c in list) {
@@ -1029,27 +1049,88 @@
 		local far = true
 		foreach (p in picks) if ((p.pos - c.pos).Length() < 96) far = false
 		if (!far) continue
-		picks.append({ pos = c.pos, chain = c.hit ? ping : chain })
+		picks.append({ pos = c.pos, chain = c.hit ? ping : chain, gel = "gel" in c })
 		if (c.hit) hits++
 		else rest++
 	}
 	if (hits > 0) SoloLog("funnel ping: " + hits + " spots get straight into the pinged beam")
-	SoloHud("봇: 유도 터널 타러 감", 1.2)
 	SoloBotRideFunnelTry(chain, picks, 0)
+}
+
+// Floor spots under a level beam, higher overhead than a plain jump reaches but in reach of a jump on repulsion gel
+// (SOLO_FUNNEL_GEL_JUMP): the nearest few, their paint asked of the plugin in one batch; done(spots) gets the ones on
+// repulsion gel (none when there is no gel on the map or no answer).
+::SOLO_FUNNEL_GEL_PROBES <- 12   // (two bits each in the answer's mask)
+::SoloFunnelGelProbe <- null
+::SoloFunnelGelSpots <- function(chain, ping, from, done) {
+	::SoloFunnelGelProbe = null
+	if (!SoloGelAvailable()) { done([]); return }
+	local cands = [], seen = {}
+	foreach (sg in chain) {
+		if (fabs(sg.f.z) > 0.7) continue   // (a vertical beam is not overhead)
+		local hit = ping != null && sg.ent == ping[0].ent
+		local side = SoloNorm(Vector(-sg.f.y, sg.f.x, 0))
+		for (local a = 24.0; a <= sg.len - 24; a += 32.0) {
+			local A = sg.s + sg.f * a
+			foreach (k in [0.0, 24.0, -24.0]) {
+				local P = A + side * k
+				local F = SoloFindFloor(P.x, P.y, A.z - SOLO_FUNNEL_R, A.z - SOLO_FUNNEL_GEL_JUMP - 36)
+				if (F == null) continue
+				local rise = A.z - (F.z + 36)
+				if (rise < SOLO_FUNNEL_JUMP || rise >= SOLO_FUNNEL_GEL_JUMP || SoloInHazard(F)) continue
+				local key = SoloKey(F)
+				if (key in seen) continue
+				seen[key] <- true
+				// straight up into it (the body's top, not only its centre) and room for the body
+				if (SoloTrace(F + Vector(0, 0, 36), A, SoloIgnore()).hit || SoloTrace(F + Vector(0, 0, 72), A, SoloIgnore()).hit) continue
+				local roomy = true
+				foreach (d in [Vector(18, 0, 0), Vector(-18, 0, 0), Vector(0, 18, 0), Vector(0, -18, 0)])
+					if (SoloTrace(F + Vector(0, 0, 20), F + Vector(0, 0, 20) + d, SoloIgnore()).hit) roomy = false
+				if (!roomy) continue
+				// (a little dearer than the same spot by a plain jump: the bounce can miss)
+				cands.append({ pos = F, hit = hit, gel = true, cost = SoloFlat(F - from).Length() + fabs(F.z - from.z) * 2.0 + 60.0 })
+			}
+		}
+	}
+	if (cands.len() == 0) { done([]); return }
+	cands.sort(function(x, y) {
+		if (x.hit != y.hit) return x.hit ? -1 : 1
+		return x.cost < y.cost ? -1 : (x.cost > y.cost ? 1 : 0)
+	})
+	if (cands.len() > SOLO_FUNNEL_GEL_PROBES) cands.resize(SOLO_FUNNEL_GEL_PROBES)
+	local g = { id = 0, pending = [], sent = Time() }
+	::SoloFunnelGelProbe = { g = g, cands = cands, done = done }
+	SoloGelSend(g, Time(), cands)
+	SoloLater(0.6, function() : (g) {
+		local p = ::SoloFunnelGelProbe
+		if (p == null || p.g != g) return
+		::SoloFunnelGelProbe = null
+		SoloLog("funnel ping: no answer about the paint under the beam - plain jumps only")
+		p.done([])
+	})
+}
+::SoloFunnelGelProbeDone <- function(id, mask) {
+	local p = ::SoloFunnelGelProbe
+	if (p == null || p.g.id != id) return
+	::SoloFunnelGelProbe = null
+	local out = []
+	foreach (i, c in p.cands) if (((mask >> (i * 2)) & 1) != 0) out.append(c)
+	SoloLog("funnel ping: " + out.len() + " of " + p.cands.len() + " spots under the beam have repulsion gel to jump in from")
+	p.done(out)
 }
 ::SoloBotRideFunnelTry <- function(chain, picks, i) {
 	if (i >= picks.len()) { SoloBotRideFunnelSearch(chain); return }
-	local best = picks[i].pos, ch = picks[i].chain
-	SoloLog("funnel ping: get in from " + SoloVecStr(best) + " (spot " + (i + 1) + " of " + picks.len() + (ch.len() < chain.len() ? ", pinged beam" : "") + ")")
+	local best = picks[i].pos, ch = picks[i].chain, gel = picks[i].gel
+	SoloLog("funnel ping: get in from " + SoloVecStr(best) + " (spot " + (i + 1) + " of " + picks.len() + (ch.len() < chain.len() ? ", pinged beam" : "") + (gel ? ", a jump on the gel" : "") + ")")
 	::SoloReplanBudget = 1
 	// a way that ends short of the spot will do where the beam can be got into right there (report 70/71: the spot at a
 	// wall hole the beam runs through, 27u past the search's last point; the bot got in from that point once it was
-	// tried, 18s later, by SoloBotRideFunnelSearch).
-	local pok = function(last) : (ch, best) {
+	// tried, 18s later, by SoloBotRideFunnelSearch). Not for a spot on gel: that jump is only known from the spot itself.
+	local pok = gel ? null : function(last) : (ch, best) {
 		if ((last - best).Length() > 96 || SoloFunnelEntry(ch, last) == null) return null
-		return { pos = last, type = "funnel", portal = { funnel = true, chain = ch, a1 = null, Q = last, fallback = true } }
+		return { pos = last, type = "funnel", portal = { funnel = true, chain = ch, a1 = null, Q = last, fallback = true, gelJump = false } }
 	}
-	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = ch, a1 = null, Q = best, fallback = true, partialOk = pok } }],
+	SoloBotGoToThen(best, [{ pos = best, type = "funnel", portal = { funnel = true, chain = ch, a1 = null, Q = best, fallback = true, gelJump = gel, partialOk = pok } }],
 		function(ok) : (chain, picks, i) { if (!ok && SoloFunnelInside(Solo.bot) == null) SoloBotRideFunnelTry(chain, picks, i + 1) })
 }
 
