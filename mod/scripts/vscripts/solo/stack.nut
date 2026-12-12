@@ -45,7 +45,9 @@
 }
 
 // The "now" key (Shift by default, +solo_now: solo_binds.cfg) held in stack mode: a ping is done at once, not stacked;
-// stack mode stays with its actions. (A running stack still takes no pings.)
+// stack mode stays with its actions. (A running stack still takes no pings.) The now ping key (G by default,
+// +solo_nowmenu) is the ping key and the now key in one: held, the ping menu opens with the now key down, and its ping is
+// done at once (the plugin: g_nowMenu).
 // The plugin judges the key per ping (it gets the key and the ping's signify in the order the human did them) and
 // sets SoloRadialNow just before the ping; SoloNow.held is the key now (the ping menu's hand icons, use.nut).
 ::SoloNow <- { held = false }

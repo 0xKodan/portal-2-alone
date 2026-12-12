@@ -693,8 +693,8 @@ struct SoloSetting {
     const char* key;
     const char* label;            // #token
     const char* desc;             // #token: the page's description on the right while the setting is selected
-    const char* values[4];
-    const char* tokens[4];
+    const char* values[5];
+    const char* tokens[5];
     int count;
     int value;                    // index into values
     bool shown;                   // false: kept in the file, not on the page (binds)
@@ -704,8 +704,9 @@ static SoloSetting g_settings[] = {
     // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
     { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
     // the default key binds went in once (SoloBindsCheck): later the player's own binds (config.cfg) are left alone;
-    // 1: the first set, 2: the now key (+solo_now, on SHIFT) added, 3: the stop key held (+solo_stop)
-    { "binds", "", "", { "0", "1", "2", "3" }, { "", "", "", "" }, 4, 0, false },
+    // 1: the first set, 2: the now key (+solo_now, on SHIFT) added, 3: the stop key held (+solo_stop), 4: the now ping
+    // key (+solo_nowmenu, G) and the discard key (solo_stack_clear, V) added
+    { "binds", "", "", { "0", "1", "2", "3", "4" }, { "", "", "", "", "" }, 5, 0, false },
 };
 static const int SOLO_SETTING_COUNT = sizeof(g_settings) / sizeof(g_settings[0]);
 static bool g_serverActive = false;   // a map is running (ServerActivate .. LevelShutdown): the scripts can take a push
@@ -806,17 +807,52 @@ static void SoloMoveStopBind() {
     char m[80]; _snprintf_s(m, sizeof(m), _TRUNCATE, "settings: stop key moved to +solo_stop (%d key(s))", moved); Log(m);
 }
 
+// A key added to the defaults later goes on its default key only where that key is free for it (config.cfg): unbound,
+// or on a "solo_" command the mod no longer has (an old build's) - and only when the player has not bound the command
+// to some key already. A key they use for something else stays theirs (the command is then unbound: the key list).
+static const char* KeyForBinding(const char* binding);
+static void SoloBindNewKey(const char* key, const char* command) {
+    if (KeyForBinding(command)) return;
+    static const char* const kCurrent[] = { "+solo_stop", "solo_stop", "solo_stack", "+solo_now", "+solo_nowmenu",
+                                           "solo_stack_clear", "solo_swap", "+solo_peek", "solo_report" };
+    char path[kPathU8];
+    GameDirFile("cfg\\config.cfg", path, sizeof(path));
+    FILE* f = nullptr;
+    bool taken = false;
+    if ((f = FileOpenU8(path, "rb")) != nullptr) {
+        char line[256];
+        while (fgets(line, sizeof(line), f)) {
+            char k[64] = {0}, cmd[128] = {0};
+            if (sscanf_s(line, "bind \"%63[^\"]\" \"%127[^\"]\"", k, (unsigned)sizeof(k), cmd, (unsigned)sizeof(cmd)) != 2) continue;
+            if (_stricmp(k, key) != 0) continue;
+            bool stale = _strnicmp(cmd, "solo_", 5) == 0;
+            for (const char* c : kCurrent) if (_stricmp(cmd, c) == 0) stale = false;
+            if (!stale) taken = true;
+        }
+        fclose(f);
+    }
+    char m[128];
+    if (taken) {
+        _snprintf_s(m, sizeof(m), _TRUNCATE, "settings: %s not bound - the key %s is the player's", command, key); Log(m);
+        return;
+    }
+    _snprintf_s(m, sizeof(m), _TRUNCATE, "bind \"%s\" \"%s\"\n", key, command);
+    ServerCommand(m);
+}
+
 static void SoloBindsCheck() {
     SoloSetting* s = SettingFind("binds");
-    if (!s || s->value == 3) return;
+    if (!s || s->value == 4) return;
     // a player who had an earlier set gets only what changed since (the rest are theirs now)
     if (s->value == 0) ServerCommand("exec solo_binds_default\n");
     else {
         if (s->value < 2) ServerCommand("bind \"SHIFT\" \"+solo_now\"\n");
-        SoloMoveStopBind();
+        if (s->value < 3) SoloMoveStopBind();
+        SoloBindNewKey("g", "+solo_nowmenu");
+        SoloBindNewKey("v", "solo_stack_clear");
     }
     ServerCommand("host_writeconfig\n");
-    s->value = 3;
+    s->value = 4;
     SettingsSave();
     Log("settings: default key binds set (once)");
 }
@@ -1179,8 +1215,8 @@ static unsigned char* g_keysDefTramp = nullptr;
 static char* g_keysGetItem = nullptr;
 static char* g_keysAddBinding = nullptr;
 static const char* const kSoloDefaultKeys[][2] = {
-    { "+solo_stop", "b" }, { "solo_stack", "n" }, { "+solo_now", "SHIFT" }, { "solo_swap", "h" }, { "+solo_peek", "TAB" },
-    { "solo_report", "F8" },
+    { "+solo_stop", "b" }, { "solo_stack", "n" }, { "+solo_now", "SHIFT" }, { "+solo_nowmenu", "g" },
+    { "solo_stack_clear", "v" }, { "solo_swap", "h" }, { "+solo_peek", "TAB" }, { "solo_report", "F8" },
 };
 static void KeysDefaultsSolo(void* self) {
     typedef void*(__thiscall * GetItemFn)(void*, const char*, int);
@@ -2700,6 +2736,23 @@ static int RadialSlot() {
 static int g_waitSecs = 3;
 static int g_signifyWait = 0;
 static bool g_nowHeld = false;   // the now key is down (solo_now, ClientCommand)
+// The now ping key (+solo_nowmenu: the ping menu with the now key down) is down. Its release comes before the ping the
+// menu sends as it closes (the alias's "cmd1 solo_nowmenu 0" goes out at once, the menu's signify through the command
+// buffer after it), so the first signify within kNowMenuLateMs of the release still counts as made with the key down.
+static bool g_nowMenu = false;
+static ULONGLONG g_nowMenuUpAt = 0;
+static const ULONGLONG kNowMenuLateMs = 500;
+// the now key as the scripts see it (the ping menu's hand icons, N's other end): either key
+static void NowKeyPush() {
+    ServerCommand(g_nowHeld || g_nowMenu ? "script if (\"SoloNowKey\" in getroottable()) SoloNowKey(1)\n"
+                                         : "script if (\"SoloNowKey\" in getroottable()) SoloNowKey(0)\n");
+}
+// a ping's signify: was a now key down when it was made (the late window used up)
+static bool NowForSignify() {
+    const bool late = g_nowMenuUpAt && GetTickCount64() - g_nowMenuUpAt < kNowMenuLateMs;
+    g_nowMenuUpAt = 0;
+    return g_nowHeld || g_nowMenu || late;
+}
 static int g_stackWaitPicked = 3;   // the seconds of the last wait put on the stack with the ping menu (PartnerPing)
 static bool g_stackStacking = false;   // the stack box is up and taking pings (solo_stackhud with SkTitle=1 / SkUTitle=1)
 static bool g_stackTall = false;       // the taller box (a second icon row, SkU*: tools/stackhud.py)
@@ -6204,8 +6257,14 @@ public:
         // ping's signify, in the order the human did them, so each signify knows if the key was held when it was sent
         if (_stricmp(args.argv[0], "solo_now") == 0 && args.argc >= 2) {
             g_nowHeld = atoi(args.argv[1]) != 0;
-            ServerCommand(g_nowHeld ? "script if (\"SoloNowKey\" in getroottable()) SoloNowKey(1)\n"
-                                    : "script if (\"SoloNowKey\" in getroottable()) SoloNowKey(0)\n");
+            NowKeyPush();
+            return PLUGIN_STOP;
+        }
+        // the now ping key (+solo_nowmenu: "cmd1 solo_nowmenu 1/0" around the game's +mouse_menu / -mouse_menu)
+        if (_stricmp(args.argv[0], "solo_nowmenu") == 0 && args.argc >= 2) {
+            g_nowMenu = atoi(args.argv[1]) != 0;
+            g_nowMenuUpAt = g_nowMenu ? 0 : GetTickCount64();
+            NowKeyPush();
             return PLUGIN_STOP;
         }
         // the mod's keys (cfg/solo_binds.cfg: "cmd1 solo_key <name>"): the script's command, in solo play only (above)
@@ -6213,7 +6272,7 @@ public:
             static const char* const kKeys[][2] = {
                 { "stop", "SoloCmd_Stop" }, { "stop_down", "SoloStopDown" }, { "stop_up", "SoloStopUp" },
                 { "swap", "SoloCmd_Swap" }, { "report", "SoloCmd_Report" }, { "stack", "SoloCmd_Stack" },
-                { "peek_on", "SoloPeekOn" }, { "peek_off", "SoloPeekOff" },
+                { "stack_clear", "SoloCmd_StackClear" }, { "peek_on", "SoloPeekOn" }, { "peek_off", "SoloPeekOff" },
             };
             for (const auto& k : kKeys) {
                 if (_stricmp(args.argv[1], k[0]) != 0) continue;
@@ -6563,7 +6622,7 @@ public:
         }
         // the now key as it was when this ping was sent (solo/stack.nut SoloStackIntercept)
         if (_stricmp(args.argv[0], "signify") == 0)
-            ServerCommand(g_nowHeld ? "script ::SoloRadialNow <- 1\n" : "script ::SoloRadialNow <- 0\n");
+            ServerCommand(NowForSignify() ? "script ::SoloRadialNow <- 1\n" : "script ::SoloRadialNow <- 0\n");
         _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloOnRadial\" in getroottable()) SoloOnRadial(%d, \"%s\")\n", g_cmdClient, raw);
         ServerCommand(line);
         // (stacking: the game shows the ping as always - a wait only its seconds, PartnerPing; the bot's ping comes when

@@ -30,6 +30,8 @@
 "+solo_stop"				"#Solo_KeyStop"
 "solo_stack"				"#Solo_KeyStack"
 "+solo_now"				"#Solo_KeyNow"
+"+solo_nowmenu"			"#Solo_KeyNowMenu"
+"solo_stack_clear"		"#Solo_KeyStackClear"
 "solo_swap"				"#Solo_KeySwap"
 "+solo_peek"			"#Solo_KeyPeek"
 "solo_report"			"#Solo_KeyReport"

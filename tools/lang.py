@@ -97,6 +97,8 @@ TOKENS = {
     "Solo_KeyStop": ("봇 정지", "Bot: stop"),
     "Solo_KeyStack": ("행동 쌓기 / 실행", "Stack actions / run"),
     "Solo_KeyNow": ("쌓지 않고 실행", "Run without stacking"),
+    "Solo_KeyNowMenu": ("쌓지 않고 핑하기", "Ping without stacking"),
+    "Solo_KeyStackClear": ("쌓은 행동 모두 버리기", "Discard stacked actions"),
     "Solo_KeySwap": ("스왑", "Swap"),
     "Solo_KeyPeek": ("봇 시점 보기", "Bot's view"),
     "Solo_KeyReport": ("버그 리포트", "Bug report"),
@@ -115,19 +117,22 @@ TOKENS = {
     "Solo_GuideStop": ("파트너 정지하기", "Stopping your partner"),
     "Solo_GuideDescStop": (
         "가끔은 가만히 있는 게 제일 도움이 될 때도 있지. 네 파트너가 엉뚱한 짓을 시작하면 B를 눌러서 멈출 수 있다. 행동 쌓기 중이라면 "
-        "마지막으로 쌓은 지시 한 개를 취소하거나, 꾹 눌러서 한 번에 전부 버릴 수도 있지. 키는 키 설정에서 변경할 수 있다. "
+        "마지막으로 쌓은 지시 한 개를 취소하거나, 꾹 눌러서 한 번에 전부 버릴 수도 있지. 그것조차 귀찮다면 V를 한 번만 눌러도 전부 버려진다. 키는 키 설정에서 변경할 수 있다. "
         "행동 쌓기에 대해서는 다음 가이드에서 자세히 알려주지.",
         "Sometimes standing still is the most helpful thing it can do. If your partner starts acting erratically, press B "
-        "to make it stop. While stacking, press it to undo the last order, or hold it to scrap the entire list. You can "
-        "rebind this key in the settings. I'll explain stacking in detail in the next guide."),
+        "to make it stop. While stacking, press it to undo the last order, or hold it to scrap the entire list. If even "
+        "that is too much effort, a single press of V scraps it all. You can "
+        "rebind these keys in the settings. I'll explain stacking in detail in the next guide."),
     "Solo_GuideStack": ("행동 쌓기", "Stacking actions"),
     "Solo_GuideDescStack": (
         "하나하나 지시하는 것도 벅차다면, 지시를 쌓아 놓고 한 번에 실행시킬 수도 있어. N을 누르면 행동 쌓기가 시작되고, 그때부터는 지시가 "
-        "행동 쌓기 창에 들어간다. 지시를 충분히 쌓았다면 N을 다시 눌러서 실행해. 마찬가지로 키는 키 설정에서 변경할 수 있다. "
+        "행동 쌓기 창에 들어간다. 지시를 충분히 쌓았다면 N을 다시 눌러서 실행해. 쌓는 도중에 당장 시킬 일이 생기면 핑 키 대신 G를 꾹 "
+        "눌러서 지시해라. 그 지시는 쌓이지 않고 바로 실행된다. 마찬가지로 키는 키 설정에서 변경할 수 있다. "
         "앞으로 꽤 자주 쓰게 될 테니, 제발 까먹지 말고 잘 익혀두도록.",
         "If giving orders one at a time is already too much for you, you can stack them up and execute them all at once. "
         "Press N to start stacking; every order after that goes into the stack box. Once you've stacked enough, press N "
-        "again to run them. This key can be rebound in the settings too. You'll be relying on it a lot, so do try to "
+        "again to run them. If something needs doing right now while you're stacking, hold G instead of the ping key to "
+        "give that order; it skips the stack and is carried out at once. These keys can be rebound in the settings too. You'll be relying on it a lot, so do try to "
         "remember it."),
     "Solo_GuideSwap": ("스왑", "Swapping"),
     "Solo_GuideDescSwap": (

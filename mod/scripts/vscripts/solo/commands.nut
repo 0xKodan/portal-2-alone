@@ -41,6 +41,20 @@
 	if (stacking) SoloStackClear("모두 지움")
 }
 
+// The discard key (solo_stack_clear: V by default): what holding B does while stacking, in one tap - every stacked
+// action goes and stack mode ends, the bot going on. A running stack: the run stops (the bot stops, as B does) and the
+// stack is gone too. Outside stack mode it does nothing.
+::SoloCmd_StackClear <- function() {
+	if (!SoloRequireReady()) return
+	SoloStopHoldEnd()   // (B held at the same time: its hold is over)
+	if (SoloStack.run != null) {
+		SoloFollowCancel("discard key")
+		SoloBotStop()
+		SoloUse.reach = null
+	} else if (!SoloStack.on) return
+	SoloStackClear("모두 지움")
+}
+
 // the key as a plain press (an old "solo_stop" bind): stacking, a tap
 ::SoloCmd_Stop <- function() {
 	if (!SoloRequireReady()) return

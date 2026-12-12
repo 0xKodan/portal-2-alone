@@ -33,11 +33,11 @@ $options = if (Test-Path $optionsFile) { Get-Content -Raw $optionsFile } else { 
 Remove-Owned
 $notDeployed = @()   # files the running game holds: left old (the summary at the end says so)
 if ($Uninstall) {
-    # the keys the mod bound go back to the game (B H N SHIFT F8 unbound, TAB +remote_view), as the release's uninstaller does
+    # the keys the mod bound go back to the game (B H N SHIFT G V F8 unbound, TAB +remote_view), as the release's uninstaller does
     $cfg = Join-Path $GameDir 'portal2\cfg\config.cfg'
     if (Test-Path $cfg) {
         $q = [char]34
-        $t = Get-Content $cfg | Where-Object { $_ -notmatch "^bind $q[^$q]+$q $q(\+solo_stop|solo_stop|solo_swap|solo_stack|\+solo_now|solo_report)$q" } |
+        $t = Get-Content $cfg | Where-Object { $_ -notmatch "^bind $q[^$q]+$q $q(\+solo_stop|solo_stop|solo_swap|solo_stack|solo_stack_clear|\+solo_now|\+solo_nowmenu|solo_report)$q" } |
             ForEach-Object { $_ -replace "^bind ${q}TAB$q $q\+solo_peek$q", "bind ${q}TAB$q $q+remote_view$q" }
         Set-Content -Encoding ascii $cfg $t
     }
