@@ -8,6 +8,14 @@
 
 ::SoloRadialLog <- []
 
+// The game runs "CoopPingTool(a, b)" on every ping and "CoopBotAnimation(...)" on gestures as server script; the
+// official maps' scripts define them, a Workshop map has none and every ping printed "the index 'CoopPingTool' does
+// not exist" (report 59). Only on a Workshop map and only when missing, so an official map's own versions stay.
+if (GetMapName().find("workshop") == 0) {
+	if (!("CoopPingTool" in getroottable())) ::CoopPingTool <- function(...) {}
+	if (!("CoopBotAnimation" in getroottable())) ::CoopBotAnimation <- function(...) {}
+}
+
 ::SoloOnRadial <- function(client, raw) {
 	local now = Time()
 	// a held ping key repeats the command every frame; drop identical commands within 0.3 s
