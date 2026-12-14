@@ -195,6 +195,10 @@
 	if (h.GetHealth() <= 0 || b.GetHealth() <= 0) { SoloFollow.goal = null; SoloFollow.t = 0.0; return }
 	// a portal shot under way (aiming, or walking to a spot to shoot from): leave the bot to it
 	if (SoloFireShotBusy()) { SoloFollow.goal = null; return }
+	// mid-jump on the way (a leap over a gap, a drop, a jump up): no new leg until it is down - the new plan would end
+	// the move and its steering onto the landing in mid-air (report 73: the follow planned again in the very tick the
+	// leap onto the light bridge jumped, and the bot fell short into the goo). Then the ordinary checks below.
+	if (SoloBotMidJump()) return
 	local ho = h.GetOrigin(), bo = b.GetOrigin()
 	local d = SoloFlat(ho - bo).Length(), dz = fabs(ho.z - bo.z)
 	local near = d < SOLO_FOLLOW_NEAR && dz < 48 && !SoloTrace(b.EyePosition(), h.EyePosition(), SoloIgnore()).hit

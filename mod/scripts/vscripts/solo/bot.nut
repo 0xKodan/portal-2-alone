@@ -73,6 +73,21 @@
 	return (eye + dir * s - pos).Length()
 }
 
+// True while a move has the bot in the middle of a jump: off the ground (a leap, a drop, a jump - not riding a funnel or
+// something that carries it), or the jump key just went in and it has not left the ground yet. A new plan now drops
+// the move and with it the air steering onto the landing (report 73: a follow leg planned in the tick the leap over the
+// goo jumped - the new move started 0.15 s later in mid-air without the run's speed, and the bot fell into the goo).
+::SoloBotMidJump <- function() {
+	local m = SoloBot.move, b = Solo.bot
+	if (m == null || b == null || !b.IsValid()) return false
+	if (b.GetMoveParent() != null || SoloFunnelInside(b) != null) return false
+	if (!SoloOnGround(b)) return true
+	local t = Time()
+	if (("leapJumpT" in m) && m.leapJumpT != null && t - m.leapJumpT < 0.3) return true
+	if (("jumpT" in m) && t - m.jumpT < 0.3) return true
+	return false
+}
+
 // True while any bot movement (or movement wait/search) is in progress.
 ::SoloBotMoving <- function() {
 	if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null || SoloBot.doorWait != null) return true
@@ -2140,6 +2155,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 			if (SoloFindFloor(o.x + dir.x * 18, o.y + dir.y * 18, o.z + 4, o.z - SOLO_STEP_UP - 4) == null) {
 				SoloLog("leap: jump input missed - push off " + SoloVecStr(o))
 				SoloBotNativeJump(false)
+				m.jumpT <- t
 				return
 			}
 		}
@@ -2193,6 +2209,7 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// jump edges: jump when close to the step
 	if (wp.type == "jump" && !m.jumped && dist < 44 && SoloOnGround(bot)) {
 		m.jumped = true
+		m.jumpT <- t   // (SoloBotMidJump: the key is in, the body leaves the ground next tick)
 		// something low overhead (a light bridge: an entity floor 40-140u above us): jump crouched (36u hull)
 		local low = SoloEntFloorZ(o.x, o.y, o.z + 140, o.z + 40, null) != null || SoloEntFloorZ(wp.pos.x, wp.pos.y, wp.pos.z + 120, wp.pos.z + 30, null) != null
 		// a native jump lifts the feet ~43u (tests/drive_measure): only a step up close to that needs the legs pulled up (crouch-jump)
