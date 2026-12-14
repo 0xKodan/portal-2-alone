@@ -34,6 +34,7 @@ if (!("SoloSwapPlace" in getroottable())) ::SoloSwapPlace <- false
 	local a = Solo.human, b = Solo.bot
 	local cubes = SoloSwapCubesBefore()
 	SoloBotStop()
+	::SoloFunnelHang.ordered = false   // (the bot takes the human's place: whatever beam holds it there, it was not ordered)
 	local blind = SoloUntrackedOpenPortals()
 	if (blind.len() > 0) SoloLog("swap WARNING: " + blind.len() + " untracked open portals - their colour will not be fixed")
 
