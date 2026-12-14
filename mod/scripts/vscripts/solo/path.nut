@@ -1126,7 +1126,7 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		if ("inFunnel" in s && fe.chain.len() > 0 && s.inFunnel.chain.len() > 0 && s.inFunnel.chain[0].ent == fe.chain[0].ent)
 			inFunnelCi = ci
 		foreach (sg in fe.chain) {
-			local eidx = sg.ent != null && sg.ent.IsValid() ? sg.ent.entindex() : 0
+			local eidx = SoloEntAlive(sg.ent, "trigger_tractorbeam") ? sg.ent.entindex() : 0
 			q.append(format("cmd1 solo_path_fseg %d %d %.1f %.1f %.1f %.3f %.3f %.3f %.1f",
 				ci, eidx, sg.s.x, sg.s.y, sg.s.z, sg.f.x, sg.f.y, sg.f.z, sg.len))
 		}

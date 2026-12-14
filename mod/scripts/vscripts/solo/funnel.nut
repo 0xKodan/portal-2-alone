@@ -503,7 +503,7 @@
 // sideways toward the exit far below and stood on the floor above it. -> what changed, or null
 ::SoloFunnelChainStale <- function(chain) {
 	foreach (sg in chain) {
-		if (!sg.ent.IsValid()) return "a beam of the plan is gone"
+		if (!SoloEntAlive(sg.ent, "trigger_tractorbeam")) return "a beam of the plan is gone"
 		local f = sg.ent.GetForwardVector()
 		if (SoloDot(f, sg.f) < 0.95) return sg.ent + " turned (" + SoloVecStr(sg.f) + " -> " + SoloVecStr(f) + ")"
 		if ((sg.ent.GetOrigin() - sg.s).Length() > 16) return sg.ent + " moved (" + SoloVecStr(sg.s) + " -> " + SoloVecStr(sg.ent.GetOrigin()) + ")"
@@ -534,6 +534,11 @@
 	if (m.fp == "in" || m.fp == "ride" || m.fp == "cross" || m.fp == "out") {
 		local stale = SoloFunnelChainStale(w.chain)
 		if (stale == null && m.fp == "cross" && "xfer" in w) stale = SoloFunnelChainStale(w.xfer.chain)
+		// A beam rebuilt this frame (a portal moved or closed) leaves its old segments in the entity list until the end of
+		// the frame: a plan made now would take them in (see SoloEntAlive). Plan again on the next tick.
+		if (stale != null && !("fpStaleT" in m)) { m.fpStaleT <- t; return }
+		if (stale != null && m.fpStaleT == t) return
+		if ("fpStaleT" in m) delete m.fpStaleT
 		if (stale != null) { SoloBotFunnelReplan(m, w, "the beam changed since the plan: " + stale); return }
 	}
 	local loc = SoloFunnelLocate(w.chain, c)

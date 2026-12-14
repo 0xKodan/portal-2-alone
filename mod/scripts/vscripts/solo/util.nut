@@ -6,6 +6,18 @@
 ::SoloCross <- function(a, b) { return Vector(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
 ::SoloNorm <- function(v) { local l = v.Length(); return l > 0.0001 ? v * (1.0 / l) : Vector(0, 0, 0) }
 ::SoloFlat <- function(v) { return Vector(v.x, v.y, 0) }
+// Whether a handle kept from an earlier tick still names a live entity of class cls. IsValid() alone is not enough: an
+// entity the game removes (UTIL_Remove) drops its script handle at once but stays in the entity list until the end of
+// that frame, and finding it then (Entities.FindByClassname) gives it a new handle the game never clears. That handle
+// stays valid after the entity is freed, and any call on it runs freed memory: the game crashed on GetForwardVector of a
+// funnel segment (2026-12-14: the human's portal covered the bot's, the beam was rebuilt and the bot planned again in
+// that same frame over the dying segment). A handle found in the list this tick is safe until the end of the tick.
+::SoloEntAlive <- function(e, cls) {
+	if (e == null || !e.IsValid()) return false
+	local x = null
+	while ((x = Entities.FindByClassname(x, cls)) != null) if (x == e) return true   // (== compares handles, no call)
+	return false
+}
 // World-space AABB of an entity. GetBoundingMins/Maxs are in the entity's own (model) space: for a rotated brush
 // (a yaw 180 fizzler: mp_coop_doors *37) origin + mins put the box mirrored to the other side of the origin.
 ::SoloEntWorldBox <- function(e) {
