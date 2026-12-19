@@ -2990,7 +2990,9 @@ static bool FloorButtonContext(const char* context) {
 //   button                      press it
 //   floor button                stand on it; with a cube in hand put it on the button
 //   cube                        pick it up (the script makes it a put-down on the cube the bot carries)
-// Anything else (no-portal walls, portals, turrets, levers, plates, funnels, goo) stays a look, and so does every
+//   open portal                 walk in (portal_enter)
+//   aerial faith plate          ride it (catapult_ride)
+// Anything else (no-portal walls, turrets, levers, funnels, goo) stays a look, and so does every
 // target but a floor button while the bot holds a reflection cube (the look bends the laser then).
 static int g_autoSlot = 0;                  // the script's next quick ping portal (solo_autoslot): 0 portal 1, 1 portal 2
 static char g_menuContext[64] = "";         // the section the ping menu took last (SetupFunnelRadial)
@@ -3009,6 +3011,9 @@ static const char* AutoPingCommand() {
     if (ContextIs(c, "Entity.prop_weighted_cube")) return "box_pickup";
     if (ContextIs(c, "World.Wall") || ContextIs(c, "World.Ceiling")) return g_autoSlot == 1 ? "portal_place_floor" : "portal_place_wall";
     if (ContextIs(c, "World.Floor") || ContextIs(c, "World.NoPortal_Floor")) return "move_here";
+    // an open portal: walk in (not the one with a funnel before it, "Portal.*.SoloFunnel": that stays a look)
+    if (strcmp(c, "Portal.Orange") == 0 || strcmp(c, "Portal.Blue") == 0) return "portal_enter";
+    if (strcmp(c, kCatapultContext) == 0) return "catapult_ride";
     return nullptr;
 }
 
