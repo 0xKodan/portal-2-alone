@@ -7,6 +7,7 @@
 //       box_pickup, box_putdown, button_press, button_tall_press, lever_pull ...
 
 ::SoloRadialLog <- []
+::SoloRadialAuto <- 0   // the plugin: 1 when the next signify is a quick ping it turned into an action (setting quickping)
 
 // The game runs "CoopPingTool(a, b)" on every ping and "CoopBotAnimation(...)" on gestures as server script; the
 // official maps' scripts define them, a Workshop map has none and every ping printed "the index 'CoopPingTool' does
@@ -33,7 +34,29 @@ if (GetMapName().find("workshop") == 0) {
 		normal = Vector(tok[7].tofloat(), tok[8].tofloat(), tok[9].tofloat()),
 		raw = raw   // the command as the game got it (a stacked ping is shown with it when it is done: SoloStackPing)
 	}
+	// the quick ping (the menu's centre, "look") the plugin turned into the action its target asks for (setting
+	// quickping = auto: SignifyFunnelRadial / AutoPingCommand)
+	sig.auto <- ::SoloRadialAuto == 1
+	::SoloRadialAuto = 0
 	if (!SoloRequireReady()) return
+	if (sig.auto) SoloLog("quick ping: " + sig.cmd + " (auto)")
+	// an auto pickup on the cube the bot carries (or will carry once the stacked actions are done) = put it down
+	if (sig.auto && sig.cmd == "box_pickup") {
+		local cube = SoloSigEntity(sig, SOLO_CUBE_CLASSES, 96)
+		local held = (SoloUse.held != null && SoloUse.held.IsValid() && SoloHolding(SoloUse.held)) ? SoloUse.held : SoloCubeHeldBy(Solo.bot)
+		if (SoloStack.on && SoloStack.run == null && !SoloNowHeld()) {   // (as SoloStackHandsAfter)
+			foreach (it in SoloStack.items) {
+				if (it.cmd == "box_pickup") { local c = SoloSigEntity(it, SOLO_CUBE_CLASSES, 96); if (c != null) held = c }
+				else if (it.cmd == "box_putdown" || (it.cmd == "button_press" && !SoloSigPullsLever(it))) held = null
+			}
+		}
+		if (cube != null && held != null && cube == held) {
+			sig.cmd = "box_putdown"
+			local tok = split(sig.raw, " ")
+			if (tok.len() > 1) { tok[1] = "box_putdown"; local s = ""; foreach (i, x in tok) s += (i > 0 ? " " : "") + x; sig.raw = s }
+			SoloLog("quick ping on the cube the bot carries: put it down")
+		}
+	}
 	sig = SoloSigPortalAim(sig)
 	// pinged the void: no usable position. Portal pings are fine - they go by the portal's entity index, and their ray
 	// (through the portal) often ends in the void.
@@ -326,6 +349,31 @@ Solo.tickFns.append(SoloPanelWaitTick)
 	return SoloPortal.info[p0].placedAt <= SoloPortal.info[p1].placedAt ? 0 : 1
 }
 
+// The portal a quick ping on a portalable wall / ceiling shoots (setting quickping = auto): the plugin turns that ping
+// into the wedge of this slot (solo_autoslot: 0 portal_place_wall, 1 portal_place_floor), so the menu's centre, the
+// ping's icon and the shot all show the same colour. An unused slot first, else the one placed longest ago
+// (SoloPickPortalSlot) - but the other one than a portal order just given (its shot may not have landed yet: two quick
+// pings put both portals) and, while stacking, the other one than the last stacked portal.
+::SoloSlotOrdered <- null   // { slot, t }: the last portal order (SoloRadialDo)
+::SoloAutoPortalSlot <- function() {
+	if (SoloStack.on && SoloStack.run == null && !SoloNowHeld()) {
+		local last = -1
+		foreach (it in SoloStack.items) if (it.cmd.find("portal_place") == 0) last = SoloSigSlot(it)
+		if (last >= 0) return 1 - last
+	}
+	if (::SoloSlotOrdered != null && Time() - ::SoloSlotOrdered.t < 4.0) return 1 - ::SoloSlotOrdered.slot
+	return SoloPickPortalSlot()
+}
+::SoloAutoSlotSent <- -1
+::SoloAutoSlotTick <- function(t) {
+	if (!Solo.ready) return
+	local s = SoloAutoPortalSlot()
+	if (s == ::SoloAutoSlotSent) return
+	::SoloAutoSlotSent = s
+	SoloServerCmd("cmd1 solo_autoslot " + s)
+}
+Solo.tickFns.append(SoloAutoSlotTick)
+
 ::SoloRadialOverride <- null   // map fixes: function(sig) -> true when it handled the ping
 ::SoloLookAt <- function(sig, target) {
 	// (a lever is pulled only by its own ping, lever_pull - the plugin's "Entity.SoloLever" menu; a look near one just looks)
@@ -488,6 +536,7 @@ Solo.tickFns.append(SoloPanelWaitTick)
 		break
 	case "portal_place_floor":
 	case "portal_place_wall":
+		::SoloSlotOrdered = { slot = SoloSigSlot(sig), t = Time() }
 		SoloBotFire(SoloSigSlot(sig), SoloSigPing(SoloSigOnPortal(sig)))
 		break
 	case "portal_enter":

@@ -36,6 +36,9 @@ TOKENS = {
     # resource/solo/solo_options.res: SoloOptionsRes)
     "Solo_OptionsButton": ("홀로 플레이", "Play Solo"),
     "Solo_OptionsTitle": ("홀로 플레이", "Play Solo"),
+    "Solo_OptQuickPing": ("짧은 핑", "Quick ping"),
+    "Solo_OptQuickLook": ("보기", "Look"),
+    "Solo_OptQuickAuto": ("자동 행동", "Auto action"),
     "Solo_OptStackEnd": ("행동 쌓기 실행 후", "After running the stack"),
     "Solo_OptStackKeep": ("행동 남기기", "Keep actions"),
     "Solo_OptStackClear": ("행동 지우기", "Clear actions"),
@@ -45,6 +48,15 @@ TOKENS = {
     # the page's description on the right of the selected control ("\\n": a line break in the game's text)
     "Solo_DescKeys": ("봇 정지, 행동 쌓기, 스왑, 봇 시점 보기 등 키를 바꿉니다. 목록의 '홀로 플레이' 항목에 모여 있습니다.",
                       "Change the keys, including Bot: stop, Stack actions, Swap and Bot's view, under 'Play Solo' in the list."),
+    "Solo_DescQuickPing": ("핑 키를 짧게 눌렀을 때(핑 메뉴의 가운데) 봇이 할 일을 정합니다.\\n\\n"
+                           "자동 행동: 포탈을 쏠 수 있는 벽과 천장에는 포탈 쏘기, 바닥에는 이동, 버튼은 누르기, "
+                           "바닥 버튼은 올라가기(큐브를 들고 있으면 큐브 놓기), 큐브는 집기(들고 있는 큐브면 내려놓기)를 합니다. "
+                           "그 밖의 곳은 보기입니다.\\n\\n보기: 봇이 가리킨 곳을 바라봅니다.",
+                           "What the bot does on a tap of the ping key (the ping menu's centre).\\n\\n"
+                           "Auto action: shoots a portal on portalable walls and ceilings, moves on floors, presses "
+                           "buttons, stands on floor buttons (or puts the cube it holds on them) and picks up cubes "
+                           "(or puts down the one it holds). Anything else is a look.\\n\\nLook: the bot looks at "
+                           "the spot."),
     "Solo_DescStackEnd": ("쌓은 행동을 끝까지 실행한 뒤 어떻게 할지 정합니다.",
                           "What happens to the stacked actions once a run finishes."),
     "Solo_DescAchievements": ("일부 도전과제는 홀로 플레이에 맞춘 특별한 조건으로 얻습니다.\\n\\n"

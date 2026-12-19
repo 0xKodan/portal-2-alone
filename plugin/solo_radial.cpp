@@ -903,6 +903,8 @@ struct SoloSetting {
     bool shown;                   // false: kept in the file, not on the page (binds)
 };
 static SoloSetting g_settings[] = {
+    // the quick ping (a tap of the ping key, the menu's centre): look, or the action its target asks for (AutoPingCommand)
+    { "quickping", "#Solo_OptQuickPing", "#Solo_DescQuickPing", { "look", "auto" }, { "#Solo_OptQuickLook", "#Solo_OptQuickAuto" }, 2, 1, true },   // default auto
     { "stackend", "#Solo_OptStackEnd", "#Solo_DescStackEnd", { "keep", "clear" }, { "#Solo_OptStackKeep", "#Solo_OptStackClear" }, 2, 1, true },   // default clear
     // achievement unlocks (off by default; the unlocking itself reads SettingOn("achievements"))
     { "achievements", "#Solo_OptAchievements", "#Solo_DescAchievements", { "off", "on" }, { "#Solo_OptOff", "#Solo_OptOn" }, 2, 0, true },
@@ -926,6 +928,10 @@ static bool SettingOn(const char* key) {
     if (!s) return false;
     const char* v = s->values[s->value];
     return strcmp(v, "on") == 0 || strcmp(v, "1") == 0;
+}
+static bool SettingIs(const char* key, const char* value) {
+    SoloSetting* s = SettingFind(key);
+    return s && strcmp(s->values[s->value], value) == 0;
 }
 static bool SettingSet(SoloSetting* s, const char* value) {
     for (int v = 0; v < s->count; v++) if (_stricmp(s->values[v], value) == 0) { s->value = v; return true; }
@@ -2976,6 +2982,36 @@ static bool FloorButtonContext(const char* context) {
                        strcmp(context, "Entity.prop_under_floor_button") == 0 || strcmp(context, "Entity.prop_floor_ball_button") == 0);
 }
 
+// The quick ping (setting quickping = auto): a tap of the ping key sends the menu's centre, "look"; it goes out as the
+// wedge the target obviously asks for instead (SignifyFunnelRadial), and the centre wedge shows that wedge's icon
+// (RadialHandIcons). The section the menu took last (SetupFunnelRadial) says what the target is:
+//   portalable wall / ceiling   the portal the script picks (solo_autoslot: radial.nut SoloAutoPortalSlot)
+//   floor                       move_here
+//   button                      press it
+//   floor button                stand on it; with a cube in hand put it on the button
+//   cube                        pick it up (the script makes it a put-down on the cube the bot carries)
+// Anything else (no-portal walls, portals, turrets, levers, plates, funnels, goo) stays a look, and so does every
+// target but a floor button while the bot holds a reflection cube (the look bends the laser then).
+static int g_autoSlot = 0;                  // the script's next quick ping portal (solo_autoslot): 0 portal 1, 1 portal 2
+static char g_menuContext[64] = "";         // the section the ping menu took last (SetupFunnelRadial)
+static bool g_signifyAuto = false;          // the signify just sent was a quick ping made into an action (ClientCommand)
+static bool SettingIs(const char* key, const char* value);
+static bool ContextIs(const char* context, const char* prefix) {
+    const size_t n = strlen(prefix);
+    return strncmp(context, prefix, n) == 0 && (context[n] == 0 || context[n] == '.');
+}
+static const char* AutoPingCommand() {
+    if (!SettingIs("quickping", "auto")) return nullptr;
+    const char* c = g_menuContext;
+    if (FloorButtonContext(c)) return g_botHands != 0 ? "button_press" : "move_here";
+    if (g_botHands == 2) return nullptr;
+    if (ContextIs(c, "Entity.prop_button") || ContextIs(c, "Entity.prop_under_button")) return "button_tall_press";
+    if (ContextIs(c, "Entity.prop_weighted_cube")) return "box_pickup";
+    if (ContextIs(c, "World.Wall") || ContextIs(c, "World.Ceiling")) return g_autoSlot == 1 ? "portal_place_floor" : "portal_place_wall";
+    if (ContextIs(c, "World.Floor") || ContextIs(c, "World.NoPortal_Floor")) return "move_here";
+    return nullptr;
+}
+
 // The ping menu's icon that hangs on what the bot holds, set on the menu's buttons right after the menu takes its
 // section (radialmenu_solo.txt gives the empty-handed one): the look wedge with a reflection cube in hand (the bot bends the
 // laser).
@@ -2999,6 +3035,22 @@ static void RadialHandIcons() {
         typedef void*(__thiscall * GetCommand)(void*);
         typedef const char*(__thiscall * GetString)(void*, const char*, const char*);
         typedef void(__thiscall * SetImage)(void*, const char*);
+        // the quick ping's action (AutoPingCommand): its wedge's icon goes on the centre
+        const char* autoCmd = AutoPingCommand();
+        static char autoIcon[96];
+        autoIcon[0] = 0;
+        if (autoCmd) for (int i = 0; i < 9; i++) {
+            char* button = *reinterpret_cast<char**>(menu + 0x1C4 + 4 * i);
+            if (!button) continue;
+            void* kv = (*reinterpret_cast<GetCommand**>(button))[0x3F8 / 4](button);
+            if (!kv) continue;
+            const char* c = reinterpret_cast<GetString>(getString)(kv, "command", "");
+            if (c && strcmp(c, autoCmd) == 0) {
+                const char* ic = reinterpret_cast<GetString>(getString)(kv, "icon", "");
+                if (ic && *ic) strncpy_s(autoIcon, sizeof(autoIcon), ic, _TRUNCATE);
+                break;
+            }
+        }
         for (int i = 0; i < 9; i++) {
             char* button = *reinterpret_cast<char**>(menu + 0x1C4 + 4 * i);
             if (!button) continue;
@@ -3006,7 +3058,7 @@ static void RadialHandIcons() {
             if (!kv) continue;
             const char* c = reinterpret_cast<GetString>(getString)(kv, "command", "");
             const char* icon = nullptr;
-            if (c && strcmp(c, "look") == 0) icon = g_botHands == 2 ? "solo/cmd_laser_cube" : "hud/commands/generic_look";
+            if (c && strcmp(c, "look") == 0) icon = autoIcon[0] ? autoIcon : (g_botHands == 2 ? "solo/cmd_laser_cube" : "hud/commands/generic_look");
             if (c && strcmp(c, "countdown") == 0 && !g_stackStacking) icon = RadialFollowIcon();
             if (icon) reinterpret_cast<SetImage>(setImage)(button, icon);
         }
@@ -3130,6 +3182,7 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
     }
     typedef void(__cdecl* SetupRadial)(const char*, unsigned, const float*, const float*, int);
     const auto setup = reinterpret_cast<SetupRadial>(g_setupRadialFn);
+    if (g_soloActive) strncpy_s(g_menuContext, sizeof(g_menuContext), context ? context : "", _TRUNCATE);
     setup(context, handle, pos, normal, mode);
     if (g_soloActive && mode == 0) {
         g_menuOnFloorButton = FloorButtonContext(context);
@@ -3140,6 +3193,19 @@ static void __cdecl SetupFunnelRadial(const char* context, unsigned handle, cons
 static void __fastcall SignifyFunnelRadial(void* panel, void*, const char* command) {
     typedef void(__thiscall* Signify)(void*, const char*);
     const auto signify = reinterpret_cast<Signify>(g_signifyFn);
+    // the quick ping: sent, and drawn, as the action its target asks for (AutoPingCommand)
+    g_signifyAuto = false;
+    if (g_soloActive && command && strcmp(command, "look") == 0) {
+        const char* autoCmd = AutoPingCommand();
+        if (autoCmd) {
+            char m[160];
+            _snprintf_s(m, sizeof(m), _TRUNCATE, "radial: quick ping on %s -> %s", g_menuContext, autoCmd);
+            Log(m);
+            command = autoCmd;
+            g_signifyAuto = true;
+            g_menuOnFloorButton = FloorButtonContext(g_menuContext);   // (the stand-on-it icon: ShowPing)
+        }
+    }
     // the wait wedge outside stack mode is "follow" (its icon: RadialShowFollow), "follow_stop" while the bot follows
     // (solo_follow): sent, and drawn, as that command
     if (command && strcmp(command, "countdown") == 0 && !g_stackStacking) command = g_following ? "follow_stop" : "follow";
@@ -6912,6 +6978,10 @@ public:
             g_botHands = atoi(args.argv[1]);
             return PLUGIN_STOP;
         }
+        if (_stricmp(args.argv[0], "solo_autoslot") == 0 && args.argc >= 2) {
+            g_autoSlot = atoi(args.argv[1]) == 1 ? 1 : 0;
+            return PLUGIN_STOP;
+        }
         if (_stricmp(args.argv[0], "solo_hud") == 0 && args.argc >= 6) {
             if (!g_soloActive) return PLUGIN_STOP;   // (the challenge HUD is the game's own outside solo play)
             bool ok = HudSet(atoi(args.argv[1]), atoi(args.argv[2]), atoi(args.argv[3]), atoi(args.argv[4]), atoi(args.argv[5]));
@@ -7028,6 +7098,11 @@ public:
         // the now key as it was when this ping was sent (solo/stack.nut SoloStackIntercept)
         if (_stricmp(args.argv[0], "signify") == 0)
             ServerCommand(NowForSignify() ? "script ::SoloRadialNow <- 1\n" : "script ::SoloRadialNow <- 0\n");
+        // a quick ping made into an action (SignifyFunnelRadial; solo/radial.nut SoloOnRadial)
+        if (_stricmp(args.argv[0], "signify") == 0) {
+            ServerCommand(g_signifyAuto ? "script ::SoloRadialAuto <- 1\n" : "script ::SoloRadialAuto <- 0\n");
+            g_signifyAuto = false;
+        }
         _snprintf_s(line, sizeof(line), _TRUNCATE, "script if (\"SoloOnRadial\" in getroottable()) SoloOnRadial(%d, \"%s\")\n", g_cmdClient, raw);
         ServerCommand(line);
         // (stacking: the game shows the ping as always - a wait only its seconds, PartnerPing; the bot's ping comes when
