@@ -1246,7 +1246,12 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 				SoloLog(format("portal enter (laser X-jump): side %s -> exit %s (h %.0f)", SoloVecStr(entry), SoloVecStr(laserPlan.exit), laserPlan.relZ))
 			}
 		}
-		if (entry == null) entry = SoloFindFloor(o.x + n.x * 40, o.y + n.y * 40, o.z + 8, o.z - 160)
+		if (entry == null)
+			foreach (d in (n.z > 0.05 ? SOLO_LEAN_ENTRY_DISTS : [40.0])) {
+				entry = SoloFindFloor(o.x + n.x * d, o.y + n.y * d, o.z + 8, o.z - 160)
+				if (entry != null && SoloLeanWallInWay(o, n, entry)) entry = null
+				if (entry != null) break
+			}
 		if (entry != null && o.z - entry.z > 174) entry = null   // bottom edge out of jumping reach
 		if (entry == null) entry = SoloWallPortalSideEntry(o, n, 174.0)   // past a walkway's end: from the side
 		if (entry == null) entry = SoloBotAtWallPortal(o, n, 174.0)   // already at its mouth (path.nut)
@@ -1694,21 +1699,29 @@ Solo.tickFns.append(SoloBotDoorWaitTick)
 	// raised wall portal: its bottom edge (centre - SOLO_PORTAL_HALF_H) above a step -> jump in. The jump is
 	// sized to clear the edge with margin and started early enough to reach that height at the wall.
 	if (wall && SoloOnGround(bot) && (!("pjT" in m) || t - m.pjT > 0.8)) {
-		local need = po.z - SOLO_PORTAL_HALF_H - o.z
+		// A wall leaning back (its portal faces a bit up): the bottom edge is lower and nearer than half the portal's
+		// height straight down, and the wall comes further out the lower it is. The engine does not step up there - the
+		// step ends on the wall's face below the edge, too steep to stand on - so even an edge under SOLO_STEP_UP stopped
+		// the walk (report 84, mp_coop_fan: edge 15u up, the bot pushed at the foot of the wall until it gave up).
+		local lean = pn.z > 0.05 ? pn.z / SoloFlat(pn).Length() : 0.0
+		local need = po.z - SOLO_PORTAL_HALF_H * (lean > 0.0 ? SoloFlat(pn).Length() : 1.0) - o.z
+		local footGap = gap - (po.z - o.z) * lean   // to the wall at the feet's height (upright: the portal's plane)
+		local leanEdge = need > 0.0 && need * lean > 0.5
 		// native: a crouch-jump (feet up ~60u at the top), started where the feet reach the edge at the wall
 		// a ledge just above the exit's mouth: cross higher so the feet come out above the ledge's top
 		if (!("pexRaise" in m) || m.pexRaise.portal != portal || t - m.pexRaise.t > 0.25)
 			m.pexRaise <- { portal = portal, t = t, v = SoloPortalExitRaise(portal) }
 		local raise = m.pexRaise.v
 		if (need + raise > SOLO_PORTAL_RAISE_MAX) raise = 0.0   // out of the jump's reach: walk in as before
-		if (need + raise > SOLO_STEP_UP) {
+		if (need + raise > SOLO_STEP_UP || leanEdge) {
 			local duck = need + raise > SOLO_DUCKJUMP_ABOVE
 			local h = (raise > 0.0 ? need + raise : need + 6.0) - (duck ? 18.0 : 0.0), vz = SOLO_NATIVE_JUMP_SPEED
 			local disc = vz * vz - 2.0 * SOLO_GRAVITY * (h > 0 ? h : 0.0)
 			local tr = disc > 0 ? (vz - sqrt(disc)) / SOLO_GRAVITY : vz / SOLO_GRAVITY
-			if (gap < speed * tr * 0.9 + 16.0) {
+			if (footGap < speed * tr * 0.9 + 16.0) {
 				m.pjT <- t
-				SoloLog(format("portal jump: edge %.0f above feet, native%s, gap %.0f", need, duck ? " crouch-jump" : " jump", gap) +
+				SoloLog(format("portal jump: edge %.0f above feet, native%s, gap %.0f", need, duck ? " crouch-jump" : " jump", footGap) +
+					(lean > 0.0 ? format(", wall leans back %.2f", lean) : "") +
 					(raise > 0.0 ? format(", +%.0f to clear a ledge at the exit", raise) : ""))
 				if (duck) { SoloBotDuckFor(0.9) }
 				SoloBotVel(Vector(want.x, want.y, vz))

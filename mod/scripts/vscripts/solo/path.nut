@@ -601,6 +601,15 @@ Solo.tickFns.append(SoloPropDoorPoll)
 
 // ---------------------------------------------------------------- portal edges
 
+// A portal on a wall leaning back (normal a bit up): the wall's foot reaches out in front of the portal, so a floor probe
+// close to it lands on the wall's own face, or on floor too near the foot for the body. True for such a spot.
+::SOLO_LEAN_ENTRY_DISTS <- [24.0, 40.0, 56.0, 72.0, 88.0]
+::SoloLeanWallInWay <- function(po, np, f) {
+	if (np.z <= 0.05) return false
+	local flat = SoloFlat(np), nf = flat.Length()
+	return SoloDot(SoloFlat(f - po), flat * (1.0 / nf)) < (po.z - f.z) * np.z / nf + SOLO_HALF - 2.0
+}
+
 // The bot already standing right at a wall portal's mouth, on something the floor probes do not see as floor
 // (mp_coop_separation_1: out of the slanted panel portal it stood on the panel's thin bottom lip, 270u over the pit -
 // no floor in front, so the pair was left out and the bot never stepped back in). Its own spot is the way in.
@@ -801,9 +810,9 @@ Solo.tickFns.append(SoloPropDoorPoll)
 		}
 		if (fabs(np.z) < 0.5) {   // wall portal: walk in from the floor in front of it
 			// A bridge can stop short of the wall. Also try the approach used by SoloBotEnterPortal.
-			foreach (dist in [24.0, 40.0]) {
+			foreach (dist in (np.z > 0.05 ? SOLO_LEAN_ENTRY_DISTS : [24.0, 40.0])) {
 				local f = SoloFindFloor(po.x + np.x * dist, po.y + np.y * dist, po.z + 8, po.z - 160)
-				if (f == null || po.z - f.z >= SOLO_PORTAL_ENTRY_RISE) continue
+				if (f == null || po.z - f.z >= SOLO_PORTAL_ENTRY_RISE || SoloLeanWallInWay(po, np, f)) continue
 				local onBridge = SoloEntFloorZ(f.x, f.y, f.z + 2, f.z - 2, "projected_wall_entity") != null
 				if (entry == null || onBridge) { entry = f; entryOnBridge = onBridge }
 				if (onBridge) break
