@@ -8,9 +8,10 @@
 // native: the run-up's ground speed is what the jump keeps, and a held key tops out at 175
 ::SOLO_FLING_MAX_HSPEED <- 170.0
 ::SOLO_FLING_RUNUP <- 40.0         // native: walk this far before the takeoff point so the jump leaves at the planned speed
-::SOLO_FLING_MAX_EVALS <- 24       // launch search: parabola checks (SoloFlingFrom) per order, under the script time limit
-::SOLO_FLING_MAX_LEDGES <- 120     // launch search: ledge walks (SoloFlingLedge) per order
-::SoloFling <- { s = null }        // { portal, phase = "go"|"run"|"air", t0, last }
+::SOLO_FLING_TICK_WORK <- 300      // launch search: about this many traces per tick (one long parabola is ~300)
+::SOLO_FLING_SEARCH_SECS <- 6.0    // launch search: take the best spot so far, or give up, after this long
+::SoloFlingWork <- 0               // traces done by the launch search this tick
+::SoloFling <- { s = null }        // { portal, phase = "plan"|"go"|"run"|"air", t0, last }
 
 // Fall time from height h above the target with initial vertical speed vz (h > 0 means the target is below)
 ::SoloFallTime <- function(vz, h) {
@@ -37,6 +38,7 @@
 	while (t < flight) {
 		t += 0.05
 		if (t > flight) t = flight
+		::SoloFlingWork += offs.len()
 		local p = from + Vector(v.x * t, v.y * t, v.z * t - 0.5 * SOLO_GRAVITY * t * t)
 		foreach (i, offset in offs) {
 			local a = prev + offset, b = p + offset
@@ -74,7 +76,7 @@
 ::SOLO_FLING_DROP_SIDE <- 45.0       // sideways speed the air control may add during the fall (it tops out at 60)
 ::SOLO_FLING_DROP_REACH <- 72.0      // the hull must be off the floor within this far from the launch spot
 ::SOLO_FLING_DROP_CHECKS <- 2        // fall clearance checks per spot (each traces the whole fall)
-::SOLO_FLING_MAX_DROPS <- 8          // launch search: walk-off checks on probe points per order (script time limit)
+::SOLO_FLING_MAX_DROPS <- 32         // launch search: walk-off checks on probe points per order
 ::SoloFlingDropStat <- { dirs = 0, blocked = 0, traced = false }   // the last walk-off check, for the log
 // Can the body (32x32) stand at floor point f? A floor point inside a railing's player clip (longjump_intro: the
 // walkway's south edge) was taken as the launch spot and the bot scraped along the clip, 8u short of it.
@@ -109,6 +111,7 @@
 		local off = -1.0
 		for (local k = 8.0; k <= SOLO_FLING_DROP_REACH; k += 8.0) {
 			local c = L + dir * k
+			::SoloFlingWork += 4
 			if (SoloFindFloor(c.x, c.y, L.z + 4, L.z - 24) != null) continue   // (the centre first: one trace)
 			if (SoloFlingHullOff(c, L.z)) { off = k; break }
 		}
@@ -145,6 +148,7 @@
 	local dir = SoloNorm(d), launch = f, prev = f
 	for (local k = 8.0; k <= 72.0 && k <= dist; k += 8.0) {
 		local c = f + dir * k
+		::SoloFlingWork += 2
 		local floor = SoloFindFloor(c.x, c.y, f.z + 24, f.z - 24)
 		if (floor == null) return launch
 		if (SoloInHazard(floor)) return null
@@ -154,81 +158,125 @@
 	return null
 }
 // The ledge spot, or one further back on the same floor: a longer jump leaves faster and clears the edge sooner
-::SoloFlingFrom <- function(spot, P) {
-	local dir = SoloNorm(SoloFlat(P - spot))
-	foreach (back in [0.0, 16.0, 32.0, 48.0, 64.0]) {
-		local f = spot
-		if (back > 0) {
-			local c = spot - dir * back
-			f = SoloFindFloor(c.x, c.y, spot.z + 4, spot.z - 4)
-			if (f == null || SoloInHazard(f)) return null
-		}
-		if (!SoloFlingRoom(f)) continue
-		local v = SoloFlingVelocity(f, P)
-		if (v != null && SoloFlingRunupOk(f, v)) return { pos = f, v = v }
+// (one distance per step, the walk-off last: T = { spot, i, done, L })
+::SOLO_FLING_BACKS <- [0.0, 16.0, 32.0, 48.0, 64.0]
+::SoloFlingTryStep <- function(T, P) {
+	local spot = T.spot, n = T.i++
+	if (n >= SOLO_FLING_BACKS.len()) {
+		T.done = true
+		local dv = SoloFlingDropVelocity(spot, P)
+		if (dv == null) return
+		SoloLog("fling: walk-off spot " + SoloVecStr(spot) + " (" + SoloFlingDropStat.dirs + " ways off the edge)")
+		T.L = { pos = spot, v = dv, drop = true }
+		return
 	}
-	local dv = SoloFlingDropVelocity(spot, P)
-	if (dv != null) return { pos = spot, v = dv, drop = true }
-	return null
+	local back = SOLO_FLING_BACKS[n], f = spot
+	if (back > 0) {
+		local c = spot - SoloNorm(SoloFlat(P - spot)) * back
+		f = SoloFindFloor(c.x, c.y, spot.z + 4, spot.z - 4)
+		if (f == null || SoloInHazard(f)) { T.done = true; return }
+	}
+	if (!SoloFlingRoom(f)) return
+	local v = SoloFlingVelocity(f, P)
+	if (v != null && SoloFlingRunupOk(f, v)) { T.L = { pos = f, v = v }; T.done = true }
 }
 
 // A floor portal level with the bot (mp_coop_rat_maze): no ledge to fall from, so a jump from beside it on the same
 // floor that comes down into it - the nearest spot to the bot whose body is clear of the portal's hole.
-::SoloFlingLevelLaunch <- function(portal, from) {
-	local P = portal.GetOrigin(), left = portal.GetLeftVector(), up = portal.GetUpVector()
-	local best = null, bestD = 999999.0
-	foreach (r in [72.0, 80.0, 88.0, 96.0, 104.0, 112.0, 120.0]) {
-		for (local i = 0; i < 24; i++) {
-			local a = i * 3.14159265 / 12.0, c = P + Vector(cos(a) * r, sin(a) * r, 0)
-			local f = SoloFindFloor(c.x, c.y, P.z + 24, P.z - 16)
-			if (f == null || SoloInHazard(f) || fabs(f.z - P.z) > 16) continue
-			// the hull (16 each way, 23 on a diagonal) must stand beside the hole (64 x 112), not over it
-			local rel = f - P
-			if (fabs(SoloDot(rel, left)) < 32 + 24 && fabs(SoloDot(rel, up)) < 56 + 24) continue
-			local cost = (f - from).Length()
-			if (cost >= bestD) continue
-			local v = SoloFlingVelocity(f, P)
-			if (v == null || !SoloFlingRunupOk(f, v)) continue
-			bestD = cost; best = { pos = f, v = v }
-		}
+::SOLO_FLING_LEVEL_RINGS <- [72.0, 80.0, 88.0, 96.0, 104.0, 112.0, 120.0]
+::SoloFlingLevelStep <- function(S) {
+	local P = S.P, n = S.i++
+	if (n >= SOLO_FLING_LEVEL_RINGS.len() * 24) {
+		if (S.best != null) { SoloLog("fling: portal level with the bot - jumping in from beside it"); SoloFlingSearchEnd(S, S.best); return }
+		S.phase = "rings"; S.i = 0
+		return
 	}
-	return best
+	local r = SOLO_FLING_LEVEL_RINGS[n / 24], a = (n % 24) * 3.14159265 / 12.0
+	local f = SoloFindFloor(P.x + cos(a) * r, P.y + sin(a) * r, P.z + 24, P.z - 16)
+	if (f == null || SoloInHazard(f) || fabs(f.z - P.z) > 16) return
+	// the hull (16 each way, 23 on a diagonal) must stand beside the hole (64 x 112), not over it
+	local rel = f - P
+	if (fabs(SoloDot(rel, S.portal.GetLeftVector())) < 32 + 24 && fabs(SoloDot(rel, S.portal.GetUpVector())) < 56 + 24) return
+	local cost = (f - S.from).Length()
+	if (cost >= S.bestD) return
+	S.evals++
+	local v = SoloFlingVelocity(f, P)
+	if (v == null || !SoloFlingRunupOk(f, v)) return
+	S.bestD = cost; S.best = { pos = f, v = v }
 }
 
-// The same order can ask twice in one tick (the propulsion check, then the plain fling): reuse that answer
-::SoloFlingLaunchMemo <- { portal = null, t = -1.0, pos = null, L = null }
-::SoloFlingLaunch <- function(portal) {
-	local m = SoloFlingLaunchMemo, now = Time(), at = Solo.bot.GetOrigin()
-	if (m.portal == portal && m.t == now && m.pos != null && (m.pos - at).Length() < 1) return m.L
-	local L = SoloFlingLaunchSearch(portal)
-	m.portal = portal; m.t = now; m.pos = at; m.L = L
-	return L
+// The launch search runs over ticks (SoloFling.s phase "plan"). In one call it ran into the script time limit
+// (SQQuerySuspend), which kills the whole order without a word: the bot stood there and said nothing (report 85,
+// mp_coop_fan, bot north-east of the pit: the nearest spots all fail, each after several traced parabolas). The count
+// caps that were to prevent it cannot tell a cheap spot from an expensive one, so a tick now stops by the traces done.
+// Every step moves its index on before it works: a step the time limit still cuts is skipped, not tried forever.
+::SoloFlingSearchNew <- function(portal) {
+	return { portal = portal, P = portal.GetOrigin(), from = SoloBotFloor(), phase = "own", i = 0, same = true,
+		cands = null, tr = null, best = null, bestD = 999999.0, evals = 0, drops = 0, t0 = Time(), busy = false, cuts = 0,
+		done = false, L = null }
 }
-::SoloFlingLaunchSearch <- function(portal) {
-	local P = portal.GetOrigin(), from = SoloBotFloor()
-	SoloRefreshObstacles()   // once for the run-up checks (SoloFlingRunupOk)
-	// Prefer the bot's own ledge over a similar spot across the pit.
-	local ledge = SoloFlingLedge(from, P)
-	if (ledge != null) {
-		local L = SoloFlingFrom(ledge, P)
-		if (L != null) return L
+::SoloFlingSearchEnd <- function(S, L) {
+	S.L = L; S.done = true
+	SoloLog("fling: launch search " + (L != null ? "found a spot" : "found nothing") + " in " + (Time() - S.t0) + " s (" +
+		S.evals + " spots tried, " + S.cuts + " ticks cut short)")
+}
+::SoloFlingSearchTick <- function(S) {
+	if (S.busy) S.cuts++   // the last tick did not get to its end
+	S.busy = true
+	::SoloFlingWork = 0
+	while (!S.done && ::SoloFlingWork < SOLO_FLING_TICK_WORK) {
+		if (Time() - S.t0 > SOLO_FLING_SEARCH_SECS) { SoloFlingSearchEnd(S, S.best); break }
+		::SoloFlingWork += 3
+		SoloFlingSearchStep(S)
 	}
-	// standing near the ledge's edge high above the portal: walk off right here
-	local dv = SoloFlingDropVelocity(from, P)
-	if (dv != null) return { pos = from, v = dv, drop = true }
-	if (from.z - P.z >= SOLO_FLING_DROP_MIN_H)
-		SoloLog("fling: no walk-off from here (" + SoloFlingDropStat.dirs + " ways off the edge, " + SoloFlingDropStat.blocked + " falls blocked)")
-	if (fabs(from.z - P.z) < 40) {
-		local L = SoloFlingLevelLaunch(portal, from)
-		if (L != null) { SoloLog("fling: portal level with the bot - jumping in from beside it"); return L }
+	S.busy = false
+}
+::SoloFlingSearchStep <- function(S) {
+	local P = S.P, from = S.from
+	if (S.tr != null) {   // a spot being tried
+		if (!S.tr.done) SoloFlingTryStep(S.tr, P)
+		if (!S.tr.done) return
+		local T = S.tr
+		S.tr = null
+		if (T.L == null) return
+		if (T.own) { SoloFlingSearchEnd(S, T.L); return }
+		S.bestD = T.cost; S.best = T.L
+		return
 	}
-	// Ring candidates round the portal, tried nearest-to-the-bot first: the spot is at most 64u from its probe point
-	// toward the portal, so |probe - bot| - 64 bounds its cost from below and the search stops once that passes the
-	// best cost. Trying every ring in one call (624 probes, each with parabola traces) ran into the script time limit
-	// (SQQuerySuspend) and killed the whole order with a good spot already found (mp_coop_fan, bot east of the pit).
-	// The work is capped too: clock() is missing, so a count stands in for a time slice.
-	local evals = 0, ledges = 0
-	foreach (sameLevel in [true, false]) {
+	switch (S.phase) {
+	case "own":
+		// Prefer the bot's own ledge over a similar spot across the pit.
+		S.phase = "here"
+		SoloRefreshObstacles()   // once for the run-up checks (SoloFlingRunupOk)
+		local ledge = SoloFlingLedge(from, P)
+		if (ledge != null) S.tr = { spot = ledge, i = 0, done = false, L = null, own = true, cost = 0.0 }
+		break
+	case "here":
+		// standing near the ledge's edge high above the portal: walk off right here
+		S.phase = fabs(from.z - P.z) < 40 ? "level" : "rings"
+		local dv = SoloFlingDropVelocity(from, P)
+		if (dv != null) { SoloFlingSearchEnd(S, { pos = from, v = dv, drop = true }); break }
+		if (from.z - P.z >= SOLO_FLING_DROP_MIN_H)
+			SoloLog("fling: no walk-off from here (" + SoloFlingDropStat.dirs + " ways off the edge, " + SoloFlingDropStat.blocked + " falls blocked)")
+		break
+	case "level":
+		SoloFlingLevelStep(S)
+		break
+	case "rings":
+		SoloFlingRingStep(S)
+		break
+	case "drops":
+		SoloFlingDropStep(S)
+		break
+	}
+}
+
+// Ring candidates round the portal, tried nearest-to-the-bot first: the spot is at most 64u from its probe point
+// toward the portal, so |probe - bot| - 64 bounds its cost from below and the search stops once that passes the
+// best cost.
+::SoloFlingRingStep <- function(S) {
+	local P = S.P, from = S.from
+	if (S.cands == null) {
 		local cands = []
 		foreach (r in [40.0, 56.0, 72.0, 88.0, 104.0, 120.0, 144.0, 176.0, 208.0, 240.0, 288.0, 336.0, 400.0]) {
 			for (local i = 0; i < 24; i++) {
@@ -237,60 +285,49 @@
 			}
 		}
 		cands.sort(function(x, y) { return x.lb < y.lb ? -1 : (x.lb > y.lb ? 1 : 0) })
-		local best = null, bestD = 999999.0
-		foreach (cand in cands) {
-			if (cand.lb >= bestD) break
-			if (evals >= SOLO_FLING_MAX_EVALS || ledges >= SOLO_FLING_MAX_LEDGES) {
-				SoloLog("fling: launch search capped (" + evals + " parabolas, " + ledges + " ledges)")
-				return best
-			}
-			local c = cand.c
-			local f = sameLevel ? SoloFindFloor(c.x, c.y, from.z + 24, from.z - 24) : SoloFindFloor(c.x, c.y, from.z + 48, P.z + 40)
-			if (f == null || SoloInHazard(f)) continue
-			ledges++
-			local spot = SoloFlingLedge(f, P)
-			// a spot in a railing's clip is no launch spot (and must not use up the parabola budget)
-			if (spot == null || !SoloFlingRoom(spot)) continue
-			local cost = (spot - from).Length() + fabs(spot.z - from.z) * 2.0
-			if (cost >= bestD) continue
-			evals++
-			local L = SoloFlingFrom(spot, P)
-			if (L == null) continue
-			if ("drop" in L) SoloLog("fling: walk-off spot " + SoloVecStr(L.pos) + " (" + SoloFlingDropStat.dirs + " ways off the edge)")
-			bestD = cost; best = L
-		}
-		if (best != null) return best
-		if (sameLevel) {
-			local L = SoloFlingDropSearch(P, from)
-			if (L != null) return L
-		}
+		S.cands = cands; S.i = 0
+		::SoloFlingWork += SOLO_FLING_TICK_WORK   // (the sort: enough for one tick)
+		return
 	}
-	return null
+	if (S.i >= S.cands.len() || S.cands[S.i].lb >= S.bestD) {
+		if (S.best != null || !S.same) { SoloFlingSearchEnd(S, S.best); return }
+		S.same = false; S.cands = null; S.i = 0
+		S.phase = "drops"   // then the rings again, on any floor
+		return
+	}
+	local c = S.cands[S.i++].c
+	local f = S.same ? SoloFindFloor(c.x, c.y, from.z + 24, from.z - 24) : SoloFindFloor(c.x, c.y, from.z + 48, P.z + 40)
+	if (f == null || SoloInHazard(f)) return
+	local spot = SoloFlingLedge(f, P)
+	// a spot in a railing's clip is no launch spot
+	if (spot == null || !SoloFlingRoom(spot)) return
+	local cost = (spot - from).Length() + fabs(spot.z - from.z) * 2.0
+	if (cost >= S.bestD) return
+	S.evals++
+	S.tr = { spot = spot, i = 0, done = false, L = null, own = false, cost = cost }
 }
 
 // No jump from this level: walk off the ledge where it comes closest to the portal. The edge toward the portal may be
 // a railing's clip (longjump_intro: the walkway's south side), so the ledge-refined spots all stood in the clip;
 // probe floor points round the portal nearest it first, and the walk-off picks its own way out of the ledge.
-::SoloFlingDropSearch <- function(P, from) {
-	if (from.z - P.z < SOLO_FLING_DROP_MIN_H) return null
-	local drops = 0
-	foreach (r in [56.0, 72.0, 88.0, 104.0, 120.0, 144.0, 176.0, 208.0]) {
-		for (local i = 0; i < 24; i++) {
-			local a = i * 3.14159265 / 12.0, c = P + Vector(cos(a) * r, sin(a) * r, 0)
-			local f = SoloFindFloor(c.x, c.y, from.z + 24, from.z - 24)
-			if (f == null || SoloInHazard(f)) continue
-			local dv = SoloFlingDropVelocity(f, P)
-			if (dv != null) {
-				SoloLog("fling: walk-off spot " + SoloVecStr(f) + " (" + SoloFlingDropStat.dirs + " ways off the edge)")
-				return { pos = f, v = dv, drop = true }
-			}
-			if (SoloFlingDropStat.traced && ++drops >= SOLO_FLING_MAX_DROPS) {
-				SoloLog("fling: walk-off search capped (" + drops + " spots)")
-				return null
-			}
-		}
+::SOLO_FLING_DROP_RINGS <- [56.0, 72.0, 88.0, 104.0, 120.0, 144.0, 176.0, 208.0]
+::SoloFlingDropStep <- function(S) {
+	local P = S.P, from = S.from, n = S.i++
+	if (from.z - P.z < SOLO_FLING_DROP_MIN_H || n >= SOLO_FLING_DROP_RINGS.len() * 24 || S.drops >= SOLO_FLING_MAX_DROPS) {
+		if (S.drops >= SOLO_FLING_MAX_DROPS) SoloLog("fling: walk-off search capped (" + S.drops + " spots)")
+		S.phase = "rings"; S.i = 0
+		return
 	}
-	return null
+	local r = SOLO_FLING_DROP_RINGS[n / 24], a = (n % 24) * 3.14159265 / 12.0
+	local f = SoloFindFloor(P.x + cos(a) * r, P.y + sin(a) * r, from.z + 24, from.z - 24)
+	if (f == null || SoloInHazard(f)) return
+	local dv = SoloFlingDropVelocity(f, P)
+	if (dv != null) {
+		SoloLog("fling: walk-off spot " + SoloVecStr(f) + " (" + SoloFlingDropStat.dirs + " ways off the edge)")
+		SoloFlingSearchEnd(S, { pos = f, v = dv, drop = true })
+		return
+	}
+	if (SoloFlingDropStat.traced) S.drops++
 }
 
 // ---- Propulsion runway into a portal ------------------------------------------------------------------------------
@@ -409,10 +446,17 @@
 		SoloPropFlingFail(f, SoloBriefMsg("fling_cant", "봇: 활주로의 주황 젤이 바뀜 - 다시 지시해 주세요"))
 		return
 	}
-	if (ahead == 0 || painted == 0 || (painted * 2 < ahead && SoloFlingLaunch(f.portal) != null)) {
+	local patchy = painted > 0 && painted * 2 < ahead
+	if (patchy && !("plain" in f)) {   // look for a plain fling first, then come back here with the answer
+		f.phase = "plan"; f.search <- SoloFlingSearchNew(f.portal)
+		f.found <- function(L) : (f) { f.plain <- L; SoloPropFlingStart(f) }
+		return
+	}
+	if (ahead == 0 || painted == 0 || (patchy && f.plain != null)) {
 		SoloLog("propulsion fling: runway not painted (" + painted + "/" + ahead + "), trying an ordinary fling")
 		SoloFling.s = null
-		SoloFlingOrdinary(f.portal)
+		if (patchy) SoloFlingGo(f.portal, f.plain)
+		else SoloFlingOrdinary(f.portal)
 		return
 	}
 	local need = SOLO_PROPFLING_RUNUP - g.lipS
@@ -523,8 +567,13 @@
 	SoloFlingOrdinary(portal)
 }
 
+// Look for the launch spot over the next ticks (SoloFlingTick, phase "plan"), then go there.
 ::SoloFlingOrdinary <- function(portal) {
-	local L = SoloFlingLaunch(portal)
+	SoloBotStop()   // (the order takes the place of a walk still going on: it would end the search)
+	SoloFling.s = { portal = portal, phase = "plan", t0 = Time(), last = Solo.bot.GetOrigin(),
+		search = SoloFlingSearchNew(portal), found = function(L) : (portal) { SoloFlingGo(portal, L) } }
+}
+::SoloFlingGo <- function(portal, L) {
 	if (L == null) { SoloFling.s = null; SoloHud(SoloBriefMsg("fling_cant", "봇: 포탈로 뛰어들 자리를 못 찾음"), 1.5); return }
 	SoloLog("fling: " + ("drop" in L ? "walk-off " : "") + "launch " + SoloVecStr(L.pos) + " v " + SoloVecStr(L.v) + " -> portal " + SoloVecStr(portal.GetOrigin()))
 	local f = { portal = portal, phase = "go", t0 = Time(), last = Solo.bot.GetOrigin(), launch = L }
@@ -637,6 +686,14 @@
 	// any cancel (stop, new order, swap) drops the fling: let go of the held key
 	if (::SoloBotForwardHeld && !SoloLongjumpHolding() && (f == null || !("held" in f))) SoloBotHoldForward(false)
 	if (f == null || !Solo.ready) return
+	if (f.phase == "plan") {
+		if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { SoloFling.s = null; return }
+		if (!f.portal.IsValid()) { f.found(null); return }
+		if ((f.portal.GetOrigin() - f.search.P).Length() > 1.0) f.search = SoloFlingSearchNew(f.portal)   // shot elsewhere meanwhile
+		if (!f.search.done) SoloFlingSearchTick(f.search)
+		if (f.search.done) f.found(f.search.L)
+		return
+	}
 	if (f.phase == "coast") {
 		if (SoloBot.move != null || SoloPath.search != null || SoloBot.pending != null) { SoloFling.s = null; return }
 		local plannedMove = ("plannedMove" in f) ? f.plannedMove : null
