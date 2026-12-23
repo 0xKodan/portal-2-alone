@@ -984,7 +984,10 @@
 	// same, and the bot got in only 18s after the ping, by the last-resort search)
 	local tw = tail != null && tail.len() > 0 ? tail[tail.len() - 1] : null
 	local pok = tw != null && "portal" in tw && typeof tw.portal == "table" && "partialOk" in tw.portal ? tw.portal.partialOk : null
-	SoloPathStart(from, dest, function(path, partial) : (finish, from, dest, tail, onDone, pok, tailBox) {
+	// the move ends by walking into a portal (SoloBotEnterPortal): not through that portal's own pair on the way
+	local into = tw != null && tw.type == "portal" ? tw.portal : null
+	::SoloPathEnterPortalNext = into
+	SoloPathStart(from, dest, function(path, partial) : (finish, from, dest, tail, onDone, pok, tailBox, into) {
 		if (path == null && pok != null && partial != null && partial.len() > 0) {
 			local last = partial[partial.len() - 1].pos
 			local w = pok(last)
@@ -1025,7 +1028,7 @@
 				if (onDone != null) onDone(false)
 			}
 			if (onDone == SoloDoorFrontDone) { fail(); return }
-			SoloBotPartialDoor(from, dest, partial, function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }, fail)
+			SoloBotPartialDoor(from, dest, partial, function() : (dest, tail, onDone) { SoloBotGoToThen(dest, tail, onDone) }, fail, into)
 		} else {
 			// The way ends at a closed door with the goal behind it: walk up and wait for it to open.
 			SoloBotPartialDoor(from, dest, partial, function() : (dest) { SoloBotGoToThen(dest, null, null) }, function() : (partial, dest) {
@@ -1038,7 +1041,7 @@
 				// the chat line waits for the walk's end: said only if the bot did not come within reach of the ping
 				// after all (SoloBotMoveDone)
 				if (SoloBot.move != null) SoloBot.move.nearOnly <- true
-			})
+			}, null)
 		}
 	}, null)
 	if (SoloPath.search != null) {
@@ -1086,17 +1089,18 @@
 // else search again with every closed door taken as open and look for a closed door on that way. The partial search
 // stops at the spot nearest the goal, which for a goal further past the door can be anywhere (mp_coop_fling_crushers:
 // in front of a window 190u from the exit door) - the bot went there and stopped instead of waiting at the door.
-// `retry` runs once the door opens, `fail` when no closed door is in the way.
-::SoloBotPartialDoor <- function(from, dest, partial, retry, fail) {
+// `retry` runs once the door opens, `fail` when no closed door is in the way. `into`: the portal the move ends by walking
+// into, or null (path.nut SoloPathEnterPortalNext).
+::SoloBotPartialDoor <- function(from, dest, partial, retry, fail, into) {
 	local last = partial[partial.len() - 1].pos
 	local door = SoloClosedDoorBetween(last, dest)
 	if (door != null) {
-		SoloBotWaitAtDoor(door, partial, last, dest, retry, function() : (from, dest, retry, fail) {
-			SoloBotDoorsOpenSearch(from, dest, retry, fail)
+		SoloBotWaitAtDoor(door, partial, last, dest, retry, function() : (from, dest, retry, fail, into) {
+			SoloBotDoorsOpenSearch(from, dest, retry, fail, into)
 		})
 		return
 	}
-	SoloBotDoorsOpenSearch(from, dest, retry, fail)
+	SoloBotDoorsOpenSearch(from, dest, retry, fail, into)
 }
 
 // Search again with every closed door taken as open: the first closed door on that way is the one to wait at.
@@ -1105,7 +1109,7 @@
 // - while the first search ran; it ended PARTIAL in front of the airlock, the doors-open search 0.2s later walked
 // through, and the bot went to the closest spot and stopped with "no way"). Search again normally, once per goal.
 ::SoloDoorsOpenRetried <- null   // { dest, t } of the last such search again
-::SoloBotDoorsOpenSearch <- function(from, dest, retry, fail) {
+::SoloBotDoorsOpenSearch <- function(from, dest, retry, fail, into) {
 	local any = false
 	foreach (d, open in SoloDoors)
 		if (!open && d.IsValid() && !(d.GetName() in SoloProximityDoors)) { any = true; break }
@@ -1113,6 +1117,7 @@
 	SoloLog("partial path: search again with the closed doors open")
 	SoloRefreshObstacles()   // (door boxes carry their door, for the doors-open search to leave out)
 	::SoloPathDoorsOpenNext = true
+	::SoloPathEnterPortalNext = into
 	SoloPathStart(from, dest, function(path, part) : (dest, retry, fail) {
 		local hit = path != null ? SoloDoorOnPath(path) : null
 		if (hit == null && path != null) {

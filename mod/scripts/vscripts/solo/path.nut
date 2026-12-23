@@ -1254,6 +1254,21 @@ Solo.tickFns.append(SoloPropDoorPoll)
 ::SoloPathDoorsOpenNext <- false
 ::SoloPathMaxNodesNext <- 0   // >0: the next search may expand this many nodes instead of SoloPath.maxNodes (follow.nut)
 ::SoloPathFunnelGoalNext <- null   // the next search ends on changing into this funnel segment entity (funnel.nut SoloBotRideFunnel)
+// The next search is for the way to this portal, to walk into it: its own pair is no way there. In through the partner
+// comes out of the pinged portal, and going into that one then only leads back out of the partner (report 86, mp_coop_fan:
+// a floor portal below the ledge was pinged and the bot walked off to the partner up on the ledge instead of dropping
+// down - the search's estimate counts the height of a drop, a portal's cost does not).
+::SoloPathEnterPortalNext <- null
+// The portals of that pair, as table keys
+::SoloPathPairOf <- function(portal) {
+	local pair = { [portal] = true }
+	if (portal in SoloPortal.info) {
+		local k = SoloPortal.info[portal], q = SoloPortalOfGroup(k.group, 1 - k.idx)
+		if (q != null) pair[q] <- true
+	}
+	foreach (p, q in SoloLinkedPortalPairs()) if (p == portal || q == portal) { pair[p] <- true; pair[q] <- true }
+	return pair
+}
 // With a goal waypoint callback, use `goal` to guide the search and finish at the first node that can make that move.
 ::SoloPathStart <- function(from, goal, done, goalWaypoint) {
 	SoloPathCancel()
@@ -1273,6 +1288,15 @@ Solo.tickFns.append(SoloPropDoorPoll)
 	::SoloPathMaxNodesNext = 0
 	// a search for the way into a pinged funnel: changing into it from another beam ends it too (funnel.nut)
 	if (::SoloPathFunnelGoalNext != null) { SoloPath.search.funnelGoal <- ::SoloPathFunnelGoalNext; ::SoloPathFunnelGoalNext = null }
+	if (::SoloPathEnterPortalNext != null) {
+		local pair = SoloPathPairOf(::SoloPathEnterPortalNext), keep = []
+		::SoloPathEnterPortalNext = null
+		foreach (e in SoloPath.search.portals) if (!(e.from in pair)) keep.append(e)
+		if (keep.len() < SoloPath.search.portals.len())
+			SoloLog("path: on the way into a portal - " + (SoloPath.search.portals.len() - keep.len()) + " edges through its own pair left out")
+		SoloPath.search.portals = keep
+		SoloPath.search.enterPair <- pair   // (fling.nut SoloPropFlingSearchNode)
+	}
 	SoloPathPortalCosts(SoloPath.search.portals, goal)
 	SoloPath.search.holes <- SoloFloorPortalHoles()
 	SoloPath.search.fsegs <- SoloFunnelSegs()

@@ -3,4 +3,4 @@
 // patch in. It lives only here (not in the DLL): a scripts-only patch must show its number too, and a reload
 // (script_execute solo/reload) takes the new value (a SOLO_ constant). mapspawn.nut logs it at each map start, main.nut
 // tells the plugin (solo_build: the F8 report's version) and reload.nut logs it again.
-::SOLO_BUILD <- 15
+::SOLO_BUILD <- 16

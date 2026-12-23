@@ -813,6 +813,7 @@ Solo.tickFns.append(SoloFlingTick)
 	fs.seen[key] <- true
 	foreach (c in fs.cands) {
 		if (c.done || c.checks >= SOLO_PROPFLING_CHECKS || !c.portal.IsValid()) continue
+		if ("enterPair" in s && c.portal in s.enterPair) continue   // (path.nut SoloPathEnterPortalNext)
 		local P = c.portal.GetOrigin(), d = SoloFlat(P - node.pos)
 		if (d.Length() < 256 || d.Length() > 2400 || node.pos.z < P.z + 40) continue
 		// nodes side by side on one strip see the portal at almost the same angle: one check per half degree
